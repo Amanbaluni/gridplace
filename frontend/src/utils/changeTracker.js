@@ -1,0 +1,194 @@
+// Remembers which pixels of one art changed in its last few updates, without ever reading pixel data
+// (the wplace tiles come from another site, so reading them back from a canvas is blocked).
+//
+// Everything is done by blending canvases:
+//   1. the new picture is blended onto the previous one with the "difference" mode, so identical
+//      pixels come out black and changed pixels come out coloured;
+//   2. that is turned into a mask: pure white where a pixel changed, pure black where it did not;
+//   3. the mask is shrunk to a single pixel that is white only if ANY pixel changed;
+//   4. that pixel decides, for every overlay, whether it keeps its picture (nothing changed) or
+//      takes the next newer one (something changed). So the indicators stay exactly as they were
+//      until a real update arrives.
+// The ChangedPixelsFilter turns the black / white overlays into glowing red when they are shown.
+
+export const REMEMBERED_UPDATES = 3;
+
+// Stands in for "no pixel here", so a pixel that appears or disappears counts as a change even when
+// the new colour is black. It is not a colour of the wplace palette.
+const EMPTY_PIXEL_COLOR = "rgb(254, 1, 253)";
+
+const BLACK = "rgb(0, 0, 0)";
+const WHITE = "rgb(255, 255, 255)";
+
+// Overlay canvases that have been filled with opaque black (an overlay starts out blank).
+const preparedOverlays = new WeakSet();
+
+function createCanvas(width, height) {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  return canvas;
+}
+
+// Canvases are not freed as soon as they are unused: browsers (Safari especially) keep their pixel
+// memory until the garbage collector runs. Shrinking one to nothing hands the memory back at once.
+function release(...canvases) {
+  canvases.forEach((canvas) => { if (canvas) { canvas.width = 0; canvas.height = 0; } });
+}
+
+function setSize(canvas, width, height) {
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;   // this also clears the canvas
+    canvas.height = height;
+  }
+}
+
+function fill(ctx, color, width, height) {
+  ctx.fillStyle = color;
+  ctx.fillRect(0, 0, width, height);
+}
+
+// Adds the picture to itself `doublings` times, so every value is multiplied by 2^doublings and
+// stops at the maximum. Any value above zero ends up at full strength; zero stays zero.
+function amplify(canvas, doublings) {
+  const ctx = canvas.getContext("2d");
+  ctx.globalCompositeOperation = "lighter";
+  for (let i = 0; i < doublings; i++) ctx.drawImage(canvas, 0, 0);
+  ctx.globalCompositeOperation = "source-over";
+}
+
+// A copy of the picture on an opaque background, so transparent pixels can be compared too.
+function flatten(source) {
+  const flat = createCanvas(source.width, source.height);
+  const ctx = flat.getContext("2d");
+  fill(ctx, EMPTY_PIXEL_COLOR, flat.width, flat.height);
+  ctx.drawImage(source, 0, 0);
+  return flat;
+}
+
+// Black where `before` and `after` are identical, pure white where any colour channel differs.
+function createChangeMask(before, after) {
+  const { width, height } = after;
+
+  const difference = createCanvas(width, height);
+  const differenceCtx = difference.getContext("2d");
+  differenceCtx.drawImage(before, 0, 0);
+  differenceCtx.globalCompositeOperation = "difference";
+  differenceCtx.drawImage(after, 0, 0);
+  differenceCtx.globalCompositeOperation = "source-over";
+  amplify(difference, 8);   // a difference of 1 out of 255 becomes full strength
+
+  // The three colour channels cannot be mixed by normal blending, but the "luminosity" mode can:
+  // on a grey background it gives a grey as bright as the difference, so any channel counts.
+  const mask = createCanvas(width, height);
+  const maskCtx = mask.getContext("2d");
+  fill(maskCtx, "rgb(128, 128, 128)", width, height);
+  maskCtx.globalCompositeOperation = "luminosity";
+  maskCtx.drawImage(difference, 0, 0);
+  maskCtx.globalCompositeOperation = "source-over";
+  amplify(mask, 4);
+  release(difference);
+  return mask;
+}
+
+// Shrinks a black / white mask to one pixel that is white if ANY pixel of it was white.
+// It is stretched to a power-of-two square and then halved again and again, which averages exactly
+// four pixels into one each time; amplifying after each step keeps a lone white pixel white.
+function createChangedFlag(mask) {
+  let size = 1;
+  while (size < Math.max(mask.width, mask.height)) size *= 2;
+
+  let current = createCanvas(size, size);
+  let ctx = current.getContext("2d");
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(mask, 0, 0, size, size);
+  amplify(current, 4);
+
+  while (current.width > 1) {
+    const half = createCanvas(current.width / 2, current.height / 2);
+    ctx = half.getContext("2d");
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(current, 0, 0, half.width, half.height);
+    amplify(half, 4);
+    release(current);
+    current = half;
+  }
+  return current;
+}
+
+// A canvas of the given size that is entirely white or entirely black, copied from the flag.
+function spreadFlag(flag, width, height, invert) {
+  const spread = createCanvas(width, height);
+  const ctx = spread.getContext("2d");
+  ctx.imageSmoothingEnabled = false;   // one pixel stretched without blurring: the same value everywhere
+  ctx.drawImage(flag, 0, 0, width, height);
+  if (invert) {
+    ctx.globalCompositeOperation = "difference";
+    fill(ctx, WHITE, width, height);   // |255 - value|
+    ctx.globalCompositeOperation = "source-over";
+  }
+  return spread;
+}
+
+function prepareOverlay(overlay, width, height) {
+  const resized = overlay.width !== width || overlay.height !== height;
+  setSize(overlay, width, height);
+  if (resized || !preparedOverlays.has(overlay)) {
+    fill(overlay.getContext("2d"), BLACK, width, height);
+    preparedOverlays.add(overlay);
+  }
+}
+
+// overlay = overlay x notChanged + replacement x changed, where both spread flags are fully white or black.
+function replaceIfChanged(overlay, replacement, changed, notChanged, scratch) {
+  const scratchCtx = scratch.getContext("2d");
+  scratchCtx.globalCompositeOperation = "source-over";
+  scratchCtx.drawImage(replacement, 0, 0);
+  scratchCtx.globalCompositeOperation = "multiply";
+  scratchCtx.drawImage(changed, 0, 0);          // the replacement if something changed, otherwise black
+
+  const ctx = overlay.getContext("2d");
+  ctx.globalCompositeOperation = "multiply";
+  ctx.drawImage(notChanged, 0, 0);              // what it shows now if nothing changed, otherwise black
+  ctx.globalCompositeOperation = "lighter";
+  ctx.drawImage(scratch, 0, 0);                 // add whichever one is left
+  ctx.globalCompositeOperation = "source-over";
+}
+
+export function createChangeTracker() {
+  let lastVersion = null;
+  let previousFrame = null;   // the picture as it was after the last update
+
+  // `artCanvas` has just been drawn for `version`. `overlays` are the overlay canvases, newest first.
+  function recordFrame(artCanvas, version, overlays) {
+    if (version === lastVersion) return;   // already recorded this update
+    lastVersion = version;
+
+    const frame = flatten(artCanvas);
+    const before = previousFrame;
+    previousFrame = frame;
+    if (!before) return;
+    if (before.width !== frame.width || before.height !== frame.height) {
+      release(before);
+      return;
+    }
+
+    const { width, height } = frame;
+    const mask = createChangeMask(before, frame);
+    const flag = createChangedFlag(mask);
+    const changed = spreadFlag(flag, width, height, false);
+    const notChanged = spreadFlag(flag, width, height, true);
+
+    overlays.forEach((overlay) => prepareOverlay(overlay, width, height));
+    const scratch = createCanvas(width, height);
+
+    // Oldest first, so each overlay takes the picture of the next newer one before that one changes.
+    for (let i = overlays.length - 1; i > 0; i--) {
+      replaceIfChanged(overlays[i], overlays[i - 1], changed, notChanged, scratch);
+    }
+    replaceIfChanged(overlays[0], mask, changed, notChanged, scratch);
+    release(before, mask, flag, changed, notChanged, scratch);
+  }
+
+  return { recordFrame };
+}

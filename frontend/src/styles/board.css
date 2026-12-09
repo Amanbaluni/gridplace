@@ -1,0 +1,151 @@
+/* ---------- design tokens ---------- */
+:root {
+  --bg: #0b0b10; --surface: #17171f; --surface-2: #20202b; --border: rgba(255, 255, 255, 0.09);
+  --text: #f3f3f7; --muted: #9a9aab; --accent: #ffd54a; --accent-ink: #1a1500; --danger: #ff6b6b;
+  --radius: 14px; --shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+  --font: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+html, body { margin: 0; overscroll-behavior: none; -webkit-text-size-adjust: 100%; background: var(--bg); color: var(--text); font-family: var(--font); -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---------- board ---------- */
+.board-wrap { position: fixed; inset: 0; background: var(--bg); }
+.board {
+  position: relative; width: 100%; height: 100%; overflow: hidden;
+  background-color: #12121a;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px);
+  background-size: 24px 24px;
+  touch-action: none;                       /* fingers pan and pinch the board, never the page */
+  -webkit-touch-callout: none; user-select: none;
+}
+.board.zoomed { cursor: grab; }
+.board-view { position: absolute; inset: 0; transform-origin: 0 0; }
+.board.pan-mode, .board.pan-mode .art-tile { cursor: grab; }
+.board.panning, .board.panning .art-tile { cursor: grabbing; }
+
+.board-empty { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.empty-card { text-align: center; max-width: 340px; padding: 32px; }
+.empty-card .empty-icon { display: inline-grid; place-items: center; width: 64px; height: 64px; border-radius: 20px; background: var(--surface); border: 1px solid var(--border); color: var(--accent); margin-bottom: 16px; }
+.empty-card h1 { margin: 0 0 8px; font-size: 22px; }
+.empty-card p { margin: 0; color: var(--muted); line-height: 1.5; font-size: 14px; }
+.empty-card kbd { padding: 1px 6px; border-radius: 5px; background: var(--surface-2); border: 1px solid var(--border); font-size: 12px; }
+
+.zoom-reset {
+  position: fixed; left: max(20px, env(safe-area-inset-left)); bottom: calc(20px + env(safe-area-inset-bottom)); z-index: 50; padding: 9px 16px; cursor: pointer;
+  border: 1px solid var(--border); border-radius: 999px; background: rgba(23, 23, 31, 0.85);
+  backdrop-filter: blur(12px); font-size: 13px; transition: background 0.15s;
+}
+.zoom-reset:hover { background: var(--surface-2); }
+
+/* ---------- auto-hiding dock ---------- */
+/* The zone ignores the pointer, so it never blocks the board; only the handle and the dock catch it. */
+.dock-zone {
+  position: fixed; left: 50%; bottom: 0; transform: translateX(-50%); z-index: 50;
+  width: min(100vw, 560px); display: flex; justify-content: center; align-items: flex-end;
+  padding-bottom: calc(16px + env(safe-area-inset-bottom)); pointer-events: none;
+}
+.dock-handle {
+  position: absolute; bottom: env(safe-area-inset-bottom); width: 220px; height: 44px; padding: 0 0 10px;
+  display: grid; place-items: end center; border: 0; background: none; cursor: pointer; pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+}
+.dock-handle span { width: 52px; height: 5px; border-radius: 999px; background: rgba(255, 255, 255, 0.35); transition: background 0.15s, width 0.15s; }
+.dock-handle:hover span { width: 68px; background: var(--accent); }
+
+.dock {
+  position: relative; pointer-events: auto; display: flex; align-items: center; gap: 4px; padding: 6px;
+  background: rgba(23, 23, 31, 0.88); backdrop-filter: blur(14px);
+  border: 1px solid var(--border); border-radius: 999px; box-shadow: var(--shadow);
+  transform: translateY(calc(100% + 48px)); opacity: 0;
+  transition: transform 0.22s ease 0.3s, opacity 0.22s ease 0.3s;   /* short delay before hiding, so a slip doesn't flicker it */
+}
+.dock:focus-within, .dock-zone.shown .dock { transform: none; opacity: 1; transition-delay: 0s; }
+@media (hover: hover) {
+  .dock-handle:hover + .dock, .dock:hover { transform: none; opacity: 1; transition-delay: 0s; }
+}
+.dock-btn {
+  position: relative; display: grid; place-items: center; width: 48px; height: 48px;
+  border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer;
+  transition: background 0.15s, color 0.15s; -webkit-tap-highlight-color: transparent;
+}
+.dock-btn:hover { background: var(--surface-2); color: var(--text); }
+.dock-btn.is-on { background: rgba(255, 107, 107, 0.18); color: var(--danger); }
+.dock-btn .badge {
+  position: absolute; top: 3px; right: 1px; min-width: 18px; padding: 0 5px; border-radius: 999px;
+  background: var(--accent); color: var(--accent-ink); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center;
+}
+.dock-sep { width: 1px; height: 24px; background: var(--border); margin: 0 4px; }
+.dock-add {
+  display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 20px 0 16px; border: 0; border-radius: 999px;
+  background: var(--accent); color: var(--accent-ink); font-weight: 700; font-size: 14px; cursor: pointer;
+  transition: transform 0.12s, filter 0.15s; -webkit-tap-highlight-color: transparent;
+}
+.dock-add:hover { filter: brightness(1.08); }
+.dock-add:active { transform: scale(0.96); }
+
+/* tooltips: any element with data-tip (mouse only, they would stick after a tap) */
+@media (hover: hover) {
+  [data-tip]::after {
+    content: attr(data-tip); position: absolute; bottom: calc(100% + 12px); left: 50%; transform: translate(-50%, 4px);
+    padding: 6px 10px; border-radius: 8px; background: #000; color: #fff; font-size: 12px; white-space: nowrap;
+    opacity: 0; pointer-events: none; transition: opacity 0.15s, transform 0.15s;
+  }
+  [data-tip]:hover::after, [data-tip]:focus-visible::after { opacity: 1; transform: translate(-50%, 0); }
+}
+
+/* ---------- my arts drawer ---------- */
+.panel {
+  position: fixed; top: calc(16px + env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 60; width: 300px; display: flex; flex-direction: column;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow);
+  transform: translateX(120%); visibility: hidden; transition: transform 0.25s ease, visibility 0s 0.25s;
+}
+.panel.open { transform: none; visibility: visible; transition: transform 0.25s ease; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 16px 8px 20px; }
+.panel-head h2 { margin: 0; font-size: 16px; }
+.panel-head span { color: var(--muted); font-size: 13px; margin-left: 8px; font-weight: 400; }
+.panel-empty { margin: 0; padding: 20px; color: var(--muted); font-size: 14px; }
+.panel ul { margin: 0; padding: 4px 8px 12px; list-style: none; overflow: auto; flex: 1; }
+.panel li { display: flex; align-items: center; gap: 4px; border-radius: 10px; }
+.panel li:hover { background: var(--surface-2); }
+.panel-name { flex: 1; min-width: 0; padding: 14px 12px; border: 0; background: none; text-align: left; cursor: pointer; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.icon-btn { display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 10px; background: none; color: var(--muted); cursor: pointer; }
+.icon-btn:hover { background: var(--surface-2); color: var(--text); }
+.icon-btn.danger:hover { color: var(--danger); }
+
+/* ---------- modals ---------- */
+.modal-backdrop { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: rgba(5, 5, 8, 0.7); backdrop-filter: blur(4px); animation: fade 0.15s; }
+.modal { position: relative; width: min(92vw, 480px); max-height: 90vh; max-height: 90dvh; overflow: auto; padding: 28px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 20px; box-shadow: var(--shadow); animation: pop 0.18s ease; }
+.modal h2 { margin: 0 0 6px; font-size: 20px; }
+.modal-lead { margin: 0 0 20px; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.modal-close { position: absolute; top: 14px; right: 14px; }
+.data-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@keyframes fade { from { opacity: 0; } }
+@keyframes pop { from { opacity: 0; transform: translateY(8px) scale(0.98); } }
+
+.btn { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 11px 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); cursor: pointer; font-size: 14px; font-weight: 600; transition: filter 0.15s, background 0.15s; }
+.btn:hover:not(:disabled) { background: #2a2a38; }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn.primary { background: var(--accent); border-color: transparent; color: var(--accent-ink); }
+.btn.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
+
+.dropzone { display: grid; justify-items: center; gap: 8px; padding: 32px 20px; border: 2px dashed rgba(255, 255, 255, 0.18); border-radius: 16px; text-align: center; cursor: pointer; color: var(--muted); transition: border-color 0.15s, background 0.15s; }
+.dropzone:hover, .dropzone.is-over { border-color: var(--accent); background: rgba(255, 213, 74, 0.06); color: var(--text); }
+.dropzone strong { color: var(--text); font-size: 15px; }
+.dropzone small { font-size: 12px; }
+.file-meta { display: flex; justify-content: space-between; gap: 12px; margin: 16px 0 12px; font-size: 13px; color: var(--muted); }
+.file-meta strong { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.field { width: 100%; box-sizing: border-box; padding: 11px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); color: var(--text); font: inherit; font-size: 16px; }   /* 16px stops iOS zooming into the field */
+.field:focus { outline: 2px solid var(--accent); border-color: transparent; }
+.row { display: flex; gap: 10px; margin-top: 14px; }
+.row .primary { flex: 1; }
+.preview { margin-top: 16px; padding: 12px; display: grid; place-items: center; border-radius: 12px; background: var(--bg); border: 1px solid var(--border); }
+.error { margin: 14px 0 0; padding: 10px 14px; border-radius: 10px; background: rgba(255, 107, 107, 0.12); color: #ff9a9a; font-size: 13px; }
+
+@media (max-width: 520px) {
+  .dock-add span { display: none; } .dock-add { padding: 0 16px; }
+  .panel { top: calc(8px + env(safe-area-inset-top)); right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); left: 8px; width: auto; }
+  .modal { padding: 22px; border-radius: 18px; }
+  .empty-card { padding: 20px; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
