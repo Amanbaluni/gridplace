@@ -66,7 +66,8 @@ export function loadTile(tx, ty, version = "") {
 }
 
 // 3. Load every needed tile, then draw them all in one pass.
-// Resolves to true when every tile loaded, false when some failed (those parts keep what was there).
+// Resolves to { complete, loaded }: `complete` is false when some tiles failed (those parts keep what
+// was there), and `loaded` / `missing` list the areas of the art that did / did not get a tile this time.
 // With `queued`, painting waits for its turn in the work queue, so many arts never paint in one frame.
 export async function drawArt(canvas, art, version = "", queued = false) {
   const jobs = planTiles(art);
@@ -87,5 +88,8 @@ export async function drawArt(canvas, art, version = "", queued = false) {
     ctx.drawImage(img, j.srcX, j.srcY, j.w, j.h, j.destX, j.destY, j.w, j.h);
   });
 
-  return images.every(Boolean);
+  const area = (j) => ({ x: j.destX, y: j.destY, w: j.w, h: j.h });
+  const loaded = jobs.filter((_, i) => images[i]).map(area);
+  const missing = jobs.filter((_, i) => !images[i]).map(area);
+  return { complete: !missing.length, loaded, missing };
 }

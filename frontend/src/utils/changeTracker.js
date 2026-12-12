@@ -28,6 +28,10 @@ const MASK_NOISE_LEVEL = 8
 // A leftover this faint on the final one-pixel flag is not a real change (a real one is full white).
 const FLAG_NOISE_LEVEL = 64
 
+// A tile still missing when a picture is recorded (ArtTile retries it first), while others load, is taken
+// to be blank (never painted). Anything painted there later then counts as a change.
+const BLANK_AFTER = 1;
+
 const BLACK = "rgb(0, 0, 0)";
 const WHITE = "rgb(255, 255, 255)";
 
@@ -232,20 +236,49 @@ export function createChangeTracker() {
   });
   let lastVersion = null;
   let previousFrame = null;   // the picture as it was after the last update
+  const seenAreas = new Set();   // tile areas that have been in a recorded picture at least once
 
-  // `artCanvas` has just been drawn for `version`.
-  function recordFrame(artCanvas, version) {
-    if (version === lastVersion) return;   // already recorded this update
+  const misses = new Map();   // refreshes in a row each area has had no tile
+
+  function noteAreas(loaded, missing) {
+    loaded.forEach(({ x, y }) => {
+      seenAreas.add(`${x},${y}`);
+      misses.delete(`${x},${y}`);
+    });
+    missing.forEach(({ x, y }) => {
+      const key = `${x},${y}`;
+      misses.set(key, (misses.get(key) ?? 0) + 1);
+      if (misses.get(key) >= BLANK_AFTER) seenAreas.add(key);
+    });
+  }
+
+  // `artCanvas` has just been drawn for `version`; `loaded` lists the areas that came from a tile.
+  function recordFrame(artCanvas, version, loaded, missing) {
+    if (version === lastVersion || !loaded.length) return;   // already recorded, or nothing to record
     lastVersion = version;
 
     const frame = flatten(artCanvas);
     const before = previousFrame;
     previousFrame = frame;
-    if (!before) return;
-    if (before.width !== frame.width || before.height !== frame.height) {
-      release(before);
+    if (!before) {
+      noteAreas(loaded, missing);
       return;
     }
+    if (before.width !== frame.width || before.height !== frame.height) {
+      release(before);
+      seenAreas.clear();
+      misses.clear();
+      noteAreas(loaded, missing);
+      return;
+    }
+
+    // An area seen for the first time has nothing to be compared with, so it starts out as "unchanged".
+    const beforeCtx = context(before);
+    loaded.forEach(({ x, y, w, h }) => {
+      if (seenAreas.has(`${x},${y}`)) return;
+      beforeCtx.drawImage(frame, x, y, w, h, x, y, w, h);
+    });
+    noteAreas(loaded, missing);
 
     const { width, height } = frame;
     const mask = createChangeMask(before, frame);

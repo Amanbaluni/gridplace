@@ -53,6 +53,7 @@ function Board({ arts, tree, mode, ratio, seed, highlightedId, showChanges, focu
   const focusRef = useRef({ id: null, on: false, hold: false, shownId: null });
   const refocus = useRef(null);        // after the window changes shape: { id, until } the art to keep in view
   const backLayer = useRef(null);      // while zoomed in: removes the Back-button layer again
+  const leaving = useRef(null);        // while Back is zooming out: { z } of the latest frame
   const grips = useRef(null);          // touch screens: the art whose resize grips are showing
   const longPress = useRef(0);
   const liveRef = useRef(null);
@@ -182,8 +183,16 @@ function Board({ arts, tree, mode, ratio, seed, highlightedId, showChanges, focu
   // Zoomed in, the Back button (a phone's or the browser's) zooms out instead of leaving the page.
   function syncBackLayer(v) {
     const zoomed = v.z > 1.001;
-    if (zoomed && !backLayer.current) backLayer.current = openLayer(() => glideTo(WHOLE_BOARD));
-    else if (!zoomed && backLayer.current) { backLayer.current(); backLayer.current = null; }
+    const out = leaving.current;
+    if (!zoomed || (out && v.z > out.z)) leaving.current = null;   // arrived, or zooming in again
+    else if (out) out.z = v.z;
+    if (zoomed && !backLayer.current && !leaving.current) {
+      backLayer.current = openLayer(() => {
+        backLayer.current = null;   // Back has used up this layer: the next zoom needs a new one
+        leaving.current = { z: view.get().z };   // but not while still gliding out
+        glideTo(WHOLE_BOARD);
+      });
+    } else if (!zoomed && backLayer.current) { backLayer.current(); backLayer.current = null; }
   }
 
   // The zoom level shows for a moment whenever it changes, then fades away on its own so nothing is
@@ -278,6 +287,7 @@ function Board({ arts, tree, mode, ratio, seed, highlightedId, showChanges, focu
     if (keep && performance.now() < keep.until && targets.get(keep.id)) {
       view.set(fitView(targets.get(keep.id), sizeRef.current.w, sizeRef.current.h));
     }
+    if (grips.current !== null && !targets.has(grips.current)) hideGrips();   // that art is gone
     cull();
     syncOverlays();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -287,6 +297,8 @@ function Board({ arts, tree, mode, ratio, seed, highlightedId, showChanges, focu
   useEffect(() => {
     cancelGesture();
     press.current = null;
+    clearTimeout(longPress.current);
+    hideGrips();   // pinned touch grips would otherwise stay where the art used to be
     hideHover();
     glideTo(WHOLE_BOARD);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -314,6 +326,7 @@ function Board({ arts, tree, mode, ratio, seed, highlightedId, showChanges, focu
     const t = targetsRef.current.get(id);
     if (!t) return;
     const { w, h } = sizeRef.current;
+    leaving.current = null;
     glideTo(fitView(t, w, h));
     focusRef.current.id = id;       // dim the others from the moment the zoom starts
     focusRef.current.hold = true;
@@ -572,6 +585,7 @@ function Board({ arts, tree, mode, ratio, seed, highlightedId, showChanges, focu
       touchStart.current = null;
       return;
     }
+    leaving.current = null;   // a new touch or click takes over from a zoom-out in progress
     const handle = target.closest(".resize-handle");
     const tileEl = target.closest(".art-tile");
     clearTimeout(longPress.current);

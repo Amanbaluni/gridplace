@@ -34,17 +34,16 @@ function ArtTile({ art, showChanges, dragging, resizing, register }) {
     let cancelled = false, timer = 0, attempt = 0;
     const canvas = canvasRef.current;
     const run = () => {
-      drawArt(canvas, { tx, ty, px, py, width, height }, version, true).then((allTilesLoaded) => {
+      drawArt(canvas, { tx, ty, px, py, width, height }, version, true).then(({ complete, loaded, missing }) => {
         if (cancelled) return;
         tileRef.current?.classList.remove("loading");   // the first attempt is over; later refreshes redraw quietly
-        if (!allTilesLoaded) {
-          // an update with missing tiles would look like a huge change, so it is not recorded
+        if (!complete) {
           timer = setTimeout(run, RETRY_MS[Math.min(attempt++, RETRY_MS.length - 1)]);
-          return;
+          if (attempt === 1) return;   // give a missing tile one retry before treating it as blank
         }
         if (width * height > TRACK_MAX_PIXELS) return;
         // comparing pictures is heavy for big arts, so it waits for a quiet moment
-        enqueue(() => { if (!cancelled) changeTracker.recordFrame(canvas, version); });
+        enqueue(() => { if (!cancelled) changeTracker.recordFrame(canvas, version, loaded, missing); });
       });
     };
     run();
