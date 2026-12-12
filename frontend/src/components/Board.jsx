@@ -14,6 +14,9 @@ const CULL_MARGIN = 0.4;      // arts this far (in window sizes) outside the win
 const FLIP_EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
 const MODE_MS = 520, LAYOUT_MS = 340, DRAG_MS = 190;   // how long arts take to glide to a new place
 
+const CORNERS = ["tl", "tr", "bl", "br"];   // top-left, top-right, bottom-left, bottom-right: each can resize the art
+const LONG_PRESS_MS = 450;    // a finger held this long on an art (free layout) shows its resize grips
+
 const sameRect = (a, b) => a && b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
 
 // The board is a fixed window onto a bigger, zoomable board. Four arrangements:
@@ -47,6 +50,9 @@ export default function Board({ arts, tree, mode, ratio, seed, highlightedId, sh
   const flashRef = useRef(null);
   const flashTimer = useRef(0);
   const focusRef = useRef({ id: null, on: false, hold: false, shownId: null });
+  const refocus = useRef(null);        // after the window changes shape: { id, until } the art to keep in view
+  const grips = useRef(null);          // touch screens: the art whose resize grips are showing
+  const longPress = useRef(0);
   const liveRef = useRef(null);
   liveRef.current = live;
 
@@ -158,6 +164,7 @@ export default function Board({ arts, tree, mode, ratio, seed, highlightedId, sh
     f.shownId = f.id;
     f.on = on;
     board.toggleAttribute("data-focus", on);
+    if (on) eachHandle((el) => el.classList.remove("on"));
   }
 
   // The zoom level shows for a moment whenever it changes, then fades away on its own so nothing is
@@ -246,6 +253,12 @@ export default function Board({ arts, tree, mode, ratio, seed, highlightedId, sh
     prevSize.current = size;
     const dragging = !!(liveRef.current?.dragId || liveRef.current?.resizeId);
     applyGeometry(!resized, modeChanged ? MODE_MS : dragging ? DRAG_MS : LAYOUT_MS);
+    // The window changed shape (a phone turned sideways) and the arts moved: keep the art that filled the
+    // window filling it, instead of staring at whatever is now where it used to be.
+    const keep = refocus.current;
+    if (keep && performance.now() < keep.until && targets.get(keep.id)) {
+      view.set(fitView(targets.get(keep.id), sizeRef.current.w, sizeRef.current.h));
+    }
     cull();
     syncOverlays();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -266,6 +279,8 @@ export default function Board({ arts, tree, mode, ratio, seed, highlightedId, sh
     const observer = new ResizeObserver(([entry]) => {
       const w = Math.round(entry.contentRect.width), h = Math.round(entry.contentRect.height);
       if (!w || !h || (w === sizeRef.current.w && h === sizeRef.current.h)) return;
+      // single-art view: remember which art, so it is brought back into view once the arts have been rearranged
+      if (focusRef.current.on && focusRef.current.id) refocus.current = { id: focusRef.current.id, until: performance.now() + 800 };
       sizeRef.current = { w, h };
       view.set(clampView(view.get(), w, h));
       setSize({ w, h });
@@ -317,15 +332,36 @@ export default function Board({ arts, tree, mode, ratio, seed, highlightedId, sh
       if (r) {
         place(o.hover, r);
         o.hover.classList.toggle("busy", anims.current.has(id));   // not while the art is still gliding
-        if (o.handle && handleVisible()) {
-          const s = Math.max(10, Math.min(hover.current.touch ? 30 : 18, Math.min(r.w, r.h) * 0.4));
-          place(o.handle, { x: r.x + r.w - s, y: r.y + r.h - s, w: s, h: s });
+        if (handleVisible()) {
+          const s = Math.max(10, Math.min(hover.current.touch ? 34 : 18, Math.min(r.w, r.h) * 0.4));
+          eachHandle((el, c) => place(el, { x: c.includes("l") ? r.x : r.x + r.w - s, y: c.includes("t") ? r.y : r.y + r.h - s, w: s, h: s }));
         }
       }
     }
   }
 
-  const handleVisible = () => mode === "free" && !gesture.current;
+  // not while an art fills the window (single-art view): there, dragging moves the board and a swipe
+  // goes to the neighbouring art, so an art can't be moved or resized by accident
+  const handleVisible = () => mode === "free" && !focusRef.current.on && !gesture.current?.moved;
+
+  function eachHandle(fn) {
+    const hs = overlay.current.handles;
+    if (hs) for (const c of CORNERS) if (hs[c]) fn(hs[c], c);
+  }
+
+  // touch screens: the grips of one art stay until the next press somewhere else
+  function showGrips(id) {
+    grips.current = id;
+    hover.current = { id, touch: true };
+    eachHandle((el) => { el.classList.add("touch"); el.classList.toggle("on", handleVisible()); });
+    syncOverlays();
+  }
+  function hideGrips() {
+    if (grips.current === null) return;
+    grips.current = null;
+    hover.current = { id: null, touch: false };
+    eachHandle((el) => el.classList.remove("on", "touch"));
+  }
 
   function setHover(id, e, touch = false) {
     const o = overlay.current, h = hover.current;
@@ -334,7 +370,7 @@ export default function Board({ arts, tree, mode, ratio, seed, highlightedId, sh
       h.id = id;
       h.touch = touch;
       o.hover.classList.toggle("on", !!id && !touch);
-      if (o.handle) o.handle.classList.toggle("on", !!id && handleVisible());
+      eachHandle((el) => { el.classList.toggle("on", !!id && handleVisible()); el.classList.toggle("touch", touch); });
       if (o.tag) {
         o.tag.classList.toggle("on", !!id && !touch);
         if (id) o.tag.textContent = labelFor(id);
@@ -351,7 +387,7 @@ export default function Board({ arts, tree, mode, ratio, seed, highlightedId, sh
     }
   }
 
-  const hideHover = () => setHover(null, null);
+  const hideHover = () => { if (grips.current === null) setHover(null, null); };
 
   // the yellow outline of the selected art: shown, then it fades out by itself
   useEffect(() => {
@@ -465,7 +501,7 @@ export default function Board({ arts, tree, mode, ratio, seed, highlightedId, sh
         e.preventDefault();
         onSelect(selectedRef.current);
         zoomToArt(selectedRef.current);
-      } else if (KEY_DIRECTIONS[e.key.toLowerCase()] ) {
+      } else if (KEY_DIRECTIONS[e.key.toLowerCase()]) {
         e.preventDefault();
         selectByKey(KEY_DIRECTIONS[e.key.toLowerCase()]);
       }
@@ -496,6 +532,8 @@ export default function Board({ arts, tree, mode, ratio, seed, highlightedId, sh
     if (target.closest(".empty-add")) return;   // a real button: leave it alone
     const handle = target.closest(".resize-handle");
     const tileEl = target.closest(".art-tile");
+    clearTimeout(longPress.current);
+    if (grips.current !== null && !handle && tileEl?.dataset.id !== grips.current) hideGrips();
     if (e.ctrlKey || e.metaKey || (!tileEl && !handle)) {
       // empty space (or Ctrl + anything) moves the board around
       e.preventDefault();
@@ -510,11 +548,22 @@ export default function Board({ arts, tree, mode, ratio, seed, highlightedId, sh
     const threshold = e.pointerType === "touch" ? TOUCH_THRESHOLD : DRAG_THRESHOLD;
     press.current = { id, x0: e.clientX, y0: e.clientY, moved: false, threshold, resize: !!handle };
     if (e.pointerType === "touch") setHover(id, null, true);   // a finger has no hover: the last art touched shows its handle
-    if (free && tree && freeCells?.has(id)) {
+    // (not in single-art view: there a drag moves the board and a swipe goes to the next art)
+    if (free && !focusRef.current.on && tree && freeCells?.has(id)) {
       gesture.current = {
-        type: handle ? "resize" : "move", id, x0: e.clientX, y0: e.clientY,
+        type: handle ? "resize" : "move", id, x0: e.clientX, y0: e.clientY, corner: handle?.dataset.corner ?? "br",
         base: tree, start: freeCells.get(id), moved: false, latest: null, threshold,
       };
+      // a finger held on an art shows its four grips; letting go then does not zoom in
+      if (e.pointerType === "touch" && !handle) {
+        const pressed = press.current;
+        longPress.current = setTimeout(() => {
+          if (press.current !== pressed || gesture.current?.moved) return;
+          pressed.long = true;
+          navigator.vibrate?.(12);
+          showGrips(id);
+        }, LONG_PRESS_MS);
+      }
       if (!handle) {
         const el = els.current.get(id);
         el.style.setProperty("--z", view.get().z);
@@ -530,7 +579,7 @@ export default function Board({ arts, tree, mode, ratio, seed, highlightedId, sh
     hover.current = { id: null, touch: false };   // so the next mouse move shows them again
     o.hover?.classList.remove("on");
     o.tag?.classList.remove("on");
-    o.handle?.classList.remove("on");
+    eachHandle((el) => el.classList.remove("on"));
   }
 
   function onPointerMove(e) {
@@ -568,6 +617,7 @@ export default function Board({ arts, tree, mode, ratio, seed, highlightedId, sh
 
     if (g.type === "move") {
       if (!g.moved && Math.hypot(dx, dy) < g.threshold) return;
+      if (!g.moved) eachHandle((el) => el.classList.remove("on"));
       g.moved = true;
       // where the art's centre is now, so it doesn't jump when you grab it near a corner
       const point = { u: g.start.x + g.start.w / 2 + dx / (W * z), v: g.start.y + g.start.h / 2 + dy / (H * z) };
@@ -588,10 +638,11 @@ export default function Board({ arts, tree, mode, ratio, seed, highlightedId, sh
       const aspect = aspects.get(g.id) || 1;
       const visW = Math.min(g.start.w, (g.start.h * aspect) / BOARD_RATIO);
       const visH = (visW * BOARD_RATIO) / aspect;
-      const k = (dx / (visW * W * z) + dy / (visH * H * z)) / 2;
+      const sx = g.corner.includes("l") ? -1 : 1, sy = g.corner.includes("t") ? -1 : 1;   // dragging a left / top corner outwards moves it the other way
+      const k = ((sx * dx) / (visW * W * z) + (sy * dy) / (visH * H * z)) / 2;
       const scale = Math.max(0.05, 1 + k);
       g.moved = true;
-      const result = resizeLeafSmart(g.base, g.id, visW * scale, visH * scale, snap);
+      const result = resizeLeafSmart(g.base, g.id, visW * scale, visH * scale, snap, g.corner);
       g.latest = result.tree;
       setLive({ tree: result.tree, resizeId: g.id, guides: result.guides });
     }
@@ -611,6 +662,7 @@ export default function Board({ arts, tree, mode, ratio, seed, highlightedId, sh
   }
 
   function onPointerUp(e) {
+    clearTimeout(longPress.current);
     const swiped = view.isPanning() && swipe(e);
     view.endPan();
     stopFrame();
@@ -625,16 +677,18 @@ export default function Board({ arts, tree, mode, ratio, seed, highlightedId, sh
       if (g.moved && g.latest && g.latest !== g.base) onCommit(g.latest);
     }
     // pressed and let go without moving: that is a click on the art
-    if (p && !p.moved && !p.resize && !g?.moved && !swiped) {
+    if (p && !p.moved && !p.resize && !p.long && !g?.moved && !swiped) {
       selectedRef.current = p.id;
       onSelect(p.id);
       zoomToArt(p.id);
       if (e.pointerType === "touch") setHover(p.id, null, true);
     }
+    if (grips.current !== null) showGrips(grips.current);   // the grips come back after a drag or resize
     if (e.pointerType !== "touch") onPointerMove(e);   // refresh what is under the mouse
   }
 
   function onPointerCancel() {
+    clearTimeout(longPress.current);
     view.endPan();
     const g = gesture.current;
     if (g) {
@@ -653,6 +707,7 @@ export default function Board({ arts, tree, mode, ratio, seed, highlightedId, sh
   if (ctrlHeld) classes.push("pan-mode");
 
   const setOverlay = (key) => (el) => { overlay.current[key] = el; };
+  const setHandle = (corner) => (el) => { overlay.current.handles = { ...overlay.current.handles, [corner]: el }; };
 
   return (
     <div className="board-wrap">
@@ -699,7 +754,9 @@ export default function Board({ arts, tree, mode, ratio, seed, highlightedId, sh
         {/* drawn on screen, not inside the zoomed board: always the same thin, sharp lines */}
         <div className="outline hover" ref={setOverlay("hover")} />
         <div className="outline select" ref={setOverlay("select")} />
-        <div className="resize-handle" ref={setOverlay("handle")} aria-hidden="true" />
+        {CORNERS.map((c) => (
+          <div key={c} className="resize-handle" data-corner={c} ref={setHandle(c)} aria-hidden="true" />
+        ))}
         <div className="name-tag" ref={setOverlay("tag")} />
         {guides.map((gd, i) => {
           const x = BOARD_RATIO;

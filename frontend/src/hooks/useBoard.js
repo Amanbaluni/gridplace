@@ -28,7 +28,7 @@ export function useBoard(viewportRatio) {
   const ratioRef = useRef(viewportRatio);
   useLayoutEffect(() => { ratioRef.current = viewportRatio; });   // event handlers read the latest window shape from here
   const history = useRef([]);
-
+  const [undoCount, setUndoCount] = useState(0);   // how many steps Undo can go back (drives the dock button)
   // the layout that is shown: the saved one, fitted to the current window
   const tree = useMemo(() => {
     setBoardRatio(viewportRatio);
@@ -45,6 +45,7 @@ export function useBoard(viewportRatio) {
       const next = change(current);
       if (next === current) return current;
       history.current = [...history.current.slice(-(HISTORY - 1)), current];
+      setUndoCount(history.current.length);
       return next;
     });
   }, []);
@@ -98,6 +99,7 @@ export function useBoard(viewportRatio) {
 
   const undo = useCallback(() => {
     const previous = history.current.pop();
+    setUndoCount(history.current.length);
     if (!previous) return false;
     setBoard(previous);
     return true;
@@ -112,5 +114,5 @@ export function useBoard(viewportRatio) {
     commit(() => next);
   };
 
-  return { arts: board.arts, tree, addArts, removeArt, updateLayout, tidy, undo, exportBoard, importBoard };
+  return { arts: board.arts, tree, addArts, removeArt, updateLayout, tidy, undo, canUndo: undoCount > 0, exportBoard, importBoard };
 }

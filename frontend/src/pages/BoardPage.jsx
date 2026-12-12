@@ -7,7 +7,7 @@ import UploadModal from "../components/UploadModal.jsx";
 import DataModal from "../components/DataModal.jsx";
 import { keepAlive, loadMode, saveMode, loadSort, saveSort } from "../services/boardStorage.js";
 import { MODE_IDS, SORT_KEYS } from "../utils/arrangements.js";
-import { CollageIcon, DiffIcon, FreeIcon, GridIcon, LayersIcon, PlusIcon, SortedIcon, SwapIcon, TidyIcon } from "../components/Icons.jsx";
+import { CollageIcon, DiffIcon, FreeIcon, GridIcon, LayersIcon, PlusIcon, SortedIcon, SwapIcon, TidyIcon, UndoIcon } from "../components/Icons.jsx";
 import "../styles/board.css";
 
 // the arrangements, in the order the dock button cycles through them (keys 1-4 jump straight to one)
@@ -25,7 +25,7 @@ const UNDO_NOTE_MS = 6000;   // how long "deleted · undo" stays in the list
 
 export default function BoardPage() {
   const viewportRatio = useViewportRatio();
-  const { arts, tree, addArts, removeArt, updateLayout, tidy, undo, exportBoard, importBoard } = useBoard(viewportRatio);
+  const { arts, tree, addArts, removeArt, updateLayout, tidy, undo, canUndo, exportBoard, importBoard } = useBoard(viewportRatio);
   const [isPanelOpen, setIsPanelOpen] = useState(false);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [isDataOpen, setIsDataOpen] = useState(false);
@@ -169,7 +169,7 @@ export default function BoardPage() {
           onClick={() => setIsDockOpen((open) => !open)}
         ><span /></button>
         <div className="dock-shell">
-                    {/* one chip per arrangement that has a setting of its own; it sits just outside the pill, so it
+          {/* one chip per arrangement that has a setting of its own; it sits just outside the pill, so it
               can come and go without changing the dock's size, and takes the colour of its arrangement */}
           {mode === "sorted" && (
             <button className="side-chip sort-chip" aria-label={`Sorted ${SORT_LABELS[sortBy]}. Change order`} onClick={cycleSort}>
@@ -194,7 +194,7 @@ export default function BoardPage() {
               aria-label={`Arrangement: ${modeLabel}. Switch to ${MODE_INFO[nextMode].label}`}
               onClick={() => chooseMode(nextMode)}
             ><ModeIcon /></button>
-            
+
             <button
               className={isShowingChanges ? "dock-btn is-on" : "dock-btn"}
               data-tip="Changes · C"
@@ -202,6 +202,13 @@ export default function BoardPage() {
               aria-pressed={isShowingChanges}
               onClick={() => setIsShowingChanges((on) => !on)}
             ><DiffIcon /></button>
+            <button
+              className="dock-btn"
+              data-tip="Undo · Ctrl+Z"
+              aria-label="Undo"
+              disabled={!canUndo}
+              onClick={undoLast}
+            ><UndoIcon /></button>
             <button
               className="dock-btn"
               data-tip="My arts · L"
