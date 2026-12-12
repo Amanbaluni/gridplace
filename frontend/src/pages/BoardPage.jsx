@@ -160,10 +160,16 @@ export default function BoardPage() {
     setHighlightedArtId(null);
   }
 
+  // say what the red marks mean at the moment they are switched on
+  function toggleChanges() {
+    if (!isShowingChanges) showToast("Red shows pixels changed since you opened this page");
+    setIsShowingChanges(!isShowingChanges);
+  }
+
   // ---- keyboard: the whole app can be driven without the dock
   //   N add art   M next arrangement   1-4 pick one   T tidy   C recent changes   L my arts   Ctrl+Z undo
   const keys = useRef(null);
-  useLayoutEffect(() => { keys.current = { chooseMode, nextMode, mode, tidy, undoLast, isPanelOpen }; });
+  useLayoutEffect(() => { keys.current = { toggleChanges, chooseMode, nextMode, mode, tidy, undoLast, isPanelOpen }; });
   useEffect(() => {
     const onKey = (e) => {
       const k = keys.current;
@@ -175,7 +181,7 @@ export default function BoardPage() {
       if (key === "n") { e.preventDefault(); setIsUploadOpen(true); }
       else if (key === "m") k.chooseMode(k.nextMode);
       else if (key === "t" && k.mode === "free") k.tidy();
-      else if (key === "c") setIsShowingChanges((on) => !on);
+      else if (key === "c") k.toggleChanges();
       else if (key === "l") setIsPanelOpen((open) => !open);
       else if (/^[1-4]$/.test(key)) k.chooseMode(MODE_IDS[Number(key) - 1]);
     };
@@ -236,7 +242,7 @@ export default function BoardPage() {
               data-tip={`${modeLabel} · M`}
               aria-label={`Arrangement: ${modeLabel}. Switch to ${MODE_INFO[nextMode].label}`}
               onClick={() => chooseMode(nextMode)}
-            ><ModeIcon /></button>
+            ><ModeIcon /><small>{modeLabel}</small></button>
 
             <button
               className={isShowingChanges ? "dock-btn is-on" : "dock-btn"}
@@ -244,8 +250,8 @@ export default function BoardPage() {
               aria-label="Highlight recent changes"
               aria-pressed={isShowingChanges}
               data-keep-open
-              onClick={() => setIsShowingChanges((on) => !on)}
-            ><DiffIcon /></button>
+              onClick={toggleChanges}
+            ><DiffIcon /><small>Changes</small></button>
             <button
               className="dock-btn"
               data-tip={undoStep ? `Undo: ${undoStep.label} · Ctrl+Z` : "Nothing to undo"}
@@ -254,7 +260,7 @@ export default function BoardPage() {
               disabled={!undoStep}
               onClick={undoLast}
             >
-              <UndoIcon />
+              <UndoIcon /><small>Undo</small>
               {undoHidden && <span className="hint" />}
             </button>
             <button
@@ -264,15 +270,15 @@ export default function BoardPage() {
               aria-expanded={isPanelOpen}
               onClick={() => setIsPanelOpen((open) => !open)}
             >
-              <LayersIcon />
+              <LayersIcon /><small>My arts</small>
               {arts.length > 0 && <span className="badge">{arts.length}</span>}
             </button>
             <button className="dock-btn" data-tip="Export / import" aria-label="Export or import board" onClick={() => setIsDataOpen(true)}>
-              <SwapIcon />
+              <SwapIcon /><small>Backup</small>
             </button>
             <span className="dock-sep" />
             <button className="dock-add" data-tip="Add art · N" aria-label="Add art" onClick={openUpload}>
-              <PlusIcon />
+              <PlusIcon /><small>Add</small>
             </button>
           </nav>
         </div>

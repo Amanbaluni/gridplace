@@ -806,6 +806,7 @@ function Board({ arts, tree, mode, ratio, seed, highlightedId, showChanges, focu
         {arts.length === 0 && (
           <div className="board-empty">
             <button className="empty-add" aria-label="Add art" onClick={onAdd}><PlusIcon /></button>
+            <p><strong>Your board is empty</strong>Add a wplace art to pin it here.</p>
           </div>
         )}
       </div>

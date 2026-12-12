@@ -1,11 +1,13 @@
 /* ---------- tokens ---------- */
 :root {
-  --bg: #0a0a0f; --surface: #15151d; --surface-2: #1e1e29; --surface-3: #2a2a38;
-  --border: rgba(255, 255, 255, 0.08); --text: #f3f3f7; --muted: #9a9aab; --faint: rgba(255, 255, 255, 0.4);
-  --accent: #ffd54a; --accent-ink: #1a1500; --danger: #ff6b6b;
-  --radius: 20px; --shadow: 0 16px 48px rgba(0, 0, 0, 0.55);
-  --mode-grid: #4da3ff; --mode-sorted: #ffa94d; --mode-collage: #ff6bcb; --mode-free: #5ee38b;
-  --font: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --bg: #121722; --surface: #1c2331; --surface-2: #283145; --surface-3: #35405a;
+  --border: #3b4763; --text: #f2f5fa; --muted: #a9b4c9; --faint: #8592ab;
+  --accent: #f9dd3b; --accent-ink: #1d1800; --danger: #ff6b6b;
+  --radius: 6px; --shadow: 0 8px 0 rgba(0, 0, 0, 0.3);
+  --pixel: 0 -3px 0 var(--border), 0 3px 0 var(--border), -3px 0 0 var(--border), 3px 0 0 var(--border), var(--shadow);   /* stepped pixel-art edge */
+  --mode-grid: #60a9ff; --mode-sorted: #ff9a45; --mode-collage: #ff6fb5; --mode-free: #3fe28f;
+  --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-pixel: "Pixelify Sans", var(--font);
 }
 html, body { margin: 0; overscroll-behavior: none; -webkit-text-size-adjust: 100%; background: var(--bg); color: var(--text); font-family: var(--font); -webkit-font-smoothing: antialiased; }
 button { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent; }
@@ -18,8 +20,8 @@ html, body { touch-action: pan-x pan-y; }
 .board-wrap { position: fixed; inset: 0; background: var(--bg); }
 .board {
   position: relative; width: 100%; height: 100%; overflow: hidden; outline: none;   /* the arts show the selection, not the board */
-  background-color: #101017;
-  background-image: radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+  background-color: var(--bg);
+  background-image: linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
   background-size: 24px 24px;
   touch-action: none;                       /* fingers pan and pinch the board, never the page */
   -webkit-touch-callout: none; user-select: none;
@@ -60,7 +62,7 @@ html, body { touch-action: pan-x pan-y; }
 .resize-handle.touch[data-corner="br"] { border-width: 0 5px 5px 0; }
 /* the name follows the pointer, after a short pause so sweeping across the board doesn't flash names */
 .name-tag {
-  z-index: 40; max-width: min(320px, 70vw); padding: 6px 11px; border-radius: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  z-index: 40; max-width: min(320px, 70vw); padding: 6px 11px; border-radius: var(--radius); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   background: rgba(10, 10, 14, 0.92); color: var(--text); border: 1px solid var(--border); font-size: 13px; font-weight: 600;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45); transition: opacity 0.1s;
 }
@@ -74,21 +76,24 @@ html, body { touch-action: pan-x pan-y; }
 /* an art's name, and the zoom level: each shows for a moment, then fades by itself */
 .name-flash, .zoom-reset {
   position: fixed; top: calc(14px + env(safe-area-inset-top)); z-index: 50; opacity: 0; transition: opacity 0.25s ease;
-  border: 1px solid var(--border); background: rgba(21, 21, 29, 0.94); box-shadow: var(--shadow); font-weight: 600;
+  border: 1px solid var(--border); background: var(--surface); box-shadow: var(--shadow); font-weight: 600;
 }
 .name-flash {
-  left: 50%; transform: translateX(-50%); max-width: min(70vw, 420px); padding: 8px 16px; border-radius: 999px; pointer-events: none;
+  left: 50%; transform: translateX(-50%); max-width: min(70vw, 420px); padding: 8px 16px; border-radius: 4px; pointer-events: none;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px;
 }
 .name-flash.on { opacity: 1; }
-.zoom-reset { left: max(14px, env(safe-area-inset-left)); height: 36px; padding: 0 14px; border-radius: 999px; font-size: 13px; color: var(--muted); pointer-events: none; cursor: pointer; }
+.zoom-reset { left: max(14px, env(safe-area-inset-left)); height: 36px; padding: 0 14px; border-radius: 4px; font-size: 13px; color: var(--muted); pointer-events: none; cursor: pointer; }
 .zoom-reset.on { opacity: 1; pointer-events: auto; }
 .zoom-reset:hover { background: var(--surface-2); color: var(--text); }
 
 /* empty board: a single dashed plus, nothing else */
-.board-empty { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.board-empty { position: absolute; inset: 0; display: grid; pointer-events: none; }
+.board-empty p { margin: 16px 24px 0; text-align: center; color: var(--muted); font-size: 14px; }
+.board-empty strong { display: block; margin-bottom: 4px; color: var(--text); font: 600 22px var(--font-pixel); }
+.board-empty { align-content: center; justify-items: center; }
 .empty-add {
-  display: grid; place-items: center; width: 76px; height: 76px; border-radius: 26px; cursor: pointer; pointer-events: auto;
+  display: grid; place-items: center; width: 76px; height: 76px; border-radius: 4px; cursor: pointer; pointer-events: auto;
   border: 1.5px dashed rgba(255, 255, 255, 0.22); background: transparent; color: var(--faint); transition: color 0.15s, border-color 0.15s, transform 0.15s;
 }
 .empty-add:hover { color: var(--accent); border-color: var(--accent); transform: scale(1.04); }
@@ -108,11 +113,11 @@ html, body { touch-action: pan-x pan-y; }
   position: absolute; bottom: env(safe-area-inset-bottom); width: 240px; height: 28px; padding: 0 0 8px;
   display: grid; place-items: end center; border: 0; background: none; cursor: pointer; pointer-events: auto;
 }
-.dock-handle span { width: 48px; height: 4px; border-radius: 999px; background: rgba(255, 255, 255, 0.4); opacity: 0; transition: opacity 0.2s; }
+.dock-handle span { width: 40px; height: 4px; background: var(--accent); opacity: 0.55; transition: opacity 0.2s; }
 @media (hover: none) {
   .dock-handle {
     bottom: calc(18px + env(safe-area-inset-bottom)); width: 52px; height: 52px; padding: 0; place-items: center;
-    border: 1px solid var(--border); border-radius: 50%; background: rgba(21, 21, 29, 0.86); box-shadow: var(--shadow); transition: opacity 0.2s;
+    border: 1px solid var(--border); border-radius: 50%; background: var(--surface); box-shadow: var(--shadow); transition: opacity 0.2s;
   }
   .dock-handle span { width: 12px; height: 12px; margin-top: 5px; border-radius: 0; background: none; border: solid var(--muted); border-width: 2.5px 0 0 2.5px; transform: rotate(45deg); opacity: 1; }   /* a chevron pointing up */
   .dock-zone.shown .dock-handle { opacity: 0; pointer-events: none; }
@@ -129,13 +134,11 @@ html, body { touch-action: pan-x pan-y; }
 }
 .dock {
   display: flex; align-items: center; gap: 2px; padding: 6px;
-  background: rgba(21, 21, 29, 0.96);   /* no backdrop blur: it would be re-blurred every frame while the board moves */
-  border: 1px solid var(--border); border-radius: 24px;
-  box-shadow: var(--shadow), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  background: var(--surface); box-shadow: var(--pixel); margin: 0 3px;
 }
 .dock-btn {
-  position: relative; display: grid; place-items: center; width: 44px; height: 44px;
-  border: 0; border-radius: 16px; background: transparent; color: var(--muted); cursor: pointer;
+  position: relative; display: grid; place-items: center; align-content: center; gap: 2px; width: 56px; height: 52px; padding: 0;
+  border: 0; border-radius: 4px; background: transparent; color: var(--muted); cursor: pointer;
   transition: background 0.15s, color 0.15s, transform 0.1s;
 }
 .dock-btn:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
@@ -145,15 +148,17 @@ html, body { touch-action: pan-x pan-y; }
 .dock-btn.is-on:hover:not(:disabled) { background: rgba(255, 107, 107, 0.28); color: var(--danger); }
 .dock-btn .hint {   /* the next undo changes the free layout, which isn't showing */
   position: absolute; top: 8px; right: 8px; width: 8px; height: 8px; border-radius: 50%;
-  background: var(--mode-free); box-shadow: 0 0 0 2px #15151d;
+  background: var(--mode-free); box-shadow: 0 0 0 2px var(--surface);
 }
 .dock-btn .badge {
-  position: absolute; top: 2px; right: 0; min-width: 16px; padding: 0 4px; border-radius: 999px; box-sizing: border-box;
+  position: absolute; top: 2px; right: 0; min-width: 16px; padding: 0 4px; border-radius: 4px; box-sizing: border-box;
   background: var(--accent); color: var(--accent-ink); font-size: 10px; font-weight: 800; line-height: 16px; text-align: center;
 }
-.dock-sep { width: 1px; height: 22px; background: var(--border); margin: 0 6px; }
+.dock small { font-size: 10px; font-weight: 700; line-height: 1.2; white-space: nowrap; }
+.dock svg { width: 20px; height: 20px; }
+.dock-sep { width: 2px; height: 30px; background: var(--border); margin: 0 4px; }
 .dock-add {
-  display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 16px; position: relative;
+  display: grid; place-items: center; align-content: center; gap: 2px; width: 56px; height: 52px; padding: 0; border: 0; border-radius: 4px; position: relative;
   background: var(--accent); color: var(--accent-ink); cursor: pointer; transition: transform 0.12s, filter 0.15s;
 }
 .dock-add:hover { filter: brightness(1.08); }
@@ -173,13 +178,13 @@ html, body { touch-action: pan-x pan-y; }
    button), sits just left of the pill and lines up with its buttons. Only one shows at a time. */
 .side-chip {
   --mode: var(--mode-sorted);
-  position: absolute; right: calc(100% + 8px); bottom: 7px; z-index: 1;
+  position: absolute; right: calc(100% + 8px); bottom: 11px; z-index: 1;
   display: inline-flex; align-items: center; gap: 8px;
   height: 44px; padding: 0 16px; box-sizing: border-box; cursor: pointer; white-space: nowrap; font-size: 13px; font-weight: 700;
-  color: var(--mode); border: 1px solid color-mix(in srgb, var(--mode) 40%, transparent); border-radius: 16px;
-  background: color-mix(in srgb, var(--mode) 16%, #15151d); box-shadow: var(--shadow); transition: background 0.15s, transform 0.1s, opacity 0.15s;
+  color: var(--mode); border: 1px solid color-mix(in srgb, var(--mode) 40%, transparent); border-radius: 4px;
+  background: color-mix(in srgb, var(--mode) 16%, var(--surface)); box-shadow: var(--shadow); transition: background 0.15s, transform 0.1s, opacity 0.15s;
 }
-.side-chip:hover:not(:disabled) { background: color-mix(in srgb, var(--mode) 28%, #15151d); }
+.side-chip:hover:not(:disabled) { background: color-mix(in srgb, var(--mode) 28%, var(--surface)); }
 .side-chip:active:not(:disabled) { transform: scale(0.95); }
 .side-chip:disabled { opacity: 0.4; cursor: default; }
 .sort-chip { --mode: var(--mode-sorted); }
@@ -201,10 +206,10 @@ html, body { touch-action: pan-x pan-y; }
 .toast {
   position: fixed; top: calc(62px + env(safe-area-inset-top)); left: 50%; z-index: 55; transform: translateX(-50%);
   display: flex; align-items: center; box-sizing: border-box; max-width: min(88vw, 420px); padding: 9px 16px;
-  border: 1px solid var(--border); border-radius: 999px; background: rgba(21, 21, 29, 0.96); box-shadow: var(--shadow);
+  border: 1px solid var(--border); border-radius: 4px; background: var(--surface); box-shadow: var(--shadow);
   font-size: 13px; font-weight: 600; animation: toast-in 0.2s ease;
 }
-.toast span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toast span { min-width: 0; text-align: center; }
 @keyframes toast-in { from { opacity: 0; transform: translate(-50%, -6px); } }
 
 /* ---------- my arts drawer ---------- */
@@ -216,32 +221,32 @@ html, body { touch-action: pan-x pan-y; }
 }
 .panel.open { transform: none; visibility: visible; transition: transform 0.25s ease; }
 .panel-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 10px 6px 20px; }
-.panel-head h2 { margin: 0; font-size: 15px; font-weight: 700; }
+.panel-head h2 { margin: 0; font: 600 20px var(--font-pixel); }
 .panel-head h2 span { margin-left: 8px; color: var(--muted); font-size: 13px; font-weight: 500; }
 .panel-empty { flex: 1; display: grid; place-items: center; color: rgba(255, 255, 255, 0.12); }
 .panel-empty svg { width: 44px; height: 44px; }
 .panel ul { margin: 0; padding: 4px 8px 12px; list-style: none; overflow: auto; flex: 1; }
-.panel li { display: flex; align-items: center; gap: 2px; border-radius: 12px; }
+.panel li { display: flex; align-items: center; gap: 2px; border-radius: var(--radius); }
 .panel li:hover { background: var(--surface-2); }
 .panel-name { flex: 1; min-width: 0; padding: 12px; border: 0; background: none; text-align: left; cursor: pointer; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .panel-undo {
-  display: flex; align-items: center; gap: 10px; margin: 0 10px 10px; padding: 0 14px; height: 44px; border-radius: 14px; cursor: pointer;
+  display: flex; align-items: center; gap: 10px; margin: 0 10px 10px; padding: 0 14px; height: 44px; border-radius: var(--radius); cursor: pointer;
   border: 1px solid rgba(255, 213, 74, 0.35); background: rgba(255, 213, 74, 0.1); color: var(--accent); font-size: 13px; font-weight: 600;
 }
 .panel-undo span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: line-through; opacity: 0.8; }
 .panel-undo:hover { background: rgba(255, 213, 74, 0.18); }
-.icon-btn { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border: 0; border-radius: 12px; background: none; color: var(--muted); cursor: pointer; transition: background 0.15s, color 0.15s; }
+.icon-btn { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border: 0; border-radius: var(--radius); background: none; color: var(--muted); cursor: pointer; transition: background 0.15s, color 0.15s; }
 .icon-btn:hover { background: var(--surface-2); color: var(--text); }
 .icon-btn.danger:hover { color: var(--danger); }
 
 /* ---------- modals ---------- */
 .modal-backdrop { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: rgba(5, 5, 8, 0.7); backdrop-filter: blur(4px); animation: fade 0.15s; }
-.modal { position: relative; width: min(92vw, 440px); max-height: 90vh; max-height: 90dvh; overflow: auto; padding: 22px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 24px; box-shadow: var(--shadow); animation: pop 0.18s ease; }
+.modal { position: relative; width: min(92vw, 440px); max-height: 90vh; max-height: 90dvh; overflow: auto; padding: 22px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); animation: pop 0.18s ease; }
 .modal-small { width: min(92vw, 340px); padding-top: 56px; }
 .modal-close { position: absolute; top: 10px; right: 10px; }
 .data-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .tile-btn {
-  display: grid; justify-items: center; gap: 10px; padding: 22px 12px; border: 1px solid var(--border); border-radius: 18px; background: var(--surface-2);
+  display: grid; justify-items: center; gap: 10px; padding: 22px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2);
   cursor: pointer; font-size: 13px; font-weight: 600; transition: background 0.15s, border-color 0.15s;
 }
 .tile-btn:hover { background: var(--surface-3); border-color: rgba(255, 213, 74, 0.5); }
@@ -254,25 +259,25 @@ html, body { touch-action: pan-x pan-y; }
 .preview .spinner { position: absolute; }
 @keyframes pop { from { opacity: 0; transform: translateY(8px) scale(0.98); } }
 
-.btn { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 18px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-2); cursor: pointer; font-size: 14px; font-weight: 600; transition: filter 0.15s, background 0.15s; }
+.btn { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 18px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); cursor: pointer; font-size: 14px; font-weight: 600; transition: filter 0.15s, background 0.15s; }
 .btn:hover:not(:disabled) { background: var(--surface-3); }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .btn.primary { background: var(--accent); border-color: transparent; color: var(--accent-ink); }
 .btn.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
 
-.dropzone { display: grid; justify-items: center; gap: 8px; margin-top: 30px; padding: 30px 20px; border: 1.5px dashed rgba(255, 255, 255, 0.2); border-radius: 18px; text-align: center; cursor: pointer; color: var(--faint); transition: border-color 0.15s, background 0.15s, color 0.15s; }
+.dropzone { display: grid; justify-items: center; gap: 8px; margin-top: 30px; padding: 30px 20px; border: 1.5px dashed rgba(255, 255, 255, 0.2); border-radius: var(--radius); text-align: center; cursor: pointer; color: var(--faint); transition: border-color 0.15s, background 0.15s, color 0.15s; }
 .dropzone:hover, .dropzone.is-over { border-color: var(--accent); background: rgba(255, 213, 74, 0.05); color: var(--text); }
 .dropzone strong { color: var(--text); font-size: 14px; font-weight: 600; }
-.field { width: 100%; box-sizing: border-box; padding: 10px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); color: var(--text); font: inherit; font-size: 16px; }   /* 16px stops iOS zooming into the field */
+.field { width: 100%; box-sizing: border-box; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); color: var(--text); font: inherit; font-size: 16px; }   /* 16px stops iOS zooming into the field */
 .field:focus { outline: 2px solid var(--accent); border-color: transparent; }
 .row { display: flex; gap: 10px; margin-top: 14px; }
 .row .primary { flex: 1; }
-.preview { position: relative; margin-top: 14px; padding: 12px; display: grid; place-items: center; border-radius: 14px; background: var(--bg); border: 1px solid var(--border); }
-.error { margin: 14px 0 0; padding: 10px 14px; border-radius: 12px; background: rgba(255, 107, 107, 0.12); color: #ff9a9a; font-size: 13px; }
+.preview { position: relative; margin-top: 14px; padding: 12px; display: grid; place-items: center; border-radius: var(--radius); background: var(--bg); border: 1px solid var(--border); }
+.error { margin: 14px 0 0; padding: 10px 14px; border-radius: var(--radius); background: rgba(255, 107, 107, 0.12); color: #ff9a9a; font-size: 13px; }
 
 /* ---------- list of files being added ---------- */
 .upload-list { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 8px; max-height: min(40vh, 340px); overflow: auto; }
-.upload-row { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 14px; background: var(--surface-2); }
+.upload-row { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: var(--radius); background: var(--surface-2); }
 .upload-row.is-skipped { opacity: 0.6; }
 .upload-row.is-skipped small { color: var(--danger); }
 .upload-thumb { width: 44px; height: 44px; object-fit: contain; image-rendering: pixelated; border-radius: 8px; background: rgba(0, 0, 0, 0.35); flex: none; }
@@ -298,13 +303,13 @@ html, body { touch-action: pan-x pan-y; }
   .btn { min-height: 46px; }
 }
 @media (max-width: 400px) {
-  .dock-btn, .dock-add { width: 40px; height: 40px; }
+  .dock-btn, .dock-add { width: 46px; }
   .side-chip { height: 40px; padding: 0 14px; }
   .dock { padding: 5px; }
 }
 @media (max-width: 520px) {
   .panel { top: calc(8px + env(safe-area-inset-top)); right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); left: 8px; width: auto; }
-  .modal { padding: 18px; border-radius: 22px; }
+  .modal { padding: 18px; border-radius: var(--radius); }
 }
 /* phones held sideways: little height, so everything gets tighter */
 @media (max-height: 480px) {

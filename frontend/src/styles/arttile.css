@@ -57,4 +57,4 @@
   transition: transform 0.2s ease, width 0.2s ease, height 0.2s ease;
 }
 /* while changes are shown: transparent parts of an art must show the board's colour, not the overlays' black */
-.art-tile.showing-changes { background: #101017; }
+.art-tile.showing-changes { background: var(--bg); }
