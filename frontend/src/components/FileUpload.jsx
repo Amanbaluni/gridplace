@@ -63,6 +63,7 @@ export default function FileUpload({ existing, onPreview, onUpload }) {
     const [items, setItems] = useState([]);
     const [error, setError] = useState("");
     const [uploading, setUploading] = useState(false);
+    const [reading, setReading] = useState(false);
     const [dragOver, setDragOver] = useState(false);
     const inputRef = useRef(null);
 
@@ -91,7 +92,9 @@ export default function FileUpload({ existing, onPreview, onUpload }) {
         setError("");
         const room = MAX_FILES - items.length;
         if (files.length > room) setError(`Up to ${MAX_FILES} files at a time.`);
+        setReading(true);
         const rows = await Promise.all(files.slice(0, Math.max(0, room)).map(readFile));
+        setReading(false);
         setItems((current) => [...current, ...rows]);
     }
 
@@ -141,8 +144,8 @@ export default function FileUpload({ existing, onPreview, onUpload }) {
                 onDragLeave={() => setDragOver(false)}
                 onDrop={handleDrop}
             >
-                <UploadIcon />
-                <strong>{items.length ? "Add more" : "Drop .wplace files"}</strong>
+                {reading ? <span className="spinner" /> : <UploadIcon />}
+                <strong>{reading ? "Reading…" : items.length ? "Add more" : "Drop .wplace files"}</strong>
             </div>
 
             {items.length > 0 && (
@@ -187,7 +190,7 @@ export default function FileUpload({ existing, onPreview, onUpload }) {
                     <div className="row">
                         <button className="btn" onClick={() => setItems([])} disabled={uploading}>Clear</button>
                         <button className="btn primary" onClick={handleUpload} disabled={uploading || !toAdd.length || unnamed}>
-                            {uploading ? "Adding…" : toAdd.length > 1 ? `Add ${toAdd.length}` : "Add"}
+                            {uploading ? <><span className="spinner" />Adding…</> : toAdd.length > 1 ? `Add ${toAdd.length}` : "Add"}
                         </button>
                     </div>
                 </div>

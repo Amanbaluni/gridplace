@@ -99,18 +99,23 @@ button { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent
   padding-bottom: calc(16px + env(safe-area-inset-bottom)); pointer-events: none;
 }
 /* With a mouse the handle is an invisible strip along the bottom edge: nothing is drawn on the board.
-   On a touch screen a thin pill shows for the first seconds, then fades; the strip stays tappable. */
+   On a touch screen it is a real round button, lifted clear of the phone's own gesture bar, so a slip
+   can't hit the home gesture or an art underneath. It steps aside while the dock is open. */
 .dock-handle {
   position: absolute; bottom: env(safe-area-inset-bottom); width: 240px; height: 28px; padding: 0 0 8px;
   display: grid; place-items: end center; border: 0; background: none; cursor: pointer; pointer-events: auto;
 }
 .dock-handle span { width: 48px; height: 4px; border-radius: 999px; background: rgba(255, 255, 255, 0.4); opacity: 0; transition: opacity 0.2s; }
 @media (hover: none) {
-  .dock-handle { height: 44px; }
-  .dock-handle span { animation: peek 5s ease 0.6s both; }
+  .dock-handle {
+    bottom: calc(18px + env(safe-area-inset-bottom)); width: 52px; height: 52px; padding: 0; place-items: center;
+    border: 1px solid var(--border); border-radius: 50%; background: rgba(21, 21, 29, 0.86); box-shadow: var(--shadow); transition: opacity 0.2s;
+  }
+  .dock-handle span { width: 12px; height: 12px; margin-top: 5px; border-radius: 0; background: none; border: solid var(--muted); border-width: 2.5px 0 0 2.5px; transform: rotate(45deg); opacity: 1; }   /* a chevron pointing up */
+  .dock-zone.shown .dock-handle { opacity: 0; pointer-events: none; }
 }
-@keyframes peek { 0% { opacity: 0; } 12%, 70% { opacity: 1; } 100% { opacity: 0; } }
-.dock-zone.shown .dock-handle span { animation: none; }
+/* open dock: a see-through sheet over the board that swallows the next tap, so closing the dock never also hits an art */
+.dock-backdrop { position: fixed; inset: 0; z-index: 49; }
 
 /* The shell is what slides away: the pill and the sort chip (outside the pill) hide and show together. */
 .dock-shell {
@@ -138,6 +143,10 @@ button { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent
 .dock-btn:disabled { opacity: 0.28; cursor: default; }
 .dock-btn.is-on { background: rgba(255, 107, 107, 0.16); color: var(--danger); }
 .dock-btn.is-on:hover:not(:disabled) { background: rgba(255, 107, 107, 0.28); color: var(--danger); }
+.dock-btn .hint {   /* the next undo changes the free layout, which isn't showing */
+  position: absolute; top: 8px; right: 8px; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--mode-free); box-shadow: 0 0 0 2px #15151d;
+}
 .dock-btn .badge {
   position: absolute; top: 2px; right: 0; min-width: 16px; padding: 0 4px; border-radius: 999px; box-sizing: border-box;
   background: var(--accent); color: var(--accent-ink); font-size: 10px; font-weight: 800; line-height: 16px; text-align: center;
@@ -188,6 +197,21 @@ button { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent
   [data-tip]:hover::after, [data-tip]:focus-visible::after { opacity: 1; transform: translate(-50%, 0); }
 }
 
+/* ---------- message at the top (what an undo did) ---------- */
+.toast {
+  position: fixed; top: calc(62px + env(safe-area-inset-top)); left: 50%; z-index: 55; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 12px; box-sizing: border-box; max-width: min(88vw, 420px); padding: 9px 16px;
+  border: 1px solid var(--border); border-radius: 999px; background: rgba(21, 21, 29, 0.96); box-shadow: var(--shadow);
+  font-size: 13px; font-weight: 600; animation: toast-in 0.2s ease;
+}
+.toast span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toast button {
+  flex: none; height: 34px; margin: -5px -10px -5px 0; padding: 0 14px; border: 0; border-radius: 999px; cursor: pointer;
+  background: color-mix(in srgb, var(--mode-free) 18%, transparent); color: var(--mode-free); font-size: 13px; font-weight: 700;
+}
+.toast button:hover { background: color-mix(in srgb, var(--mode-free) 30%, transparent); }
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, -6px); } }
+
 /* ---------- my arts drawer ---------- */
 .panel {
   position: fixed; top: calc(16px + env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom));
@@ -227,6 +251,12 @@ button { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent
 }
 .tile-btn:hover { background: var(--surface-3); border-color: rgba(255, 213, 74, 0.5); }
 @keyframes fade { from { opacity: 0; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+/* the one loading spinner: a thin ring with a yellow arc */
+.spinner { flex: none; width: 18px; height: 18px; box-sizing: border-box; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.16); border-top-color: var(--accent); animation: spin 0.7s linear infinite; }
+.btn.primary .spinner { border-color: rgba(26, 21, 0, 0.25); border-top-color: var(--accent-ink); }
+.dropzone .spinner { width: 28px; height: 28px; }
+.preview .spinner { position: absolute; }
 @keyframes pop { from { opacity: 0; transform: translateY(8px) scale(0.98); } }
 
 .btn { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 18px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-2); cursor: pointer; font-size: 14px; font-weight: 600; transition: filter 0.15s, background 0.15s; }
@@ -242,7 +272,7 @@ button { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent
 .field:focus { outline: 2px solid var(--accent); border-color: transparent; }
 .row { display: flex; gap: 10px; margin-top: 14px; }
 .row .primary { flex: 1; }
-.preview { margin-top: 14px; padding: 12px; display: grid; place-items: center; border-radius: 14px; background: var(--bg); border: 1px solid var(--border); }
+.preview { position: relative; margin-top: 14px; padding: 12px; display: grid; place-items: center; border-radius: 14px; background: var(--bg); border: 1px solid var(--border); }
 .error { margin: 14px 0 0; padding: 10px 14px; border-radius: 12px; background: rgba(255, 107, 107, 0.12); color: #ff9a9a; font-size: 13px; }
 
 /* ---------- list of files being added ---------- */

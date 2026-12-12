@@ -24,7 +24,18 @@
 }
 
 /* The tile is already exactly the art's own shape, so the canvas just fills it. */
-.art-canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+.art-canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; transition: opacity 0.3s ease; }
+
+/* Until the first picture is drawn: a soft placeholder with a light sweeping across it. Only a
+   transform moves, so it costs nothing to lay out, and tiles that are culled (display: none) don't animate. */
+.art-tile.loading { background: var(--surface-2); }
+.art-tile.loading .art-canvas { opacity: 0; }
+.art-tile.loading::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(100deg, transparent 25%, rgba(255, 213, 74, 0.13) 50%, transparent 75%);
+  animation: sweep 1.4s ease-in-out infinite;
+}
+@keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 
 /* Overlays of the last updates' changed pixels (see utils/changeTracker.js). They are put into the
    tile only while changes are shown. Each one is a black picture with the changed pixels coloured;

@@ -12,7 +12,9 @@ const RETRY_MS = [4000, 8000, 16000, 30000];   // when a tile didn't load: try a
 
 // One art. It never positions itself: the Board owns every tile's size and place (and animates
 // them with transforms), which is why this component only re-renders when something about the
-// art itself changes, not when the board moves, zooms or is rearranged.
+// art itself changes, not when the board moves, zooms or is rearranged. Until its first picture
+// has been drawn the tile carries the "loading" class (a shimmer); like the other classes the Board
+// and this component toggle, it is changed on the element, never through `className`.
 function ArtTile({ art, showChanges, dragging, resizing, register }) {
   const canvasRef = useRef(null);
   const tileRef = useRef(null);
@@ -34,6 +36,7 @@ function ArtTile({ art, showChanges, dragging, resizing, register }) {
     const run = () => {
       drawArt(canvas, { tx, ty, px, py, width, height }, version, true).then((allTilesLoaded) => {
         if (cancelled) return;
+        tileRef.current?.classList.remove("loading");   // the first attempt is over; later refreshes redraw quietly
         if (!allTilesLoaded) {
           // an update with missing tiles would look like a huge change, so it is not recorded
           timer = setTimeout(run, RETRY_MS[Math.min(attempt++, RETRY_MS.length - 1)]);
@@ -72,7 +75,7 @@ function ArtTile({ art, showChanges, dragging, resizing, register }) {
   }, [dragging, resizing, showChanges]);
 
   return (
-    <div className={"art-tile"} data-id={_id} ref={setTile}>
+    <div className="art-tile loading" data-id={_id} ref={setTile}>
       <canvas ref={canvasRef} className="art-canvas" />
     </div>
   );

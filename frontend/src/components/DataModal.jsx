@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import { useDismiss } from "../hooks/useBackLayer.js";
 import { CloseIcon, DownloadIcon, UploadIcon } from "./Icons.jsx";
 
 function downloadJson(text, fileName) {
@@ -15,11 +16,7 @@ export default function DataModal({ onClose, onExport, onImport }) {
   const fileInputRef = useRef(null);
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    const onKey = (e) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  useDismiss(onClose);
 
   function handleExport() {
     const today = new Date().toISOString().slice(0, 10);

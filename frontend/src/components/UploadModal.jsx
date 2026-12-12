@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useDismiss } from "../hooks/useBackLayer.js";
 import FileUpload from "./FileUpload.jsx";
 import ArtPreview from "./ArtPreview.jsx";
 import { CloseIcon } from "./Icons.jsx";
@@ -6,11 +7,7 @@ import { CloseIcon } from "./Icons.jsx";
 export default function UploadModal({ arts, onClose, onSave }) {
   const [art, setArt] = useState(null);
 
-  useEffect(() => {
-    const onKey = (e) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  useDismiss(onClose);
 
   async function handleUpload(list) {
     await onSave(list);   // throws on failure; FileUpload shows the message

@@ -8,6 +8,16 @@ import { DEFAULT_BOARD_RATIO, parseTree, reconcile, refitTree, setBoardRatio, ti
 const createArtId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 const HISTORY = 30;   // how many steps Ctrl+Z can go back
 
+// What each undoable change is called. `freeOnly` marks changes to the free layout alone: they stay
+// invisible while another arrangement is showing, so undoing one there needs to say what happened.
+const STEPS = {
+  add: { label: "Add arts" },
+  remove: { label: "Delete art" },
+  layout: { label: "Move / resize", freeOnly: true },
+  tidy: { label: "Tidy", freeOnly: true },
+  import: { label: "Import" },
+};
+
 // The board is { arts, home, homeRatio }. `home` is the free layout exactly as it was last made, and
 // `homeRatio` the window shape (width / height) it was made for. When the window changes shape the
 // layout that is SHOWN is worked out from `home` (see `tree` below); `home` itself only changes when
@@ -24,11 +34,10 @@ function buildBoard({ arts, layout, ratio }, viewportRatio) {
 // Owns the arts and the layout, keeps both saved, and remembers earlier states for undo.
 // `viewportRatio` is the window's width / height; the board always fills the window.
 export function useBoard(viewportRatio) {
-  const [board, setBoard] = useState(() => buildBoard(loadBoard(), viewportRatio));
+  // the board and the earlier boards Undo can go back to, as { board, step }, oldest first
+  const [{ board, past }, setState] = useState(() => ({ board: buildBoard(loadBoard(), viewportRatio), past: [] }));
   const ratioRef = useRef(viewportRatio);
   useLayoutEffect(() => { ratioRef.current = viewportRatio; });   // event handlers read the latest window shape from here
-  const history = useRef([]);
-  const [undoCount, setUndoCount] = useState(0);   // how many steps Undo can go back (drives the dock button)
   // the layout that is shown: the saved one, fitted to the current window
   const tree = useMemo(() => {
     setBoardRatio(viewportRatio);
@@ -40,13 +49,11 @@ export function useBoard(viewportRatio) {
   }, [board]);
 
   // Every change goes through here so it can be undone. `change(current)` returns the next board.
-  const commit = useCallback((change) => {
-    setBoard((current) => {
-      const next = change(current);
-      if (next === current) return current;
-      history.current = [...history.current.slice(-(HISTORY - 1)), current];
-      setUndoCount(history.current.length);
-      return next;
+  const commit = useCallback((change, step) => {
+    setState((current) => {
+      const next = change(current.board);
+      if (next === current.board) return current;
+      return { board: next, past: [...current.past.slice(-(HISTORY - 1)), { board: current.board, step }] };
     });
   }, []);
 
@@ -70,7 +77,7 @@ export function useBoard(viewportRatio) {
         // `current` can be newer than `board`; never place something that has appeared meanwhile
         const arts = [...current.arts, ...fresh.filter((art) => !current.arts.some((other) => sameSpot(other, art)))];
         return { ...current, arts, home: atHome(current, () => reconcile(current.home, arts)) };
-      });
+      }, STEPS.add);
     }
     return { added: fresh.length, skipped: newArts.length - fresh.length };
   };
@@ -80,13 +87,13 @@ export function useBoard(viewportRatio) {
     commit((current) => {
       const arts = current.arts.filter((art) => art._id !== id);
       return { ...current, arts, home: atHome(current, () => reconcile(current.home, arts)) };
-    });
+    }, STEPS.remove);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [commit]);
 
   // The user finished dragging or resizing an art: the layout they see becomes the saved one.
   const updateLayout = useCallback((shown) => {
-    commit((current) => ({ ...current, home: shown, homeRatio: ratioRef.current }));
+    commit((current) => ({ ...current, home: shown, homeRatio: ratioRef.current }), STEPS.layout);
   }, [commit]);
 
   // Packs every art tightly again for the current window.
@@ -94,15 +101,14 @@ export function useBoard(viewportRatio) {
     commit((current) => {
       setBoardRatio(ratioRef.current);
       return { ...current, home: tidyTree(current.arts), homeRatio: ratioRef.current };
-    });
+    }, STEPS.tidy);
   }, [commit]);
 
   const undo = useCallback(() => {
-    const previous = history.current.pop();
-    setUndoCount(history.current.length);
-    if (!previous) return false;
-    setBoard(previous);
-    return true;
+    setState((current) => {
+      const last = current.past[current.past.length - 1];
+      return last ? { board: last.board, past: current.past.slice(0, -1) } : current;
+    });
   }, []);
 
   // The whole board as JSON text, ready to be saved as a file.
@@ -111,8 +117,9 @@ export function useBoard(viewportRatio) {
   // Replaces everything on the board with an exported file. Throws, and changes nothing, if the file can't be used.
   const importBoard = (text) => {
     const next = buildBoard(parseBoardFile(text), viewportRatio);
-    commit(() => next);
+    commit(() => next, STEPS.import);
   };
 
-  return { arts: board.arts, tree, addArts, removeArt, updateLayout, tidy, undo, canUndo: undoCount > 0, exportBoard, importBoard };
+  const undoStep = past.length ? past[past.length - 1].step : null;   // what Undo would undo, or null
+  return { arts: board.arts, tree, addArts, removeArt, updateLayout, tidy, undo, undoStep, exportBoard, importBoard };
 }

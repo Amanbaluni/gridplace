@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import ArtTile from "./ArtTile.jsx";
 import { PlusIcon } from "./Icons.jsx";
 import { useCanvasView } from "../hooks/useCanvasView.js";
 import { BOARD_RATIO, aspectMap, computeRects, fitRect, moveLeafSmart, resizeLeafSmart } from "../utils/layout.js";
 import { arrange } from "../utils/arrangements.js";
 import { holdWork } from "../utils/workQueue.js";
+import { openLayer } from "../utils/backStack.js";
 import { WHOLE_BOARD, clampView, fitView, isNearScreen, mixViews } from "../utils/viewMath.js";
 
 const DRAG_THRESHOLD = 4;     // pixels a press has to move before it counts as a drag
@@ -28,7 +29,7 @@ const sameRect = (a, b) => a && b && a.x === b.x && a.y === b.y && a.w === b.w &
 //  * every art's size and place is set from here, and changes glide with transform animations
 //    (they run on the GPU), so nothing re-renders or re-layouts while arts move
 
-export default function Board({ arts, tree, mode, ratio, seed, highlightedId, showChanges, focus, sortBy, onSelect, onCommit, onAdd }) {
+function Board({ arts, tree, mode, ratio, seed, highlightedId, showChanges, focus, sortBy, onSelect, onCommit, onAdd }) {
   const boardRef = useRef(null);   // the window onto the board: fixed size, never transformed
   const viewRef = useRef(null);    // the board itself: moved and scaled
   const sizeRef = useRef({ w: window.innerWidth, h: window.innerHeight });
@@ -51,6 +52,7 @@ export default function Board({ arts, tree, mode, ratio, seed, highlightedId, sh
   const flashTimer = useRef(0);
   const focusRef = useRef({ id: null, on: false, hold: false, shownId: null });
   const refocus = useRef(null);        // after the window changes shape: { id, until } the art to keep in view
+  const backLayer = useRef(null);      // while zoomed in: removes the Back-button layer again
   const grips = useRef(null);          // touch screens: the art whose resize grips are showing
   const longPress = useRef(0);
   const liveRef = useRef(null);
@@ -84,7 +86,7 @@ export default function Board({ arts, tree, mode, ratio, seed, highlightedId, sh
   // ---- the view
   const view = useCanvasView({
     boardRef, viewRef, sizeRef,
-    onChange: (v) => { holdWork(); cull(v); syncOverlays(v); syncFocus(v); syncBadge(v); },
+    onChange: (v) => { holdWork(); cull(v); syncOverlays(v); syncFocus(v); syncBadge(v); syncBackLayer(v); },
     onPinchStart: () => { cancelGesture(); press.current = null; touchStart.current = null; },
   });
 
@@ -164,7 +166,17 @@ export default function Board({ arts, tree, mode, ratio, seed, highlightedId, sh
     f.shownId = f.id;
     f.on = on;
     board.toggleAttribute("data-focus", on);
-    if (on) eachHandle((el) => el.classList.remove("on"));
+    if (on) {
+      eachHandle((el) => el.classList.remove("on"));
+      if (hover.current.id !== f.id) hideHoverChrome();   // the outline of an art that is now dimmed
+    }
+  }
+
+  // Zoomed in, the Back button (a phone's or the browser's) zooms out instead of leaving the page.
+  function syncBackLayer(v) {
+    const zoomed = v.z > 1.001;
+    if (zoomed && !backLayer.current) backLayer.current = openLayer(() => glideTo(WHOLE_BOARD));
+    else if (!zoomed && backLayer.current) { backLayer.current(); backLayer.current = null; }
   }
 
   // The zoom level shows for a moment whenever it changes, then fades away on its own so nothing is
@@ -363,9 +375,12 @@ export default function Board({ arts, tree, mode, ratio, seed, highlightedId, sh
     eachHandle((el) => el.classList.remove("on", "touch"));
   }
 
-  function setHover(id, e, touch = false) {
+  function setHover(artId, e, touch = false) {
     const o = overlay.current, h = hover.current;
     if (!o.hover) return;
+    // in single-art view only that art can be pointed at: the dimmed ones around it stay quiet
+    const f = focusRef.current;
+    const id = f.on && artId !== f.id ? null : artId;
     if (id !== h.id || touch !== h.touch) {
       h.id = id;
       h.touch = touch;
@@ -409,13 +424,26 @@ export default function Board({ arts, tree, mode, ratio, seed, highlightedId, sh
     frame.current = 0;
   }
 
+  // the pressed art was lifted above everything (see onPointerDown); put it back, or it would stay
+  // above the single-art view's dimming layer
+  function dropTile(g) {
+    const el = els.current.get(g.id);
+    if (el) { el.style.zIndex = ""; el.style.removeProperty("--z"); }
+  }
+
   function cancelGesture() {
     stopFrame();
+    if (gesture.current) dropTile(gesture.current);
     gesture.current = null;
     if (liveRef.current) setLive(null);
   }
 
-  useEffect(() => () => { cancelAnimationFrame(frame.current); clearTimeout(badgeTimer.current); clearTimeout(flashTimer.current); }, []);
+  useEffect(() => () => {
+    cancelAnimationFrame(frame.current);
+    clearTimeout(badgeTimer.current);
+    clearTimeout(flashTimer.current);
+    backLayer.current?.();
+  }, []);
 
   // ---- keyboard
   // Tab / Shift+Tab step through the arts in reading order; the arrow keys and WASD jump to the
@@ -671,8 +699,7 @@ export default function Board({ arts, tree, mode, ratio, seed, highlightedId, sh
     gesture.current = null;
     press.current = null;
     if (g) {
-      const el = els.current.get(g.id);
-      if (el) { el.style.zIndex = ""; el.style.removeProperty("--z"); }
+      dropTile(g);
       setLive(null);
       if (g.moved && g.latest && g.latest !== g.base) onCommit(g.latest);
     }
@@ -690,11 +717,6 @@ export default function Board({ arts, tree, mode, ratio, seed, highlightedId, sh
   function onPointerCancel() {
     clearTimeout(longPress.current);
     view.endPan();
-    const g = gesture.current;
-    if (g) {
-      const el = els.current.get(g.id);
-      if (el) { el.style.zIndex = ""; el.style.removeProperty("--z"); }
-    }
     press.current = null;
     cancelGesture();
   }
@@ -780,3 +802,5 @@ export default function Board({ arts, tree, mode, ratio, seed, highlightedId, sh
     </div>
   );
 }
+
+export default memo(Board);

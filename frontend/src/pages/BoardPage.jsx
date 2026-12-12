@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useBoard } from "../hooks/useBoard.js";
 import { useViewportRatio } from "../hooks/useViewportRatio.js";
+import { useBackLayer } from "../hooks/useBackLayer.js";
 import Board from "../components/Board.jsx";
 import MyArtsPanel from "../components/MyArtsPanel.jsx";
+import Toast from "../components/Toast.jsx";
 import UploadModal from "../components/UploadModal.jsx";
 import DataModal from "../components/DataModal.jsx";
 import { keepAlive, loadMode, saveMode, loadSort, saveSort } from "../services/boardStorage.js";
@@ -22,10 +24,11 @@ const SORT_LABELS = { name: "A–Z", newest: "Newest", size: "Largest" };
 
 const HIGHLIGHT_MS = 1100;   // how long the yellow outline of a picked art stays before it fades
 const UNDO_NOTE_MS = 6000;   // how long "deleted · undo" stays in the list
+const TOAST_MS = 3500;       // how long a message ("Undid: …") stays at the top
 
 export default function BoardPage() {
   const viewportRatio = useViewportRatio();
-  const { arts, tree, addArts, removeArt, updateLayout, tidy, undo, canUndo, exportBoard, importBoard } = useBoard(viewportRatio);
+  const { arts, tree, addArts, removeArt, updateLayout, tidy, undo, undoStep, exportBoard, importBoard } = useBoard(viewportRatio);
   const [isPanelOpen, setIsPanelOpen] = useState(false);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [isDataOpen, setIsDataOpen] = useState(false);
@@ -33,6 +36,7 @@ export default function BoardPage() {
   const [isShowingChanges, setIsShowingChanges] = useState(false);
   const [highlightedArtId, setHighlightedArtId] = useState(null);
   const [undoNote, setUndoNote] = useState(null);        // the name of the art just deleted, while it can still be brought back
+  const [toast, setToast] = useState(null);              // { n, text, action? }: what the last undo did
   const [mode, setMode] = useState(loadMode);
   const [sortBy, setSortBy] = useState(loadSort);
   const [seed, setSeed] = useState(1);      // which random collage
@@ -41,17 +45,23 @@ export default function BoardPage() {
   // keeps the one-week storage deadline moving for as long as the page stays open
   useEffect(() => keepAlive(), []);
 
-  // a touch that lands anywhere outside the dock folds it away again
-  useEffect(() => {
-    if (!isDockOpen) return undefined;
-    const onPress = (e) => { if (!e.target.closest(".dock-zone")) setIsDockOpen(false); };
-    window.addEventListener("pointerdown", onPress);
-    return () => window.removeEventListener("pointerdown", onPress);
-  }, [isDockOpen]);
+  // the Back button of a phone or browser folds away what is open, newest first (the zoomed-in view is
+  // another layer, see Board.jsx), instead of leaving the page
+  useBackLayer(isDockOpen, () => setIsDockOpen(false));
+  useBackLayer(isPanelOpen, () => setIsPanelOpen(false));
 
   const highlightTimer = useRef(0);
   const undoTimer = useRef(0);
-  useEffect(() => () => { clearTimeout(highlightTimer.current); clearTimeout(undoTimer.current); }, []);
+  const toastTimer = useRef(0);
+  useEffect(() => () => { clearTimeout(highlightTimer.current); clearTimeout(undoTimer.current); clearTimeout(toastTimer.current); }, []);
+
+  const closeToast = useCallback(() => { clearTimeout(toastTimer.current); setToast(null); }, []);
+  const showToast = (text, action) => {
+    setToast((t) => ({ n: (t?.n ?? 0) + 1, text, action }));
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), TOAST_MS);
+  };
+  const openUpload = useCallback(() => setIsUploadOpen(true), []);   // steady, so the board isn't redrawn for it
 
   // Only the latest selection may switch the highlight off, so an older timer can't cut it short.
   const selectArt = useCallback((id) => {
@@ -108,9 +118,20 @@ export default function BoardPage() {
     undoTimer.current = setTimeout(() => setUndoNote(null), UNDO_NOTE_MS);
   }
 
+  // Say what was undone. A drag, resize or tidy only exists in the free arrangement, so undoing one
+  // from another arrangement would look like nothing happened: the message says so and offers to show it.
   function undoLast() {
-    if (undo()) { setUndoNote(null); clearTimeout(undoTimer.current); }
+    if (!undoStep) return;
+    undo();
+    setUndoNote(null);
+    clearTimeout(undoTimer.current);
+    if (undoStep.freeOnly && mode !== "free") {
+      showToast(`Undid: ${undoStep.label} · Free layout`, { label: "Show", run: () => chooseMode("free") });
+    } else {
+      showToast(`Undid: ${undoStep.label}`);
+    }
   }
+  const undoHidden = !!undoStep?.freeOnly && mode !== "free";   // the next undo changes something this arrangement doesn't show
 
   // The imported board replaces everything, so forget which art was in front or highlighted.
   function handleImport(text) {
@@ -156,8 +177,13 @@ export default function BoardPage() {
         focus={focus}
         onSelect={selectArt}
         onCommit={updateLayout}
-        onAdd={() => setIsUploadOpen(true)}
+        onAdd={openUpload}
       />
+
+      <Toast toast={toast} onClose={closeToast} />
+
+      {/* While the dock is open, the first tap outside only closes it: it can't land on an art underneath. */}
+      {isDockOpen && <div className="dock-backdrop" onClick={() => setIsDockOpen(false)} />}
 
 
       {/* Hidden below the screen edge. A mouse reveals it by hovering the bottom edge; a finger taps the handle. */}
@@ -200,15 +226,20 @@ export default function BoardPage() {
               data-tip="Changes · C"
               aria-label="Highlight recent changes"
               aria-pressed={isShowingChanges}
+              data-keep-open
               onClick={() => setIsShowingChanges((on) => !on)}
             ><DiffIcon /></button>
             <button
               className="dock-btn"
-              data-tip="Undo · Ctrl+Z"
-              aria-label="Undo"
-              disabled={!canUndo}
+              data-tip={undoStep ? `Undo: ${undoStep.label} · Ctrl+Z` : "Nothing to undo"}
+              aria-label={undoStep ? `Undo ${undoStep.label}${undoHidden ? " in the free layout" : ""}` : "Undo"}
+              data-keep-open
+              disabled={!undoStep}
               onClick={undoLast}
-            ><UndoIcon /></button>
+            >
+              <UndoIcon />
+              {undoHidden && <span className="hint" />}
+            </button>
             <button
               className="dock-btn"
               data-tip="My arts · L"
@@ -223,7 +254,7 @@ export default function BoardPage() {
               <SwapIcon />
             </button>
             <span className="dock-sep" />
-            <button className="dock-add" data-tip="Add art · N" aria-label="Add art" onClick={() => setIsUploadOpen(true)}>
+            <button className="dock-add" data-tip="Add art · N" aria-label="Add art" onClick={openUpload}>
               <PlusIcon />
             </button>
           </nav>
