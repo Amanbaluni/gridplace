@@ -128,6 +128,7 @@ button { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent
 .dock-btn:active:not(:disabled) { transform: scale(0.92); }
 .dock-btn:disabled { opacity: 0.28; cursor: default; }
 .dock-btn.is-on { background: rgba(255, 107, 107, 0.16); color: var(--danger); }
+.dock-btn.is-on:hover:not(:disabled) { background: rgba(255, 107, 107, 0.28); color: var(--danger); }
 .dock-btn .badge {
   position: absolute; top: 2px; right: 0; min-width: 16px; padding: 0 4px; border-radius: 999px; box-sizing: border-box;
   background: var(--accent); color: var(--accent-ink); font-size: 10px; font-weight: 800; line-height: 16px; text-align: center;

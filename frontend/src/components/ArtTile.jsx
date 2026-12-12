@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { drawArt } from "../utils/tileDrawing.js";
 import { createChangeTracker, REMEMBERED_UPDATES } from "../utils/changeTracker.js";
 import { enqueue } from "../utils/workQueue.js";
@@ -61,13 +61,18 @@ function ArtTile({ art, showChanges, dragging, resizing, register }) {
     return () => layers.forEach((layer) => layer.remove());
   }, [showChanges, changeTracker]);
 
-  const classes = ["art-tile"];
-  if (dragging) classes.push("dragging");
-  if (resizing) classes.push("resizing");
-  if (showChanges) classes.push("showing-changes");
+  // Toggled on the element instead of through `className`: Board.jsx adds "is-focus" to this same
+  // element directly, and a changing className would wipe it.
+  useLayoutEffect(() => {
+    const tile = tileRef.current;
+    if (!tile) return;
+    tile.classList.toggle("dragging", dragging);
+    tile.classList.toggle("resizing", resizing);
+    tile.classList.toggle("showing-changes", showChanges);
+  }, [dragging, resizing, showChanges]);
 
   return (
-    <div className={classes.join(" ")} data-id={_id} ref={setTile}>
+    <div className={"art-tile"} data-id={_id} ref={setTile}>
       <canvas ref={canvasRef} className="art-canvas" />
     </div>
   );
