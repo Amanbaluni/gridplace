@@ -17,8 +17,16 @@ export const REMEMBERED_UPDATES = 3;
 // the new colour is black. It is not a colour of the wplace palette.
 const EMPTY_PIXEL_COLOR = "rgb(254, 1, 253)";
 
-// Differences this small (out of 255) are rounding noise from the browser's drawing, not a new pixel.
-const NOISE_LEVEL = 4;
+// A colour channel has to differ by MORE than this (out of 255) to count as a new pixel. It absorbs the small
+// colour differences some phones produce, and must stay below the gap between the closest wplace colours (about 14).
+const NOISE_LEVEL = 8;
+
+// By the time the mask is built every channel is 0 or 255, so the mask is 28 (a blue-only change) or brighter;
+// the cut at this stage only has to remove rounding left by the luminosity blend, and must stay well below 28.
+const MASK_NOISE_LEVEL = 8
+
+// A leftover this faint on the final one-pixel flag is not a real change (a real one is full white).
+const FLAG_NOISE_LEVEL = 64
 
 const BLACK = "rgb(0, 0, 0)";
 const WHITE = "rgb(255, 255, 255)";
@@ -36,7 +44,11 @@ function createCanvas(width, height) {
 
 // Kept in normal memory, not on the graphics chip: phone GPUs round blend results loosely and can leave
 // patterns behind, which would show up as changes that never happened.
-const context = (canvas) => canvas.getContext("2d", { willReadFrequently: true });
+const context = (canvas) => {
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.imageSmoothingEnabled = false;
+  return ctx;
+};
 
 // Canvases are not freed as soon as they are unused: browsers (Safari especially) keep their pixel
 // memory until the garbage collector runs. Shrinking one to nothing hands the memory back at once.
@@ -125,7 +137,7 @@ function createChangeMask(before, after) {
   maskCtx.globalCompositeOperation = "luminosity";
   maskCtx.drawImage(difference, 0, 0);
   maskCtx.globalCompositeOperation = "source-over";
-  dropNoise(mask, NOISE_LEVEL * 2);   // the luminosity blend rounds too; a real change is 28 or more here
+  dropNoise(mask, MASK_NOISE_LEVEL);   // the luminosity blend rounds too; a real change is 28 or more here
   amplify(mask, 4);
   release(difference);
   return mask;
@@ -134,25 +146,40 @@ function createChangeMask(before, after) {
 // Shrinks a black / white mask to one pixel that is white if ANY pixel of it was white.
 // It is stretched to a power-of-two square and then halved again and again, which averages exactly
 // four pixels into one each time; amplifying after each step keeps a lone white pixel white.
-function createChangedFlag(mask) {
-  let size = 1;
-  while (size < Math.max(mask.width, mask.height)) size *= 2;
-
-  let current = createCanvas(size, size);
-  let ctx = context(current);
-  ctx.imageSmoothingEnabled = true;
-  ctx.drawImage(mask, 0, 0, size, size);
-  amplify(current, 4);
-
-  while (current.width > 1) {
-    const half = createCanvas(current.width / 2, current.height / 2);
-    ctx = context(half);
-    ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(current, 0, 0, half.width, half.height);
-    amplify(half, 4);
-    release(current);
-    current = half;
+// Halves a canvas in one direction with "lighten" (a per-pixel max). Both halves are copied 1:1 at whole
+// pixels, with no scaling or smoothing, so the result is exact on every device.
+function foldHalf(source, horizontal) {
+  const { width, height } = source;
+  const halfWidth = horizontal ? Math.ceil(width / 2) : width;
+  const halfHeight = horizontal ? height : Math.ceil(height / 2);
+  const folded = createCanvas(halfWidth, halfHeight);
+  const ctx = context(folded);
+  ctx.drawImage(source, 0, 0, halfWidth, halfHeight, 0, 0, halfWidth, halfHeight);
+  const restWidth = horizontal ? width - halfWidth : width;
+  const restHeight = horizontal ? height : height - halfHeight;
+  if (restWidth > 0 && restHeight > 0) {
+    ctx.globalCompositeOperation = "lighten";
+    ctx.drawImage(source, horizontal ? halfWidth : 0, horizontal ? 0 : halfHeight, restWidth, restHeight, 0, 0, restWidth, restHeight);
+    ctx.globalCompositeOperation = "source-over";
   }
+  return folded;
+}
+
+function createChangedFlag(mask) {
+  let current = mask;
+  const fold = (horizontal) => {
+    const next = foldHalf(current, horizontal);
+    if (current !== mask) release(current);
+    current = next;
+  };
+  while (current.width > 1) fold(true);
+  while (current.height > 1) fold(false);
+  if (current === mask) {   // the mask was already 1 x 1: work on a copy
+    current = createCanvas(1, 1);
+    context(current).drawImage(mask, 0, 0);
+  }
+  dropNoise(current, FLAG_NOISE_LEVEL);   // one pixel, so this is free: faint is "no change", real becomes full white
+  amplify(current, 8);
   return current;
 }
 
