@@ -13,6 +13,9 @@ if ("serviceWorker" in navigator && import.meta.env.PROD) {
   });
 }
 
+// iPhone Safari ignores touch-action for page pinch-zoom, so its own gesture events are cancelled too.
+["gesturestart", "gesturechange"].forEach((type) => document.addEventListener(type, (e) => e.preventDefault()));
+
 createRoot(document.getElementById("root")).render(
   <StrictMode>
     <App />

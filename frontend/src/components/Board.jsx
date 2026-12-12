@@ -29,7 +29,7 @@ const sameRect = (a, b) => a && b && a.x === b.x && a.y === b.y && a.w === b.w &
 //  * every art's size and place is set from here, and changes glide with transform animations
 //    (they run on the GPU), so nothing re-renders or re-layouts while arts move
 
-function Board({ arts, tree, mode, ratio, seed, highlightedId, showChanges, focus, sortBy, onSelect, onCommit, onAdd }) {
+function Board({ arts, tree, mode, ratio, seed, highlightedId, showChanges, focus, sortBy, onSelect, onCommit, onAdd, onBoardPress }) {
   const boardRef = useRef(null);   // the window onto the board: fixed size, never transformed
   const viewRef = useRef(null);    // the board itself: moved and scaled
   const sizeRef = useRef({ w: window.innerWidth, h: window.innerHeight });
@@ -87,7 +87,12 @@ function Board({ arts, tree, mode, ratio, seed, highlightedId, showChanges, focu
   const view = useCanvasView({
     boardRef, viewRef, sizeRef,
     onChange: (v) => { holdWork(); cull(v); syncOverlays(v); syncFocus(v); syncBadge(v); syncBackLayer(v); },
-    onPinchStart: () => { cancelGesture(); press.current = null; touchStart.current = null; },
+    onPinchStart: () => {
+      cancelGesture(); press.current = null; touchStart.current = null;
+      clearTimeout(longPress.current);
+      focusRef.current.id = null; focusRef.current.hold = false;   // a pinch leaves single-art view
+      syncFocus(view.get());
+    },
   });
 
   const register = useCallback((id, el) => {
@@ -151,6 +156,8 @@ function Board({ arts, tree, mode, ratio, seed, highlightedId, showChanges, focu
   function syncFocus(v) {
     const f = focusRef.current, board = boardRef.current;
     if (!board) return;
+    // back at the whole board: forget the art, so zooming by hand later can't switch this view on again
+    if (v.z <= 1.001 && !f.hold) f.id = null;
     let on = false;
     if (f.id && v.z > 1.001) {
       if (f.hold && view.isAnimating()) on = true;    // on the way to that art
@@ -160,10 +167,10 @@ function Board({ arts, tree, mode, ratio, seed, highlightedId, showChanges, focu
         on = !!r && (r.w >= w * 0.55 || r.h >= h * 0.55) && r.x + r.w / 2 > 0 && r.x + r.w / 2 < w && r.y + r.h / 2 > 0 && r.y + r.h / 2 < h;
       }
     }
-    if (on === f.on && f.id === f.shownId) return;
+    if (on === f.on && (!on || f.id === f.shownId)) return;
     if (f.shownId && f.shownId !== f.id) els.current.get(f.shownId)?.classList.remove("is-focus");
     els.current.get(f.id)?.classList.toggle("is-focus", on);
-    f.shownId = f.id;
+    f.shownId = on ? f.id : null;
     f.on = on;
     board.toggleAttribute("data-focus", on);
     if (on) {
@@ -558,6 +565,13 @@ function Board({ arts, tree, mode, ratio, seed, highlightedId, showChanges, focu
     touchStart.current = e.pointerType === "touch" ? { x: e.clientX, y: e.clientY, t: performance.now() } : null;
     const target = e.target;
     if (target.closest(".empty-add")) return;   // a real button: leave it alone
+    if (onBoardPress()) {   // this press closed the dock: it may move the board, but never picks an art
+      e.preventDefault();
+      view.startPan(e);
+      press.current = null;
+      touchStart.current = null;
+      return;
+    }
     const handle = target.closest(".resize-handle");
     const tileEl = target.closest(".art-tile");
     clearTimeout(longPress.current);

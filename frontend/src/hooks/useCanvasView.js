@@ -18,8 +18,13 @@ export function useCanvasView({ boardRef, viewRef, sizeRef, onChange, onPinchSta
   useEffect(() => {
     const el = boardRef.current;
     el.addEventListener("wheel", api.onWheel, { passive: false });   // React's onWheel can't preventDefault
+    // a finger can lift over something outside the board: hear that too, or it would count forever
+    window.addEventListener("pointerup", api.trackUp);
+    window.addEventListener("pointercancel", api.trackUp);
     return () => {
       el.removeEventListener("wheel", api.onWheel);
+      window.removeEventListener("pointerup", api.trackUp);
+      window.removeEventListener("pointercancel", api.trackUp);
       api.dispose();
     };
   }, [boardRef, api]);
@@ -144,6 +149,8 @@ function createView(getBoard, getView, getSize, getCallbacks) {
 
   function trackDown(e) {
     if (e.pointerType !== "touch") return;
+    // the first finger of a new touch: anything still listed is a finger whose lift never reached us
+    if (e.isPrimary) { touches.clear(); pinch = null; }
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (touches.size !== 2) return;
     cancelAnimation();

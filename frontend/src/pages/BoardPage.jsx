@@ -25,6 +25,7 @@ const SORT_LABELS = { name: "A–Z", newest: "Newest", size: "Largest" };
 const HIGHLIGHT_MS = 1100;   // how long the yellow outline of a picked art stays before it fades
 const UNDO_NOTE_MS = 6000;   // how long "deleted · undo" stays in the list
 const TOAST_MS = 3500;       // how long a message ("Undid: …") stays at the top
+const UNDO_DELAY_MS = 850;   // time for the arts to glide into the free layout before the undo is applied
 
 export default function BoardPage() {
   const viewportRatio = useViewportRatio();
@@ -36,7 +37,7 @@ export default function BoardPage() {
   const [isShowingChanges, setIsShowingChanges] = useState(false);
   const [highlightedArtId, setHighlightedArtId] = useState(null);
   const [undoNote, setUndoNote] = useState(null);        // the name of the art just deleted, while it can still be brought back
-  const [toast, setToast] = useState(null);              // { n, text, action? }: what the last undo did
+  const [toast, setToast] = useState(null);              // { n, text }: what the last undo did
   const [mode, setMode] = useState(loadMode);
   const [sortBy, setSortBy] = useState(loadSort);
   const [seed, setSeed] = useState(1);      // which random collage
@@ -53,15 +54,26 @@ export default function BoardPage() {
   const highlightTimer = useRef(0);
   const undoTimer = useRef(0);
   const toastTimer = useRef(0);
-  useEffect(() => () => { clearTimeout(highlightTimer.current); clearTimeout(undoTimer.current); clearTimeout(toastTimer.current); }, []);
+  const pendingUndo = useRef(0);   // an undo waiting for the free layout to appear
+  const cancelPendingUndo = () => { clearTimeout(pendingUndo.current); pendingUndo.current = 0; };
+  useEffect(() => () => { clearTimeout(highlightTimer.current); clearTimeout(undoTimer.current); clearTimeout(toastTimer.current); clearTimeout(pendingUndo.current); }, []);
 
-  const closeToast = useCallback(() => { clearTimeout(toastTimer.current); setToast(null); }, []);
-  const showToast = (text, action) => {
-    setToast((t) => ({ n: (t?.n ?? 0) + 1, text, action }));
+  const showToast = (text) => {
+    setToast((t) => ({ n: (t?.n ?? 0) + 1, text }));
     clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(null), TOAST_MS);
   };
   const openUpload = useCallback(() => setIsUploadOpen(true), []);   // steady, so the board isn't redrawn for it
+
+  // While the dock is open, a press on the board closes it. The board is told, so that press doesn't
+  // also open an art. (No sheet over the board: that blocked dragging and let a pinch zoom the page.)
+  const dockOpenRef = useRef(isDockOpen);
+  useLayoutEffect(() => { dockOpenRef.current = isDockOpen; });
+  const closeDockOnPress = useCallback(() => {
+    if (!dockOpenRef.current) return false;
+    setIsDockOpen(false);
+    return true;
+  }, []);
 
   // Only the latest selection may switch the highlight off, so an older timer can't cut it short.
   const selectArt = useCallback((id) => {
@@ -79,6 +91,7 @@ export default function BoardPage() {
   // pick an arrangement; every visit to the collage is a fresh shuffle
   function chooseMode(next) {
     if (next === mode) return;
+    if (next !== "free") cancelPendingUndo();   // left before the undo happened: leave the layout alone
     if (next === "collage") setSeed((s) => s + 1);
     setMode(next);
     saveMode(next);
@@ -112,29 +125,36 @@ export default function BoardPage() {
 
   // No question asked: the list offers to bring it back (and so does Ctrl+Z).
   function deleteArt(art) {
+    cancelPendingUndo();
     removeArt(art._id);
     setUndoNote(art.name);
     clearTimeout(undoTimer.current);
     undoTimer.current = setTimeout(() => setUndoNote(null), UNDO_NOTE_MS);
   }
 
-  // Say what was undone. A drag, resize or tidy only exists in the free arrangement, so undoing one
-  // from another arrangement would look like nothing happened: the message says so and offers to show it.
+  // Say what was undone. A drag, resize or tidy only shows in the free arrangement, so from any other
+  // one, go there first and apply the undo once the arts have arrived, where the change can be seen.
   function undoLast() {
-    if (!undoStep) return;
-    undo();
+    if (!undoStep || pendingUndo.current) return;   // one at a time while the layout is still arriving
+    const { label, freeOnly } = undoStep;
+    const apply = () => {
+      pendingUndo.current = 0;
+      undo();
+      showToast(`Undid: ${label}`);
+    };
     setUndoNote(null);
     clearTimeout(undoTimer.current);
-    if (undoStep.freeOnly && mode !== "free") {
-      showToast(`Undid: ${undoStep.label} · Free layout`, { label: "Show", run: () => chooseMode("free") });
-    } else {
-      showToast(`Undid: ${undoStep.label}`);
-    }
+    if (freeOnly && mode !== "free") {
+      chooseMode("free");
+      showToast(`Undoing: ${label}`);
+      pendingUndo.current = setTimeout(apply, UNDO_DELAY_MS);
+    } else apply();
   }
   const undoHidden = !!undoStep?.freeOnly && mode !== "free";   // the next undo changes something this arrangement doesn't show
 
   // The imported board replaces everything, so forget which art was in front or highlighted.
   function handleImport(text) {
+    cancelPendingUndo();
     importBoard(text);
     clearTimeout(highlightTimer.current);
     setHighlightedArtId(null);
@@ -178,13 +198,10 @@ export default function BoardPage() {
         onSelect={selectArt}
         onCommit={updateLayout}
         onAdd={openUpload}
+        onBoardPress={closeDockOnPress}
       />
 
-      <Toast toast={toast} onClose={closeToast} />
-
-      {/* While the dock is open, the first tap outside only closes it: it can't land on an art underneath. */}
-      {isDockOpen && <div className="dock-backdrop" onClick={() => setIsDockOpen(false)} />}
-
+      <Toast toast={toast} />
 
       {/* Hidden below the screen edge. A mouse reveals it by hovering the bottom edge; a finger taps the handle. */}
       <div className={isDockOpen ? "dock-zone shown" : "dock-zone"}>
@@ -232,7 +249,7 @@ export default function BoardPage() {
             <button
               className="dock-btn"
               data-tip={undoStep ? `Undo: ${undoStep.label} · Ctrl+Z` : "Nothing to undo"}
-              aria-label={undoStep ? `Undo ${undoStep.label}${undoHidden ? " in the free layout" : ""}` : "Undo"}
+              aria-label={undoStep ? `Undo ${undoStep.label}${undoHidden ? " and show the free layout" : ""}` : "Undo"}
               data-keep-open
               disabled={!undoStep}
               onClick={undoLast}
