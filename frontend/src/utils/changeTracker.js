@@ -66,6 +66,18 @@ function flatten(source) {
   return flat;
 }
 
+// The mask with its white turned into the highlight colour (black stays black). Shown with
+// mix-blend-mode: screen, black adds nothing, so no CSS filter is needed.
+function tint(mask) {
+  const out = createCanvas(mask.width, mask.height);
+  const ctx = out.getContext("2d");
+  ctx.drawImage(mask, 0, 0);
+  ctx.globalCompositeOperation = "multiply";
+  fill(ctx, "rgb(255, 41, 41)", out.width, out.height);
+  ctx.globalCompositeOperation = "source-over";
+  return out;
+}
+
 // Black where `before` and `after` are identical, pure white where any colour channel differs.
 function createChangeMask(before, after) {
   const { width, height } = after;
@@ -155,12 +167,19 @@ function replaceIfChanged(overlay, replacement, changed, notChanged, scratch) {
   ctx.globalCompositeOperation = "source-over";
 }
 
+// The overlay canvases belong to the tracker (newest first) and only enter the page while the
+// changes are shown, so arts without that switched on carry no extra canvases in the document.
 export function createChangeTracker() {
+  const overlays = Array.from({ length: REMEMBERED_UPDATES }, (_, age) => {
+    const canvas = createCanvas(1, 1);
+    canvas.className = `change-layer age-${age}`;
+    return canvas;
+  });
   let lastVersion = null;
   let previousFrame = null;   // the picture as it was after the last update
 
-  // `artCanvas` has just been drawn for `version`. `overlays` are the overlay canvases, newest first.
-  function recordFrame(artCanvas, version, overlays) {
+  // `artCanvas` has just been drawn for `version`.
+  function recordFrame(artCanvas, version) {
     if (version === lastVersion) return;   // already recorded this update
     lastVersion = version;
 
@@ -186,9 +205,12 @@ export function createChangeTracker() {
     for (let i = overlays.length - 1; i > 0; i--) {
       replaceIfChanged(overlays[i], overlays[i - 1], changed, notChanged, scratch);
     }
-    replaceIfChanged(overlays[0], mask, changed, notChanged, scratch);
-    release(before, mask, flag, changed, notChanged, scratch);
+       
+    const tinted = tint(mask);
+    replaceIfChanged(overlays[0], tinted, changed, notChanged, scratch);
+    release(before, mask, tinted, flag, changed, notChanged, scratch);
+    
   }
 
-  return { recordFrame };
+  return { recordFrame, overlays };
 }

@@ -1,16 +1,17 @@
 import { useSyncExternalStore } from "react";
 
-const REFRESH_MS = 3 * 60 * 1000;
-const CHECK_MS = 15 * 1000;
+// How often every art asks the wplace canvas for fresh tiles. All arts share one clock, so a tile
+// that several arts sit on is downloaded once per refresh, and every art on the board is kept live,
+// on screen or not, so any art you zoom into is already current.
+const REFRESH_MS = 30 * 1000;
+const CHECK_MS = 5 * 1000;
 const currentVersion = () => Math.floor(Date.now() / REFRESH_MS);
 
-// One clock shared by every art, however many there are: a single timer and a single listener,
-// started with the first art and stopped with the last. Hidden tabs don't refresh until you come
-// back.
 let version = currentVersion();
 const listeners = new Set();
 let timer = 0;
 
+// A hidden tab doesn't refresh; it catches up the moment you come back.
 function update() {
   if (document.hidden) return;
   const next = currentVersion();
@@ -35,8 +36,7 @@ function subscribe(listener) {
   };
 }
 
-// A number that changes every REFRESH_MS. It comes from the clock, so every art gets the same
-// one and shared tiles are downloaded once.
+// A number that changes every REFRESH_MS. It comes from the clock, so every art gets the same one.
 export function useTileVersion() {
   return useSyncExternalStore(subscribe, () => version);
 }

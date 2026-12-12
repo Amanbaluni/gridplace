@@ -1,14 +1,14 @@
-import { CloseIcon, TrashIcon } from "./Icons.jsx";
+import { CloseIcon, LayersIcon, TrashIcon, UndoIcon } from "./Icons.jsx";
 
-export default function MyArtsPanel({ open, arts, onSelect, onDelete, onClose }) {
+export default function MyArtsPanel({ open, arts, undoNote, onUndo, onSelect, onDelete, onClose }) {
   return (
     <aside className={open ? "panel open" : "panel"} aria-hidden={!open} aria-label="My arts">
       <div className="panel-head">
-        <h2>My arts<span>{arts.length}</span></h2>
-        <button className="icon-btn" aria-label="Close panel" onClick={onClose}><CloseIcon /></button>
+        <h2>Arts<span>{arts.length}</span></h2>
+        <button className="icon-btn" aria-label="Close" onClick={onClose}><CloseIcon /></button>
       </div>
       {arts.length === 0 ? (
-        <p className="panel-empty">Nothing here yet. Use “Add art” to pin your first one.</p>
+        <div className="panel-empty" aria-hidden="true"><LayersIcon /></div>
       ) : (
         <ul>
           {arts.map((a) => (
@@ -18,6 +18,11 @@ export default function MyArtsPanel({ open, arts, onSelect, onDelete, onClose })
             </li>
           ))}
         </ul>
+      )}
+      {undoNote && (
+        <button className="panel-undo" onClick={onUndo}>
+          <UndoIcon /><span>{undoNote}</span>
+        </button>
       )}
     </aside>
   );

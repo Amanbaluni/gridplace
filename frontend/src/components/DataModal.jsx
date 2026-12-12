@@ -32,7 +32,7 @@ export default function DataModal({ onClose, onExport, onImport }) {
     e.target.value = "";
     if (!file) return;
 
-    const message = "Importing replaces everything on the board with the contents of this file. Continue?";
+    const message = "Replace everything on the board with this file?";
     if (!window.confirm(message)) return;
 
     try {
@@ -45,14 +45,12 @@ export default function DataModal({ onClose, onExport, onImport }) {
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" role="dialog" aria-modal="true">
+      <div className="modal modal-small" role="dialog" aria-modal="true" aria-label="Export or import">
         <button className="icon-btn modal-close" aria-label="Close" onClick={onClose}><CloseIcon /></button>
-        <h2>Export / Import</h2>
-        <p className="modal-lead">Your board lives in this tab only. Export it to keep a backup, or import a file to replace everything on the board.</p>
 
         <div className="data-actions">
-          <button className="btn primary" onClick={handleExport}><DownloadIcon /> Export</button>
-          <button className="btn" onClick={() => fileInputRef.current?.click()}><UploadIcon size={20} /> Import</button>
+          <button className="tile-btn" onClick={handleExport}><DownloadIcon /><span>Export</span></button>
+          <button className="tile-btn" onClick={() => fileInputRef.current?.click()}><UploadIcon size={20} /><span>Import</span></button>
         </div>
 
         <input

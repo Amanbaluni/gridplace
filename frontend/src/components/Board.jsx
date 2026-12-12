@@ -1,85 +1,481 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import ArtTile from "./ArtTile.jsx";
-import { LayersIcon } from "./Icons.jsx";
-import { BOARD_RATIO, aspectMap, clamp, computeRects, fitRect, moveLeaf, rectStyle, resizeLeaf } from "../utils/layout.js";
+import { PlusIcon } from "./Icons.jsx";
+import { useCanvasView } from "../hooks/useCanvasView.js";
+import { BOARD_RATIO, aspectMap, computeRects, fitRect, moveLeafSmart, resizeLeafSmart } from "../utils/layout.js";
+import { arrange } from "../utils/arrangements.js";
+import { holdWork } from "../utils/workQueue.js";
+import { WHOLE_BOARD, clampView, fitView, isNearScreen, mixViews } from "../utils/viewMath.js";
 
-const DRAG_THRESHOLD = 4; // pixels a press has to move before it counts as a drag
+const DRAG_THRESHOLD = 4;     // pixels a press has to move before it counts as a drag
 const TOUCH_THRESHOLD = 10;
-const MAX_ZOOM = 24;
+const SNAP_PX = 9;            // how close (on screen) an edge has to be to stick to another
+const CULL_MARGIN = 0.4;      // arts this far (in window sizes) outside the window are still kept, so fast panning never shows gaps
+const FLIP_EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
+const MODE_MS = 520, LAYOUT_MS = 340, DRAG_MS = 190;   // how long arts take to glide to a new place
 
-// The view is the zoom (z, 1 = whole board) and the pan (x, y) as fractions of the board size.
-// The board is never allowed to leave an empty margin: you can't pan past its edges.
-const clampView = ({ z, x, y }) => ({ z, x: clamp(x, 1 - z, 0), y: clamp(y, 1 - z, 0) });
-const WHOLE_BOARD = { z: 1, x: 0, y: 0 };
+const sameRect = (a, b) => a && b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
 
-// While you drag or resize, `live` holds the layout the
-// board WOULD have if you let go now, so the other arts move out of the way as you go.
-// Scroll to zoom towards the pointer. Hold Ctrl (or Cmd) and drag to move around.
-export default function Board({ arts, tree, frontId, highlightedId, showChanges, onFront, onCommit }) {
+// The board is a fixed window onto a bigger, zoomable board. Four arrangements:
+//   grid / sorted / collage   worked out from the arts alone, locked (no drag or resize)
+//   free                      the layout you make yourself (`tree`); drag and resize arts
+// Performance notes:
+//  * pan and zoom are written straight to the DOM (see useCanvasView), React never sees them
+//  * arts far off screen are hidden, so only what you can see (plus a margin) is drawn
+//  * every art's size and place is set from here, and changes glide with transform animations
+//    (they run on the GPU), so nothing re-renders or re-layouts while arts move
+
+export default function Board({ arts, tree, mode, ratio, seed, highlightedId, showChanges, focus, sortBy, onSelect, onCommit, onAdd }) {
   const boardRef = useRef(null);   // the window onto the board: fixed size, never transformed
-  const viewRef = useRef(null);    // the board itself: scaled and moved by the zoom
-  const gesture = useRef(null);
-  const pan = useRef(null);
-  const frame = useRef(0);        // pending animation frame of a drag / resize update
-  const touches = useRef(new Map());   // fingers currently on the board: pointerId -> { x, y }
-  const pinch = useRef(null);          // set while two fingers are down: the zoom gesture
-  const [live, setLive] = useState(null); // { tree, dragId, dx, dy, start } or { tree, resizeId }
-  const [view, setView] = useState(WHOLE_BOARD);
-  const [panning, setPanning] = useState(false);
-  const [ctrlHeld, setCtrlHeld] = useState(false);
+  const viewRef = useRef(null);    // the board itself: moved and scaled
+  const sizeRef = useRef({ w: window.innerWidth, h: window.innerHeight });
+  const [size, setSize] = useState(sizeRef.current);
+  const [live, setLive] = useState(null);   // while dragging / resizing: { tree, dragId, resizeId, guides }
 
+  const els = useRef(new Map());       // id -> tile element
+  const geom = useRef(new Map());      // id -> the rectangle each tile has been given (board pixels)
+  const anims = useRef(new Map());     // id -> running glide animation
+  const targetsRef = useRef(new Map());
+  const gesture = useRef(null);        // a drag or resize of an art (free mode)
+  const touchStart = useRef(null);     // where and when a finger went down, to tell a swipe from a slow drag
+  const press = useRef(null);          // a press on an art that may turn out to be a click
+  const frame = useRef(0);
+  const hover = useRef({ id: null });
+  const overlay = useRef({});          // outline / handle / name tag elements
+  const badgeRef = useRef(null);
+  const badgeTimer = useRef(0);
+  const flashRef = useRef(null);
+  const flashTimer = useRef(0);
+  const focusRef = useRef({ id: null, on: false, hold: false, shownId: null });
+  const liveRef = useRef(null);
+  liveRef.current = live;
+
+  const artById = useMemo(() => new Map(arts.map((a) => [a._id, a])), [arts]);
+  const artByIdRef = useRef(artById);   // the keyboard handler lives for the whole page, so it reads the arts through a ref
+  artByIdRef.current = artById;
   const aspects = useMemo(() => aspectMap(arts), [arts]);
-  const shown = live ? live.tree : tree;
-  const rects = useMemo(() => (shown ? computeRects(shown) : new Map()), [shown]);
+  const free = mode === "free";
 
+  // ---- where everything goes
+  const arranged = useMemo(() => (free ? null : arrange(mode, arts, ratio, seed, sortBy)), [free, mode, arts, ratio, seed, sortBy]);
+  const shown = live ? live.tree : tree;
+  const freeCells = useMemo(() => (free && shown ? computeRects(shown) : null), [free, shown]);
+  const cells = free ? freeCells : arranged;
+
+  // every art's rectangle in board pixels (the art's own shape inside its cell)
+  const targets = useMemo(() => {
+    const out = new Map();
+    if (!cells) return out;
+    for (const art of arts) {
+      const cell = cells.get(art._id);
+      if (!cell) continue;
+      const r = fitRect(cell, art.width / art.height);
+      out.set(art._id, { x: r.x * size.w, y: r.y * size.h, w: r.w * size.w, h: r.h * size.h });
+    }
+    return out;
+  }, [arts, cells, size]);
+
+  // ---- the view
+  const view = useCanvasView({
+    boardRef, viewRef, sizeRef,
+    onChange: (v) => { holdWork(); cull(v); syncOverlays(v); syncFocus(v); syncBadge(v); },
+    onPinchStart: () => { cancelGesture(); press.current = null; touchStart.current = null; },
+  });
+
+  const register = useCallback((id, el) => {
+    if (el) els.current.set(id, el);
+    else { els.current.delete(id); geom.current.delete(id); anims.current.delete(id); }
+  }, []);
+
+  // Arts outside the window (plus a margin) are hidden: no painting, no compositing.
+  // While the view is gliding nothing is hidden (that waits for the end), so an art never pops
+  // in or out mid-flight: that popping was a source of stutter.
+  function cull(v = view.get()) {
+    const { w, h } = sizeRef.current;
+    const margin = Math.max(w, h) * CULL_MARGIN;
+    const gliding = view.isAnimating();
+    for (const [id, el] of els.current) {
+      const t = geom.current.get(id);
+      if (!t) continue;
+      const near = isNearScreen(t, v, w, h, margin);
+      const hide = !near && !gliding && !anims.current.has(id) && id !== gesture.current?.id;
+      if (hide !== el.hidden && (hide || near)) el.hidden = hide;
+    }
+  }
+
+  // Before gliding from the current view to `target`, show every art that will pass through the
+  // window on the way, so they are already painted when they arrive.
+  function revealAlong(target) {
+    const { w, h } = sizeRef.current;
+    const from = view.get();
+    const margin = Math.max(w, h) * 0.12;
+    for (let i = 0; i <= 8; i++) {
+      const v = mixViews(from, target, i / 8, w, h);
+      for (const [id, el] of els.current) {
+        const t = geom.current.get(id);
+        if (t && el.hidden && isNearScreen(t, v, w, h, margin)) el.hidden = false;
+      }
+    }
+  }
+
+  // Arts that are about to come into view are shown first and the glide starts two frames later:
+  // the browser's one-off cost of painting them lands while nothing is moving yet, instead of as
+  // a hitch in the first frames of the glide. (Already gliding: just aim at the new place.)
+  const glideToken = useRef(0);
+  const glideTo = (target) => {
+    focusRef.current.hold = false;
+    revealAlong(target);
+    const token = ++glideToken.current;
+    if (view.isAnimating()) { view.animateTo(target); return; }
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (token === glideToken.current) view.animateTo(target);
+    }));
+  };
+
+  // The name shown on hover and in the single-art bar.
+  function labelFor(id) {
+    return artById.get(id)?.name ?? "";
+  }
+
+  // "Single art view": zoomed in on one art so that it fills most of the window. The other arts
+  // are dimmed (CSS, from the data-focus flag and the is-focus class: two cheap writes, however many
+  // arts there are) . Nothing else is drawn: use the arrow keys / swipe for neighbours, Esc / pinch to zoom out.
+  function syncFocus(v) {
+    const f = focusRef.current, board = boardRef.current;
+    if (!board) return;
+    let on = false;
+    if (f.id && v.z > 1.001) {
+      if (f.hold && view.isAnimating()) on = true;    // on the way to that art
+      else {
+        f.hold = false;
+        const r = screenRect(f.id, v), { w, h } = sizeRef.current;
+        on = !!r && (r.w >= w * 0.55 || r.h >= h * 0.55) && r.x + r.w / 2 > 0 && r.x + r.w / 2 < w && r.y + r.h / 2 > 0 && r.y + r.h / 2 < h;
+      }
+    }
+    if (on === f.on && f.id === f.shownId) return;
+    if (f.shownId && f.shownId !== f.id) els.current.get(f.shownId)?.classList.remove("is-focus");
+    els.current.get(f.id)?.classList.toggle("is-focus", on);
+    f.shownId = f.id;
+    f.on = on;
+    board.toggleAttribute("data-focus", on);
+  }
+
+  // The zoom level shows for a moment whenever it changes, then fades away on its own so nothing is
+  // left sitting on the board. Clicking it (while it shows) zooms back out.
+  function syncBadge(v) {
+    const badge = badgeRef.current, board = boardRef.current;
+    if (!badge || !board) return;
+    const zoomed = v.z > 1.001;
+    if (zoomed) board.dataset.zoomed = "1"; else delete board.dataset.zoomed;
+    const text = `${Math.round(v.z * 100)}%`;
+    if (zoomed && badge.textContent !== text) {
+      badge.textContent = text;
+      badge.classList.add("on");
+      clearTimeout(badgeTimer.current);
+      badgeTimer.current = setTimeout(() => badge.classList.remove("on"), 1600);
+    }
+    if (!zoomed) { clearTimeout(badgeTimer.current); badge.classList.remove("on"); badge.textContent = ""; }
+  }
+
+  // An art's name, shown for a moment at the top (keyboard moves, list picks, zooming in). It fades by itself.
+  function flashName(id) {
+    const el = flashRef.current, name = artByIdRef.current.get(id)?.name;
+    if (!el || !name) return;
+    el.textContent = name;
+    el.classList.add("on");
+    clearTimeout(flashTimer.current);
+    flashTimer.current = setTimeout(() => el.classList.remove("on"), 1500);
+  }
+
+  // ---- giving every tile its size and place
+  // The tile's box is set to its FINAL size and place at once. If it was somewhere else a moment
+  // ago, a transform animation makes it look like it is still there and glides it over (the
+  // "FLIP" trick), so no layout happens while it moves. An animation that is interrupted carries
+  // on from wherever the tile visibly is.
+  function applyGeometry(animate, duration) {
+    const lv = liveRef.current;
+    const g = geom.current, running = anims.current;
+    const v = view.get(), { w: W, h: H } = sizeRef.current;
+    const margin = Math.max(W, H) * CULL_MARGIN;
+
+    const visual = new Map();   // read everything first, then write, so the browser never recalculates in between
+    if (animate) {
+      for (const id of running.keys()) {
+        const el = els.current.get(id), prev = g.get(id);
+        if (!el || !prev) continue;
+        const m = new DOMMatrixReadOnly(getComputedStyle(el).transform);
+        visual.set(id, { x: m.e, y: m.f, w: prev.w * m.a, h: prev.h * m.d });
+      }
+    }
+
+    for (const [id, el] of els.current) {
+      const t = targets.get(id);
+      if (!t || id === lv?.dragId) continue;   // the art being dragged follows the pointer instead
+      const prev = g.get(id);
+      if (sameRect(prev, t)) continue;
+      running.get(id)?.cancel();
+      running.delete(id);
+      el.style.width = `${t.w}px`;
+      el.style.height = `${t.h}px`;
+      el.style.transform = `translate(${t.x}px, ${t.y}px)`;
+      g.set(id, t);
+      if (!animate || !prev || id === lv?.resizeId) continue;
+      if (!isNearScreen(prev, v, W, H, margin) && !isNearScreen(t, v, W, H, margin)) continue;
+      const from = visual.get(id) ?? prev;
+      const anim = el.animate(
+        [
+          { transform: `translate(${from.x}px, ${from.y}px) scale(${from.w / t.w}, ${from.h / t.h})` },
+          { transform: `translate(${t.x}px, ${t.y}px) scale(1, 1)` },
+        ],
+        { duration, easing: FLIP_EASE },
+      );
+      running.set(id, anim);
+      anim.onfinish = anim.oncancel = () => {
+        if (running.get(id) === anim) { running.delete(id); cull(); syncOverlays(); }
+      };
+    }
+  }
+
+  const prevMode = useRef({ mode, seed });
+  const prevSize = useRef(size);
+  useLayoutEffect(() => {
+    targetsRef.current = targets;
+    const modeChanged = prevMode.current.mode !== mode || prevMode.current.seed !== seed;
+    const resized = prevSize.current !== size;
+    prevMode.current = { mode, seed };
+    prevSize.current = size;
+    const dragging = !!(liveRef.current?.dragId || liveRef.current?.resizeId);
+    applyGeometry(!resized, modeChanged ? MODE_MS : dragging ? DRAG_MS : LAYOUT_MS);
+    cull();
+    syncOverlays();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [targets]);
+
+  // switching arrangement: forget any half-done gesture and show the whole board
+  useEffect(() => {
+    cancelGesture();
+    press.current = null;
+    hideHover();
+    glideTo(WHOLE_BOARD);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, seed]);
+
+  // the window changed size: keep the view legal
+  useEffect(() => {
+    const el = boardRef.current;
+    const observer = new ResizeObserver(([entry]) => {
+      const w = Math.round(entry.contentRect.width), h = Math.round(entry.contentRect.height);
+      if (!w || !h || (w === sizeRef.current.w && h === sizeRef.current.h)) return;
+      sizeRef.current = { w, h };
+      view.set(clampView(view.get(), w, h));
+      setSize({ w, h });
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // ---- zooming to an art
+  const zoomToArt = useCallback((id) => {
+    const t = targetsRef.current.get(id);
+    if (!t) return;
+    const { w, h } = sizeRef.current;
+    glideTo(fitView(t, w, h));
+    focusRef.current.id = id;       // dim the others from the moment the zoom starts
+    focusRef.current.hold = true;
+    flashName(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (focus) { selectedRef.current = focus.id; zoomToArt(focus.id); }
+  }, [focus, zoomToArt]);
+
+  // ---- outlines, resize handle and name tag (drawn on screen, so they stay the same size at any zoom)
+  function screenRect(id, v = view.get()) {
+    const t = geom.current.get(id) ?? targetsRef.current.get(id);
+    return t && { x: t.x * v.z + v.tx, y: t.y * v.z + v.ty, w: t.w * v.z, h: t.h * v.z };
+  }
+
+  function place(el, r) {
+    el.style.transform = `translate(${r.x}px, ${r.y}px)`;
+    el.style.width = `${r.w}px`;
+    el.style.height = `${r.h}px`;
+  }
+
+  function syncOverlays(v = view.get()) {
+    const o = overlay.current;
+    if (o.select && o.selectId) {
+      const r = screenRect(o.selectId, v);
+      if (r) place(o.select, r);
+      // resizing a big outline on every frame of a glide is wasted work: it shows once the view settles
+      o.select.classList.toggle("gliding", view.isAnimating());
+    }
+    const id = hover.current.id;
+    if (id && o.hover) {
+      const r = screenRect(id, v);
+      if (r) {
+        place(o.hover, r);
+        o.hover.classList.toggle("busy", anims.current.has(id));   // not while the art is still gliding
+        if (o.handle && handleVisible()) {
+          const s = Math.max(10, Math.min(hover.current.touch ? 30 : 18, Math.min(r.w, r.h) * 0.4));
+          place(o.handle, { x: r.x + r.w - s, y: r.y + r.h - s, w: s, h: s });
+        }
+      }
+    }
+  }
+
+  const handleVisible = () => mode === "free" && !gesture.current;
+
+  function setHover(id, e, touch = false) {
+    const o = overlay.current, h = hover.current;
+    if (!o.hover) return;
+    if (id !== h.id || touch !== h.touch) {
+      h.id = id;
+      h.touch = touch;
+      o.hover.classList.toggle("on", !!id && !touch);
+      if (o.handle) o.handle.classList.toggle("on", !!id && handleVisible());
+      if (o.tag) {
+        o.tag.classList.toggle("on", !!id && !touch);
+        if (id) o.tag.textContent = labelFor(id);
+      }
+      if (id) syncOverlays();
+    }
+    if (id && !touch && e && o.tag) {
+      const box = boardRef.current.getBoundingClientRect();
+      const tw = o.tag.offsetWidth, th = o.tag.offsetHeight;
+      let x = e.clientX - box.left + 14, y = e.clientY - box.top + 18;
+      if (x + tw > box.width - 8) x = e.clientX - box.left - tw - 14;
+      if (y + th > box.height - 8) y = e.clientY - box.top - th - 14;
+      o.tag.style.transform = `translate(${Math.max(4, x)}px, ${Math.max(4, y)}px)`;
+    }
+  }
+
+  const hideHover = () => setHover(null, null);
+
+  // the yellow outline of the selected art: shown, then it fades out by itself
+  useEffect(() => {
+    const o = overlay.current;
+    if (!o.select) return;
+    if (highlightedId) {
+      o.selectId = highlightedId;
+      syncOverlays();
+      o.select.classList.add("on");
+    } else {
+      o.select.classList.remove("on");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [highlightedId]);
+
+  // ---- gestures
   function stopFrame() {
     cancelAnimationFrame(frame.current);
     frame.current = 0;
   }
 
-  function cancel() {
+  function cancelGesture() {
     stopFrame();
     gesture.current = null;
-    setLive(null);
+    if (liveRef.current) setLive(null);
   }
 
-  // never leave a frame pending after the board goes away
-  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  useEffect(() => () => { cancelAnimationFrame(frame.current); clearTimeout(badgeTimer.current); clearTimeout(flashTimer.current); }, []);
 
-  // Esc abandons a drag or resize
+  // ---- keyboard
+  // Tab / Shift+Tab step through the arts in reading order; the arrow keys and WASD jump to the
+  // nearest art in that direction; Enter zooms to the selected art. When the view is already
+  // zoomed in, moving to another art carries the zoom along. Esc abandons a drag or zooms out.
+  const selectedRef = useRef(null);
+
+  function readingOrder() {
+    const band = sizeRef.current.h * 0.12;   // arts whose middles are within a band of each other count as one row
+    const row = (t) => Math.floor((t.y + t.h / 2) / band);
+    return [...targetsRef.current]
+      .sort(([, p], [, q]) => row(p) - row(q) || p.x - q.x)
+      .map(([id]) => id);
+  }
+
+  function nearestInDirection(id, dir) {
+    const targets = targetsRef.current, from = targets.get(id);
+    if (!from) return null;
+    const cx = from.x + from.w / 2, cy = from.y + from.h / 2;
+    const horizontal = dir === "left" || dir === "right";
+    let best = null, bestScore = Infinity;
+    for (const strict of [true, false]) {   // first only arts roughly ahead, then anything on that side
+      for (const [other, t] of targets) {
+        if (other === id) continue;
+        const dx = t.x + t.w / 2 - cx, dy = t.y + t.h / 2 - cy;
+        const along = dir === "right" ? dx : dir === "left" ? -dx : dir === "down" ? dy : -dy;
+        const across = Math.abs(horizontal ? dy : dx);
+        if (along <= 1 || (strict && across > along * 1.5)) continue;
+        const score = along + across * 2;
+        if (score < bestScore) { bestScore = score; best = other; }
+      }
+      if (best) break;
+    }
+    return best;
+  }
+
+  function selectByKey(dir) {
+    const order = readingOrder();
+    if (!order.length) return false;
+    let current = focusRef.current.on ? focusRef.current.id : selectedRef.current;
+    if (!targetsRef.current.has(current)) current = null;
+    let next;
+    if (!current) next = dir === "prev" || dir === "left" || dir === "up" ? order[order.length - 1] : order[0];
+    else if (dir === "next" || dir === "prev") {
+      const i = order.indexOf(current) + (dir === "next" ? 1 : -1);
+      next = order[(i + order.length) % order.length];
+    } else next = nearestInDirection(current, dir);
+    if (!next) return false;
+    selectedRef.current = next;
+    onSelect(next);                                    // the yellow outline
+    if (view.get().z > 1.001) zoomToArt(next);         // already zoomed in: stay zoomed in, on the new art
+    else flashName(next);
+    return true;
+  }
+
+  const KEY_DIRECTIONS = {
+    arrowleft: "left", a: "left", arrowright: "right", d: "right",
+    arrowup: "up", w: "up", arrowdown: "down", s: "down",
+  };
+
   useEffect(() => {
-    if (!live) return undefined;
     const onKey = (e) => {
-      if (e.key !== "Escape") return;
-      cancelAnimationFrame(frame.current);
-      frame.current = 0;
-      gesture.current = null;
-      setLive(null);
+      if (e.key === "Escape") {
+        if (document.querySelector(".modal-backdrop, .panel.open")) return;   // those close themselves first
+        if (gesture.current) cancelGesture();
+        else if (view.get().z > 1.001) glideTo(WHOLE_BOARD);
+        return;
+      }
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      // leave typing, dialogs, and the buttons / list around the board to the browser
+      if (e.target.closest?.("input, textarea, select, [contenteditable], .modal, .dock-zone, .panel")) return;
+      if (document.querySelector(".modal-backdrop")) return;
+      if (e.key === "Tab") {
+        // Tab steps through the arts only while the board itself has the keyboard; at the first or last
+        // art it carries on to the tools, so they stay reachable without a mouse.
+        if (e.target !== boardRef.current) return;
+        const order = readingOrder(), at = order.indexOf(selectedRef.current);
+        if (e.shiftKey ? at === 0 : at === order.length - 1) return;
+        e.preventDefault();
+        selectByKey(e.shiftKey ? "prev" : "next");
+      } else if (e.key === "Enter") {
+        if (!targetsRef.current.has(selectedRef.current)) return;
+        e.preventDefault();
+        onSelect(selectedRef.current);
+        zoomToArt(selectedRef.current);
+      } else if (KEY_DIRECTIONS[e.key.toLowerCase()] ) {
+        e.preventDefault();
+        selectByKey(KEY_DIRECTIONS[e.key.toLowerCase()]);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [live]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onSelect]);
 
-  // scroll wheel: zoom towards the pointer (the point under it stays under it)
-  useEffect(() => {
-    const el = boardRef.current;
-    const onWheel = (e) => {
-      e.preventDefault();               // also stops Ctrl+scroll from zooming the whole page
-      const box = el.getBoundingClientRect();
-      const px = (e.clientX - box.left) / box.width;
-      const py = (e.clientY - box.top) / box.height;
-      const delta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
-      setView((v) => {
-        const z = clamp(v.z * Math.exp(-delta * 0.0015), 1, MAX_ZOOM);
-        const k = z / v.z;
-        return clampView({ z, x: px - (px - v.x) * k, y: py - (py - v.y) * k });
-      });
-    };
-    el.addEventListener("wheel", onWheel, { passive: false });   // React's onWheel can't preventDefault
-    return () => el.removeEventListener("wheel", onWheel);
-  }, []);
-
-  // show a "grab" hand while Ctrl / Cmd is held
+  const [ctrlHeld, setCtrlHeld] = useState(false);
   useEffect(() => {
     const sync = (e) => setCtrlHeld(e.ctrlKey || e.metaKey);
     const off = () => setCtrlHeld(false);
@@ -93,216 +489,237 @@ export default function Board({ arts, tree, frontId, highlightedId, showChanges,
     };
   }, []);
 
-  // ---- two fingers: pinch to zoom and drag to pan at the same time. These run in the capture
-  // phase so they see every finger, even one that landed on an art (which captures its pointer).
-  const fingers = () => [...touches.current.values()];
-
-  function trackDown(e) {
-    if (e.pointerType !== "touch") return;
-    touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (touches.current.size !== 2) return;
-    // a second finger turns whatever the first one was doing into a pinch
-    cancelAnimationFrame(frame.current);
-    frame.current = 0;
-    gesture.current = null;
-    pan.current = null;
-    setLive(null);
-    setPanning(false);
-    const [a, b] = fingers();
-    const box = boardRef.current.getBoundingClientRect();
-    const mx = ((a.x + b.x) / 2 - box.left) / box.width;
-    const my = ((a.y + b.y) / 2 - box.top) / box.height;
-    pinch.current = {
-      d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, z0: view.z,
-      wx: (mx - view.x) / view.z, wy: (my - view.y) / view.z,   // the board point between the fingers
-    };
+  function onPointerDown(e) {
+    if (view.isPinching() || e.button !== 0) return;
+    touchStart.current = e.pointerType === "touch" ? { x: e.clientX, y: e.clientY, t: performance.now() } : null;
+    const target = e.target;
+    if (target.closest(".empty-add")) return;   // a real button: leave it alone
+    const handle = target.closest(".resize-handle");
+    const tileEl = target.closest(".art-tile");
+    if (e.ctrlKey || e.metaKey || (!tileEl && !handle)) {
+      // empty space (or Ctrl + anything) moves the board around
+      e.preventDefault();
+      if (e.pointerType === "touch") hideHover();
+      view.startPan(e);
+      press.current = null;
+      return;
+    }
+    const id = handle ? hover.current.id : tileEl.dataset.id;
+    if (!id) return;
+    boardRef.current.setPointerCapture(e.pointerId);
+    const threshold = e.pointerType === "touch" ? TOUCH_THRESHOLD : DRAG_THRESHOLD;
+    press.current = { id, x0: e.clientX, y0: e.clientY, moved: false, threshold, resize: !!handle };
+    if (e.pointerType === "touch") setHover(id, null, true);   // a finger has no hover: the last art touched shows its handle
+    if (free && tree && freeCells?.has(id)) {
+      gesture.current = {
+        type: handle ? "resize" : "move", id, x0: e.clientX, y0: e.clientY,
+        base: tree, start: freeCells.get(id), moved: false, latest: null, threshold,
+      };
+      if (!handle) {
+        const el = els.current.get(id);
+        el.style.setProperty("--z", view.get().z);
+        el.style.zIndex = 30;
+      }
+      hideHoverChrome();
+    }
   }
 
-  function trackMove(e) {
-    const t = touches.current.get(e.pointerId);
-    if (!t) return;
-    t.x = e.clientX;
-    t.y = e.clientY;
-    const p = pinch.current;
-    if (!p) return;
-    const [a, b] = fingers();
-    const box = boardRef.current.getBoundingClientRect();
-    const mx = ((a.x + b.x) / 2 - box.left) / box.width;
-    const my = ((a.y + b.y) / 2 - box.top) / box.height;
-    const z = clamp(p.z0 * (Math.hypot(a.x - b.x, a.y - b.y) / p.d0), 1, MAX_ZOOM);
-    setView(clampView({ z, x: mx - p.wx * z, y: my - p.wy * z }));   // that point stays between the fingers
+  // while pressing, the outline and name tag get out of the way
+  function hideHoverChrome() {
+    const o = overlay.current;
+    hover.current = { id: null, touch: false };   // so the next mouse move shows them again
+    o.hover?.classList.remove("on");
+    o.tag?.classList.remove("on");
+    o.handle?.classList.remove("on");
   }
 
-  function trackUp(e) {
-    touches.current.delete(e.pointerId);
-    if (touches.current.size < 2) pinch.current = null;
-  }
-
-  // ---- drag empty space (or Ctrl + drag anywhere) to move around the zoomed board
-  function panStart(e) {
-    const onBackground = e.target === e.currentTarget || e.target === viewRef.current;
-    if (pinch.current || e.button !== 0 || !(onBackground || e.ctrlKey || e.metaKey)) return;
-    e.preventDefault();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    pan.current = { x0: e.clientX, y0: e.clientY, view };
-    setPanning(true);
-  }
-
-  function panMove(e) {
-    const p = pan.current;
-    if (!p || pinch.current) return;
-    const box = boardRef.current.getBoundingClientRect();
-    setView(clampView({
-      z: p.view.z,
-      x: p.view.x + (e.clientX - p.x0) / box.width,
-      y: p.view.y + (e.clientY - p.y0) / box.height,
-    }));
-  }
-
-  function panEnd() {
-    pan.current = null;
-    setPanning(false);
-  }
-
-  // ---- dragging and resizing arts
-  function begin(e, art, type) {
-    if (e.ctrlKey || e.metaKey) return;   // that is a pan, the board handles it
-    if (e.button !== 0 || !tree || pinch.current) return;
-    e.stopPropagation();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    onFront(art._id);
-    gesture.current = {
-      type, id: art._id, x0: e.clientX, y0: e.clientY,
-      base: tree, start: rects.get(art._id), moved: false, latest: null,
-      threshold: e.pointerType === "touch" ? TOUCH_THRESHOLD : DRAG_THRESHOLD,   // fingers wobble more
-    };
-  }
-
-  // The layout search is expensive with many arts, so pointer moves only remember where the
-  // pointer is and the layout is worked out at most once per frame.
-  function move(e) {
+  function onPointerMove(e) {
+    if (view.movePan(e)) return;
+    const p = press.current;
+    if (p && !p.moved && Math.hypot(e.clientX - p.x0, e.clientY - p.y0) >= p.threshold && !gesture.current) {
+      // pressing an art that can't be dragged (locked arrangement): dragging it moves the board
+      p.moved = true;
+      press.current = null;
+      view.startPan({ clientX: p.x0, clientY: p.y0, pointerId: e.pointerId });
+      view.movePan(e);
+      return;
+    }
     const g = gesture.current;
-    if (!g) return;
-    g.pointer = { x: e.clientX, y: e.clientY };
-    if (!frame.current) frame.current = requestAnimationFrame(() => { frame.current = 0; step(); });
+    if (g) {
+      g.pointer = { x: e.clientX, y: e.clientY };
+      // The layout search is expensive with many arts: pointer moves only remember where the
+      // pointer is, and the layout is worked out at most once per frame.
+      if (!frame.current) frame.current = requestAnimationFrame(() => { frame.current = 0; step(); });
+      return;
+    }
+    if (e.pointerType === "touch") return;
+    const handle = e.target.closest?.(".resize-handle");
+    const tileEl = e.target.closest?.(".art-tile");
+    setHover(tileEl ? tileEl.dataset.id : handle ? hover.current.id : null, e);
   }
 
   function step() {
     const g = gesture.current;
     if (!g || !g.pointer) return;
-    // the board's box on screen, already scaled by the zoom, so the maths below works at any zoom
-    const box = viewRef.current.getBoundingClientRect();
-    const dx = g.pointer.x - g.x0;
-    const dy = g.pointer.y - g.y0;
+    const { w: W, h: H } = sizeRef.current;
+    const z = view.get().z;
+    const dx = g.pointer.x - g.x0, dy = g.pointer.y - g.y0;
+    const snap = SNAP_PX / (z * H);   // in board heights
 
     if (g.type === "move") {
       if (!g.moved && Math.hypot(dx, dy) < g.threshold) return;
       g.moved = true;
       // where the art's centre is now, so it doesn't jump when you grab it near a corner
-      const point = {
-        u: g.start.x + g.start.w / 2 + dx / box.width,
-        v: g.start.y + g.start.h / 2 + dy / box.height,
-      };
-      g.latest = moveLeaf(g.base, g.id, point);
-      // the tile sits inside the zoomed board, so a screen distance is z times too long there
-      setLive({ tree: g.latest, dragId: g.id, dx: dx / view.z, dy: dy / view.z, start: g.start });
+      const point = { u: g.start.x + g.start.w / 2 + dx / (W * z), v: g.start.y + g.start.h / 2 + dy / (H * z) };
+      const result = moveLeafSmart(g.base, g.id, point, snap);
+      g.latest = result.tree;
+      // the tile follows the pointer itself; everything else glides to make room
+      const start = geom.current.get(g.id) ?? targetsRef.current.get(g.id);
+      if (!g.origin) g.origin = start;
+      const el = els.current.get(g.id);
+      const at = { ...g.origin, x: g.origin.x + dx / z, y: g.origin.y + dy / z };
+      el.style.transform = `translate(${at.x}px, ${at.y}px)`;
+      geom.current.set(g.id, at);
+      syncOverlays();
+      setLive({ tree: result.tree, dragId: g.id, guides: result.guides });
     } else {
       // Scale the art itself (its own proportions, as drawn inside the cell), so the cell it is
       // given fits it with as little empty space around it as possible.
       const aspect = aspects.get(g.id) || 1;
       const visW = Math.min(g.start.w, (g.start.h * aspect) / BOARD_RATIO);
       const visH = (visW * BOARD_RATIO) / aspect;
-      const k = (dx / (visW * box.width) + dy / (visH * box.height)) / 2;
+      const k = (dx / (visW * W * z) + dy / (visH * H * z)) / 2;
       const scale = Math.max(0.05, 1 + k);
       g.moved = true;
-      g.latest = resizeLeaf(g.base, g.id, visW * scale, visH * scale);
-      setLive({ tree: g.latest, resizeId: g.id });
+      const result = resizeLeafSmart(g.base, g.id, visW * scale, visH * scale, snap);
+      g.latest = result.tree;
+      setLive({ tree: result.tree, resizeId: g.id, guides: result.guides });
     }
   }
 
-  function end() {
-    stopFrame();
-    step();                 // apply the final pointer position before letting go
-    const g = gesture.current;
-    gesture.current = null;
-    if (!g) return;
-    setLive(null);
-    if (g.moved && g.latest && g.latest !== g.base) onCommit(g.latest);
+  // In single-art view a quick flick of a finger goes to the neighbouring art in that direction
+  // (the touch version of the arrow keys). If there is none, the view springs back to the art.
+  function swipe(e) {
+    const s0 = touchStart.current;
+    touchStart.current = null;
+    if (!s0 || e.pointerType !== "touch" || !focusRef.current.on) return false;
+    const dx = e.clientX - s0.x, dy = e.clientY - s0.y;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 50 || performance.now() - s0.t > 600) return false;
+    const dir = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? "right" : "left") : (dy < 0 ? "down" : "up");
+    if (!selectByKey(dir)) zoomToArt(focusRef.current.id);
+    return true;
   }
 
-  const cell = live?.dragId ? rects.get(live.dragId) : null;
-  const ghost = cell ? fitRect(cell, aspects.get(live.dragId) || 1) : null;
-  const zoomed = view.z > 1.001;
+  function onPointerUp(e) {
+    const swiped = view.isPanning() && swipe(e);
+    view.endPan();
+    stopFrame();
+    step();                 // apply the final pointer position before letting go
+    const g = gesture.current, p = press.current;
+    gesture.current = null;
+    press.current = null;
+    if (g) {
+      const el = els.current.get(g.id);
+      if (el) { el.style.zIndex = ""; el.style.removeProperty("--z"); }
+      setLive(null);
+      if (g.moved && g.latest && g.latest !== g.base) onCommit(g.latest);
+    }
+    // pressed and let go without moving: that is a click on the art
+    if (p && !p.moved && !p.resize && !g?.moved && !swiped) {
+      selectedRef.current = p.id;
+      onSelect(p.id);
+      zoomToArt(p.id);
+      if (e.pointerType === "touch") setHover(p.id, null, true);
+    }
+    if (e.pointerType !== "touch") onPointerMove(e);   // refresh what is under the mouse
+  }
 
-  const classes = ["board"];
-  if (zoomed) classes.push("zoomed");
-  if (panning) classes.push("panning");
-  else if (ctrlHeld) classes.push("pan-mode");
+  function onPointerCancel() {
+    view.endPan();
+    const g = gesture.current;
+    if (g) {
+      const el = els.current.get(g.id);
+      if (el) { el.style.zIndex = ""; el.style.removeProperty("--z"); }
+    }
+    press.current = null;
+    cancelGesture();
+  }
+
+  // ---- what the dragged art will do
+  const dragCell = live?.dragId ? targets.get(live.dragId) : null;
+  const guides = live?.guides ?? [];
+  const v0 = view.get();
+  const classes = ["board", `mode-${mode}`];
+  if (ctrlHeld) classes.push("pan-mode");
+
+  const setOverlay = (key) => (el) => { overlay.current[key] = el; };
 
   return (
     <div className="board-wrap">
       <div
         className={classes.join(" ")}
         ref={boardRef}
-        onPointerDownCapture={trackDown}
-        onPointerMoveCapture={trackMove}
-        onPointerUpCapture={trackUp}
-        onPointerCancelCapture={trackUp}
-        onPointerDown={panStart}
-        onPointerMove={panMove}
-        onPointerUp={panEnd}
-        onPointerCancel={panEnd}
+        onPointerDownCapture={view.trackDown}
+        onPointerMoveCapture={view.trackMove}
+        onPointerUpCapture={view.trackUp}
+        onPointerCancelCapture={view.trackUp}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerCancel}
+        onPointerLeave={hideHover}
+        onDoubleClick={(e) => { if (!e.target.closest(".art-tile") && view.get().z > 1.001) glideTo(WHOLE_BOARD); }}
+        onContextMenu={(e) => e.preventDefault()}
+        tabIndex={0}
+        aria-label="Board"
       >
-        <div
-          className="board-view"
-          ref={viewRef}
-          style={{
-            transform: `translate(${view.x * 100}%, ${view.y * 100}%) scale(${view.z})`,
-            "--z": view.z,   // lets borders and handles stay the same size on screen when zoomed
-          }}
-        >
-          {tree && arts.map((art) => {
-            const dragging = live?.dragId === art._id;
-            const rect = dragging ? live.start : rects.get(art._id);
-            if (!rect) return null;
-            return (
-              <ArtTile
-                key={art._id}
-                art={art}
-                rect={rect}
-                isFront={frontId === art._id}
-                highlighted={highlightedId === art._id}
-                showChanges={showChanges}
-                dragging={dragging}
-                offset={dragging ? live : null}
-                resizing={live?.resizeId === art._id}
-                onPointerDown={(e) => begin(e, art, "move")}
-                onResizeDown={(e) => begin(e, art, "resize")}
-                onPointerMove={move}
-                onPointerUp={end}
-                onPointerCancel={cancel}
-              />
-            );
-          })}
+        <div className="board-view" ref={viewRef}>
+          {arts.map((art) => (
+            <ArtTile
+              key={art._id}
+              art={art}
+              showChanges={showChanges}
+              dragging={live?.dragId === art._id}
+              resizing={live?.resizeId === art._id}
+              register={register}
+            />
+          ))}
+          {/* In single-art view this darkens everything but the art in focus: one element that fades,
+              instead of fading every tile. */}
+          <div className="focus-scrim" style={{ left: -size.w, top: -size.h, width: size.w * 3, height: size.h * 3 }} />
           {/* where the dragged art will land */}
-          {ghost && <div className="art-ghost" style={rectStyle(ghost)} />}
+          {dragCell && (
+            <div
+              className="art-ghost"
+              style={{ transform: `translate(${dragCell.x}px, ${dragCell.y}px)`, width: dragCell.w, height: dragCell.h, "--z": v0.z }}
+            />
+          )}
         </div>
+
+        {/* drawn on screen, not inside the zoomed board: always the same thin, sharp lines */}
+        <div className="outline hover" ref={setOverlay("hover")} />
+        <div className="outline select" ref={setOverlay("select")} />
+        <div className="resize-handle" ref={setOverlay("handle")} aria-hidden="true" />
+        <div className="name-tag" ref={setOverlay("tag")} />
+        {guides.map((gd, i) => {
+          const x = BOARD_RATIO;
+          const sx = (p) => ((p / x) * size.w) * v0.z + v0.tx, sy = (p) => p * size.h * v0.z + v0.ty;
+          const style = gd.o === "v"
+            ? { left: sx(gd.p), top: sy(gd.a), height: sy(gd.b) - sy(gd.a) }
+            : { top: sy(gd.p), left: sx(gd.a), width: sx(gd.b) - sx(gd.a) };
+          return <div key={`${gd.o}${i}`} className={`guide ${gd.o}`} style={style} />;
+        })}
+
         {arts.length === 0 && (
           <div className="board-empty">
-            <div className="empty-card">
-              <div className="empty-icon"><LayersIcon /></div>
-              <h1>Your board is empty</h1>
-              <p>Add a <kbd>.wplace</kbd> file to pin your first art. Scroll to zoom, <kbd>Ctrl</kbd> + drag to pan.</p>
-            </div>
+            <button className="empty-add" aria-label="Add art" onClick={onAdd}><PlusIcon /></button>
           </div>
         )}
       </div>
 
-      {zoomed && (
-        <button className="zoom-reset" onClick={() => setView(WHOLE_BOARD)}>
-          {Math.round(view.z * 100)}% · show whole board
-        </button>
-      )}
+      <div className="name-flash" ref={flashRef} aria-live="polite" />
+      <button ref={badgeRef} className="zoom-reset" aria-label="Show whole board" onClick={() => glideTo(WHOLE_BOARD)} />
+
     </div>
   );
 }

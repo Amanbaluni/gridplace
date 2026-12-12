@@ -3,7 +3,7 @@ import FileUpload from "./FileUpload.jsx";
 import ArtPreview from "./ArtPreview.jsx";
 import { CloseIcon } from "./Icons.jsx";
 
-export default function UploadModal({ onClose, onSave }) {
+export default function UploadModal({ arts, onClose, onSave }) {
   const [art, setArt] = useState(null);
 
   useEffect(() => {
@@ -12,16 +12,16 @@ export default function UploadModal({ onClose, onSave }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  async function handleUpload(located) {
-    await onSave(located);   // throws on failure; FileUpload shows the message
+  async function handleUpload(list) {
+    await onSave(list);   // throws on failure; FileUpload shows the message
     onClose();
   }
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" role="dialog" aria-modal="true">
+      <div className="modal" role="dialog" aria-modal="true" aria-label="Add art">
         <button className="icon-btn modal-close" aria-label="Close" onClick={onClose}><CloseIcon /></button>
-        <FileUpload onPreview={setArt} onUpload={handleUpload} />
+        <FileUpload existing={arts} onPreview={setArt} onUpload={handleUpload} />
         <ArtPreview art={art} />
       </div>
     </div>

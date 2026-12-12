@@ -1,0 +1,15 @@
+import * as L from "../src/utils/layout.js";
+function rng(seed){ let t=seed; return ()=>{ t=(t+0x6d2b79f5)>>>0; let r=Math.imul(t^(t>>>15),1|t); r=(r+Math.imul(r^(r>>>7),61|r))^r; return ((r^(r>>>14))>>>0)/4294967296; }; }
+const r=rng(2); const arts=Array.from({length:30},(_,i)=>({_id:"a"+i,name:"A",tx:1,ty:1,px:0,py:0,width:20+Math.floor(r()*400),height:20+Math.floor(r()*400)}));
+const cov=(tree,R)=>[...L.computeRects(tree).values()].reduce((s,c)=>s+c.w*R*c.h,0)/R;
+const sig=(tree)=>JSON.stringify([...L.computeRects(tree)].map(([k,c])=>[k,+c.x.toFixed(6),+c.y.toFixed(6),+c.w.toFixed(6),+c.h.toFixed(6)]));
+const R0=16/9; L.setBoardRatio(R0); const home=L.reconcile(null,arts);
+const shown=(R)=>{L.setBoardRatio(R); return L.refitTree(home,R0,R)};
+console.log("home coverage",(cov(home,R0)*100).toFixed(0)+"%");
+let allGood=true;
+for (const R of [9/19.5,1,1.4,2.4,R0,0.5,R0]) { const t=shown(R); const c=cov(t,R); const boxes=[...L.computeRects(t).values()].map(c=>({x:c.x*R,y:c.y,w:c.w*R,h:c.h}));
+  let ov=0,out=0; for(let i=0;i<boxes.length;i++){const b=boxes[i]; if(b.x<-1e-6||b.y<-1e-6||b.x+b.w>R+1e-6||b.y+b.h>1+1e-6) out++; for(let j=i+1;j<boxes.length;j++){const q=boxes[j]; if(b.x<q.x+q.w-1e-6&&q.x<b.x+b.w-1e-6&&b.y<q.y+q.h-1e-6&&q.y<b.y+b.h-1e-6) ov++;}}
+  console.log(`window ${R.toFixed(2)}: coverage ${(c*100).toFixed(0)}%  overlaps ${ov} outside ${out}`); if(ov||out) allGood=false; }
+console.log("back to original window gives identical layout:", sig(shown(R0))===sig(home) && allGood);
+// tidy
+L.setBoardRatio(9/19.5); const t=L.tidyTree(arts); console.log("tidy on portrait: coverage",(cov(t,9/19.5)*100).toFixed(0)+"% (was",(cov(shown(9/19.5),9/19.5)*100).toFixed(0)+"% scaled-down)");

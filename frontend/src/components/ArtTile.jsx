@@ -1,67 +1,76 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { drawArt } from "../utils/tileDrawing.js";
-import { fitRect, rectStyle } from "../utils/layout.js";
 import { createChangeTracker, REMEMBERED_UPDATES } from "../utils/changeTracker.js";
+import { enqueue } from "../utils/workQueue.js";
 import { useTileVersion } from "../hooks/useTileVersion.js";
 import "../styles/arttile.css";
 
-// Overlay layers from the oldest to the newest, so the newest is painted on top.
-const OVERLAY_AGES = Array.from({ length: REMEMBERED_UPDATES }, (_, age) => age).reverse();
+// Comparing every refresh with the one before needs a full extra copy of the picture, so very big arts
+// (a few million pixels) stay live but don't keep a change history.
+const TRACK_MAX_PIXELS = 4_000_000;
+const RETRY_MS = [4000, 8000, 16000, 30000];   // when a tile didn't load: try again after these waits
 
-export default function ArtTile({
-  art, rect, isFront, highlighted, dragging, offset, resizing, showChanges,
-  onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onResizeDown,
-}) {
+// One art. It never positions itself: the Board owns every tile's size and place (and animates
+// them with transforms), which is why this component only re-renders when something about the
+// art itself changes, not when the board moves, zooms or is rearranged.
+function ArtTile({ art, showChanges, dragging, resizing, register }) {
   const canvasRef = useRef(null);
-  const overlayRefs = useRef([]);          // overlayRefs.current[age]: age 0 is the newest update
+  const tileRef = useRef(null);
   const [changeTracker] = useState(createChangeTracker);   // lives in memory only, so it is lost on reload
 
-  const { tx, ty, px, py, width, height } = art;
+  const { _id, tx, ty, px, py, width, height } = art;
   const version = useTileVersion();
 
-  // Redraws when the location or the version changes. Moving or resizing must not reload tiles.
+  const setTile = useCallback((element) => {
+    tileRef.current = element;
+    register(_id, element);
+  }, [register, _id]);
+
+  // Redraws when the location or the version changes (every art, on screen or not, so all of them stay
+  // live). Moving or resizing must not reload tiles. A tile that failed to load is retried with growing waits.
   useEffect(() => {
-    let cancelled = false;
+    let cancelled = false, timer = 0, attempt = 0;
     const canvas = canvasRef.current;
-    drawArt(canvas, { tx, ty, px, py, width, height }, version).then((allTilesLoaded) => {
-      // an update with missing tiles would look like a huge change, so it is not recorded
-      if (cancelled || !allTilesLoaded) return;
-      changeTracker.recordFrame(canvas, version, overlayRefs.current);
-    });
-    return () => { cancelled = true; };
+    const run = () => {
+      drawArt(canvas, { tx, ty, px, py, width, height }, version, true).then((allTilesLoaded) => {
+        if (cancelled) return;
+        if (!allTilesLoaded) {
+          // an update with missing tiles would look like a huge change, so it is not recorded
+          timer = setTimeout(run, RETRY_MS[Math.min(attempt++, RETRY_MS.length - 1)]);
+          return;
+        }
+        if (width * height > TRACK_MAX_PIXELS) return;
+        // comparing pictures is heavy for big arts, so it waits for a quiet moment
+        enqueue(() => { if (!cancelled) changeTracker.recordFrame(canvas, version); });
+      });
+    };
+    run();
+    return () => { cancelled = true; clearTimeout(timer); };
   }, [tx, ty, px, py, width, height, version, changeTracker]);
+
+  // The change overlays are only in the page while they are shown (oldest first, newest on top).
+  useEffect(() => {
+    const tile = tileRef.current;
+    if (!showChanges || !tile) return undefined;
+    const layers = [];
+    for (let age = REMEMBERED_UPDATES - 1; age >= 0; age--) {
+      const layer = changeTracker.overlays[age];
+      tile.appendChild(layer);
+      layers.push(layer);
+    }
+    return () => layers.forEach((layer) => layer.remove());
+  }, [showChanges, changeTracker]);
 
   const classes = ["art-tile"];
   if (dragging) classes.push("dragging");
   if (resizing) classes.push("resizing");
-  if (highlighted) classes.push("highlighted");
-  if (isFront) classes.push("is-front");
-  if (showChanges) classes.push("show-changes");
+  if (showChanges) classes.push("showing-changes");
 
   return (
-    <div
-      className={classes.join(" ")}
-      style={{
-        // `rect` is the art's whole cell; the tile is only the part the art covers, so its
-        // border, highlight, shadow and resize handle all match the art exactly
-        ...rectStyle(fitRect(rect, width / height)),
-        zIndex: dragging ? 30 : isFront ? 10 : 1,
-        transform: dragging ? `translate(${offset.dx}px, ${offset.dy}px)` : undefined,
-      }}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerCancel}
-    >
+    <div className={classes.join(" ")} data-id={_id} ref={setTile}>
       <canvas ref={canvasRef} className="art-canvas" />
-      {OVERLAY_AGES.map((age) => (
-        <canvas
-          key={age}
-          ref={(element) => { overlayRefs.current[age] = element; }}
-          className={`change-layer age-${age}`}
-        />
-      ))}
-      <span className="resize-handle" onPointerDown={onResizeDown} />
     </div>
   );
 }
+
+export default memo(ArtTile);

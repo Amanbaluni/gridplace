@@ -1,8 +1,11 @@
-import { useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { locateArt } from "../utils/artLocation.js";
-import { UploadIcon } from "./Icons.jsx";
+import { planAdditions } from "../utils/artDuplicates.js";
+import { drawArt } from "../utils/tileDrawing.js";
+import { CloseIcon, UploadIcon } from "./Icons.jsx";
 
 const MAX_BYTES = 10 * 1024 * 1024;
+const MAX_FILES = 100;
 
 function formatSize(bytes) {
     if (bytes < 1024) return `${bytes} B`;
@@ -10,140 +13,181 @@ function formatSize(bytes) {
     return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-export default function FileUpload({ onPreview, onUpload }) {
-    const [selectedFile, setSelectedFile] = useState(null);
-    const [art, setArt] = useState(null); // parsed art, ready to upload
+let nextKey = 1;
+
+// Reads one .wplace file. Always resolves to a row: { key, fileName, size, art, name, error }.
+async function readFile(file) {
+    const row = { key: nextKey++, fileName: file.name, size: file.size, art: null, name: "", error: "" };
+    if (!file.name.toLowerCase().endsWith(".wplace")) return { ...row, error: "Only .wplace files are allowed." };
+    if (file.size > MAX_BYTES) return { ...row, error: "File is too large." };
+    try {
+        const parsed = JSON.parse(await file.text());
+        const img = parsed?.image;
+        const b = parsed?.bounds;
+        if (
+            !Number.isInteger(img?.width) ||
+            !Number.isInteger(img?.height) ||
+            typeof b?.north !== "number" ||
+            typeof b?.west !== "number" ||
+            typeof b?.south !== "number" ||
+            typeof b?.east !== "number"
+        ) {
+            return { ...row, error: "This doesn't look like a valid .wplace file." };
+        }
+        let located;
+        try {
+            located = locateArt(parsed);
+        } catch (err) {
+            return { ...row, error: err.message };
+        }
+        const fallback = file.name.replace(/\.wplace$/i, "").slice(0, 100);
+        return { ...row, art: located, name: located.name || fallback };
+    } catch {
+        return { ...row, error: "Couldn't read that file." };
+    }
+}
+
+// a small picture of the art in the list of files
+function Thumb({ art }) {
+    const ref = useRef(null);
+    useEffect(() => {
+        if (ref.current) drawArt(ref.current, art, "", true);
+    }, [art]);
+    return <canvas ref={ref} className="upload-thumb" />;
+}
+
+// Pick or drop one or several .wplace files. The list shows what will happen to each: added, added
+// under a different name, skipped as a duplicate, or unreadable. `existing` are the arts already
+// on the board; `onUpload(arts)` adds the arts that are going to be added.
+export default function FileUpload({ existing, onPreview, onUpload }) {
+    const [items, setItems] = useState([]);
     const [error, setError] = useState("");
     const [uploading, setUploading] = useState(false);
-    const [name, setName] = useState("");
     const [dragOver, setDragOver] = useState(false);
     const inputRef = useRef(null);
 
-    function reset() {
-        setSelectedFile(null);
-        setArt(null);
-        onPreview(null);
-        setName("");
+    const withArt = items.filter((item) => item.art);
+
+    // what adding would do to each readable file (duplicates are found against the board and earlier files)
+    const plan = useMemo(() => {
+        const results = planAdditions(existing, withArt.map((item) => ({ ...item.art, name: item.name.trim() || item.fileName })));
+        return new Map(withArt.map((item, i) => [item.key, results[i]]));
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [existing, items]);
+
+    const toAdd = withArt.filter((item) => !plan.get(item.key).duplicateOf);
+    const duplicates = withArt.length - toAdd.length;
+    const unreadable = items.length - withArt.length;
+    const unnamed = toAdd.some((item) => !item.name.trim());
+
+    // with a single file the big preview is shown, like before
+    useEffect(() => {
+        onPreview(items.length === 1 ? items[0].art : null);
+    }, [items, onPreview]);
+
+    async function addFiles(fileList) {
+        const files = [...fileList];
+        if (!files.length || uploading) return;
+        setError("");
+        const room = MAX_FILES - items.length;
+        if (files.length > room) setError(`Up to ${MAX_FILES} files at a time.`);
+        const rows = await Promise.all(files.slice(0, Math.max(0, room)).map(readFile));
+        setItems((current) => [...current, ...rows]);
     }
 
-    function openPicker() {
-        inputRef.current?.click();
-    }
-
-    // Step 1: pick file -> validate, parse, show preview
     function handleChange(e) {
-        const file = e.target.files[0];
-        e.target.value = "";
-        if (file) handleFile(file);
+        const files = e.target.files;
+        addFiles(files).finally(() => { e.target.value = ""; });
     }
 
     function handleDrop(e) {
         e.preventDefault();
         setDragOver(false);
-        const file = e.dataTransfer.files[0];
-        if (file && !uploading) handleFile(file);
+        addFiles(e.dataTransfer.files);
     }
 
-    async function handleFile(file) {
-        setError("");
+    const rename = (key, name) => setItems((current) => current.map((item) => (item.key === key ? { ...item, name } : item)));
+    const remove = (key) => setItems((current) => current.filter((item) => item.key !== key));
 
-        if (!file.name.toLowerCase().endsWith(".wplace")) {
-            reset();
-            return setError("Only .wplace files are allowed.");
-        }
-        if (file.size > MAX_BYTES) {
-            reset();
-            return setError("File is too large.");
-        }
-
-        try {
-            const parsed = JSON.parse(await file.text());
-            const img = parsed?.image;
-            const b = parsed?.bounds;
-            if (
-                !Number.isInteger(img?.width) ||
-                !Number.isInteger(img?.height) ||
-                typeof b?.north !== "number" ||
-                typeof b?.west !== "number" ||
-                typeof b?.south !== "number" ||
-                typeof b?.east !== "number"
-            ) {
-                reset();
-                return setError("This doesn't look like a valid .wplace file.");
-            }
-            let located;
-            try {
-                located = locateArt(parsed);
-            } catch (err) {
-                reset();
-                return setError(err.message);
-            }
-            setName(located.name || "");
-            setSelectedFile(file);
-            setArt(located);
-            onPreview(located); // preview appears
-        } catch {
-            reset();
-            setError("Couldn't read that file.");
-        }
-    }
-
-    // Step 2: Upload -> send it, then close the preview
     async function handleUpload() {
-        if (!art || uploading) return;
+        if (!toAdd.length || uploading) return;
         setError("");
         setUploading(true);
         try {
-            await onUpload({ ...art, name: name.trim() }); // parent uploads and clears the preview
-            setSelectedFile(null);
-            setArt(null);
+            await onUpload(toAdd.map((item) => ({ ...item.art, name: item.name.trim() })));
         } catch (err) {
             setError(err.message || "Upload failed.");
-        } finally {
             setUploading(false);
         }
     }
 
+    const summary = [
+        `${toAdd.length} new`,
+        duplicates && `${duplicates} already here`,
+        unreadable && `${unreadable} unreadable`,
+    ].filter(Boolean).join(" · ");
+
     return (
         <div>
-            <h2>Add art</h2>
-            <p className="modal-lead">Pin a <code>.wplace</code> file to your board. It stays up to date with the live canvas.</p>
-
-            <input ref={inputRef} type="file" accept=".wplace" onChange={handleChange} style={{ display: "none" }} />
+            <input ref={inputRef} type="file" accept=".wplace" multiple onChange={handleChange} style={{ display: "none" }} />
 
             <div
                 className={dragOver ? "dropzone is-over" : "dropzone"}
                 role="button"
                 tabIndex={0}
-                onClick={openPicker}
-                onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), openPicker())}
+                onClick={() => inputRef.current?.click()}
+                onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), inputRef.current?.click())}
                 onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
                 onDragLeave={() => setDragOver(false)}
                 onDrop={handleDrop}
             >
                 <UploadIcon />
-                <strong>{selectedFile ? "Choose a different file" : "Drop a file here, or click to browse"}</strong>
-                <small>.wplace files up to 10 MB</small>
+                <strong>{items.length ? "Add more" : "Drop .wplace files"}</strong>
             </div>
 
-            {selectedFile && (
+            {items.length > 0 && (
                 <div>
-                    <div className="file-meta">
-                        <strong>{selectedFile.name}</strong>
-                        <span>{formatSize(selectedFile.size)}</span>
-                    </div>
-                    <input
-                        className="field"
-                        value={name}
-                        onChange={(e) => setName(e.target.value)}
-                        maxLength={100}
-                        placeholder="Name your art"
-                        aria-label="Art name"
-                    />
+                    <ul className="upload-list">
+                        {items.map((item) => {
+                            const result = plan.get(item.key);
+                            const duplicate = result?.duplicateOf;
+                            const renamed = result && !duplicate && item.name.trim() && result.finalName !== item.name.trim();
+                            return (
+                                <li key={item.key} className={item.error || duplicate ? "upload-row is-skipped" : "upload-row"}>
+                                    {item.art && items.length > 1 && <Thumb art={item.art} />}
+                                    <div className="upload-main">
+                                        {item.art && !duplicate ? (
+                                            <input
+                                                className="field"
+                                                value={item.name}
+                                                onChange={(e) => rename(item.key, e.target.value)}
+                                                maxLength={100}
+                                                placeholder="Name"
+                                                aria-label={`Name for ${item.fileName}`}
+                                            />
+                                        ) : (
+                                            <strong className="upload-name">{item.fileName}</strong>
+                                        )}
+                                        <small>
+                                            {item.error
+                                                ? item.error
+                                                : duplicate
+                                                    ? `Already on the board as "${duplicate}"`
+                                                    : `${formatSize(item.size)}${renamed ? ` · added as "${result.finalName}"` : ""}`}
+                                        </small>
+                                    </div>
+                                    <button className="icon-btn" aria-label={`Remove ${item.fileName}`} onClick={() => remove(item.key)} disabled={uploading}>
+                                        <CloseIcon />
+                                    </button>
+                                </li>
+                            );
+                        })}
+                    </ul>
+                    <p className="upload-summary">{summary}</p>
                     <div className="row">
-                        <button className="btn" onClick={reset} disabled={uploading}>Clear</button>
-                        <button className="btn primary" onClick={handleUpload} disabled={uploading || !name.trim()}>
-                            {uploading ? "Adding..." : "Add to board"}
+                        <button className="btn" onClick={() => setItems([])} disabled={uploading}>Clear</button>
+                        <button className="btn primary" onClick={handleUpload} disabled={uploading || !toAdd.length || unnamed}>
+                            {uploading ? "Adding…" : toAdd.length > 1 ? `Add ${toAdd.length}` : "Add"}
                         </button>
                     </div>
                 </div>

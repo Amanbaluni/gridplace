@@ -1,3 +1,5 @@
+import { waitForTurn } from "./workQueue.js";
+
 const TILE_SIZE = 1000;
 const TILE_URL = (tx, ty) =>
   `https://backend.wplace.live/files/s0/tiles/${tx}/${ty}.png`;
@@ -33,8 +35,12 @@ export function planTiles(art) {
   return jobs;
 }
 
-// 2. Load a tile image once per refresh, share it between arts. Resolves to null on failure.
-// Only the newest version of each tile is kept, so memory doesn't grow over time.
+// 2. Load a tile image once per refresh and share it between arts. Resolves to null on failure.
+// A tile is only kept for a few seconds, just long enough for every art on it to be painted: a full
+// 1000 x 1000 picture per tile, kept for every art on the board, would add up to hundreds of MB.
+// (If another art needs it later, the browser's own HTTP cache answers.) A failed tile is forgotten
+// at once so the next try asks again.
+const TILE_KEEP_MS = 20 * 1000;
 const tileCache = new Map();
 
 export function loadTile(tx, ty, version = "") {
@@ -42,21 +48,30 @@ export function loadTile(tx, ty, version = "") {
   const cached = tileCache.get(key);
   if (cached && cached.version === version) return cached.promise;
 
-  const promise = new Promise((resolve) => {
+  const entry = { version, promise: null };
+  entry.promise = new Promise((resolve) => {
     const img = new Image();   // no crossOrigin: that's what lets it load
-    img.onload = () => resolve(img);
-    img.onerror = () => resolve(null);
+    img.onload = () => {
+      resolve(img);
+      setTimeout(() => { if (tileCache.get(key) === entry) tileCache.delete(key); }, TILE_KEEP_MS);
+    };
+    img.onerror = () => {
+      resolve(null);
+      if (tileCache.get(key) === entry) tileCache.delete(key);
+    };
     img.src = TILE_URL(tx, ty) + (version ? `?t=${version}` : "");
   });
-  tileCache.set(key, { version, promise });
-  return promise;
+  tileCache.set(key, entry);
+  return entry.promise;
 }
 
 // 3. Load every needed tile, then draw them all in one pass.
 // Resolves to true when every tile loaded, false when some failed (those parts keep what was there).
-export async function drawArt(canvas, art, version = "") {
+// With `queued`, painting waits for its turn in the work queue, so many arts never paint in one frame.
+export async function drawArt(canvas, art, version = "", queued = false) {
   const jobs = planTiles(art);
   const images = await Promise.all(jobs.map((j) => loadTile(j.tx, j.ty, version)));
+  if (queued) await waitForTurn();
 
   // setting the size wipes the canvas, so only do it when it really changes
   if (canvas.width !== art.width || canvas.height !== art.height) {

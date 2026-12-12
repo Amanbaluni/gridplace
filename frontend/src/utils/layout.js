@@ -7,6 +7,8 @@
 //   5. only if even that fails (board full) does everything else shrink a little
 // A leaf is { id, a: width/height, r: [x, y, w, h] }.
 
+import { EPS, carve, clamp, overlaps } from "./geometry.js";
+
 export const DEFAULT_BOARD_RATIO = 16 / 9;
 // width / height of the board. It follows the browser window, so call setBoardRatio when it changes.
 export let BOARD_RATIO = DEFAULT_BOARD_RATIO;
@@ -17,17 +19,10 @@ export function setBoardRatio(ratio) {
   BOARD_RATIO = ratio;
   W = ratio;
 }
-const EPS = 1e-7;
 const SNAP = 0.02;                   // a dragged art sticks to edges this close (fraction of height)
 const MIN_OWN_SHRINK = 0.6;          // one art shrinks at most this far before everyone helps
 
-export const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 export const aspectMap = (arts) => new Map(arts.map((a) => [a._id, a.width / a.height]));
-
-// Tiles are placed in percentages of the board, so nothing needs measuring.
-export function rectStyle({ x, y, w, h }) {
-  return { left: `${x * 100}%`, top: `${y * 100}%`, width: `${w * 100}%`, height: `${h * 100}%` };
-}
 
 export function fitRect(r, aspect) {
   const w = Math.min(r.w, (r.h * aspect) / BOARD_RATIO);
@@ -49,13 +44,10 @@ function leaves(tree) {
 const chain = (list) =>
   list.reduceRight((rest, leaf) => (rest ? { dir: "h", f: 0.5, a: leaf, b: rest } : leaf), null);
 
-export const leafIds = (tree) => leaves(tree).map((l) => l.id);
 export const computeRects = (tree) =>
   new Map(leaves(tree).filter((l) => l.r).map((l) => [l.id, { x: l.r[0], y: l.r[1], w: l.r[2], h: l.r[3] }]));
 
 // ---------- geometry (all in W x H units) ----------
-const overlaps = (p, q) =>
-  p.x < q.x + q.w - EPS && q.x < p.x + p.w - EPS && p.y < q.y + q.h - EPS && q.y < p.y + p.h - EPS;
 const area = (r) => r.w * r.h;
 const toBox = (l) => ({ x: l.r[0] * W, y: l.r[1], w: l.r[2] * W, h: l.r[3] });
 const toLeaf = (l, b) => ({ id: l.id, a: l.a, r: [b.x / W, b.y, b.w / W, b.h] });
@@ -73,11 +65,17 @@ function bestSpot(want, boxes, cost) {
     for (const x of [o.x + o.w, o.x - w]) if (x >= -EPS && x <= W - w + EPS) xs.add(x);
     for (const y of [o.y + o.h, o.y - h]) if (y >= -EPS && y <= H - h + EPS) ys.add(y);
   }
+  // Nearest candidates first. Once the best cost found so far is smaller than the distance
+  // to a candidate, no later one can win, so the loops stop early instead of testing every pair.
+  const xa = [...xs].sort((p, q) => Math.abs(p - want.x) - Math.abs(q - want.x));
+  const ya = [...ys].sort((p, q) => Math.abs(p - want.y) - Math.abs(q - want.y));
   let best = null, bestCost = Infinity;
-  for (const x of xs) {
-    for (const y of ys) {
+  for (const x of xa) {
+    const dx = Math.abs(x - want.x);
+    if (dx >= bestCost) break;
+    for (const y of ya) {
       const dist = Math.hypot(x - want.x, y - want.y);
-      if (dist >= bestCost) continue;            // can't win, skip the overlap check
+      if (dist >= bestCost) break;               // can't win, and neither can any further y
       const spot = { x, y, w, h };
       const c = cost(spot, dist);
       if (c < bestCost) { bestCost = c; best = spot; }
@@ -86,48 +84,122 @@ function bestSpot(want, boxes, cost) {
   return best;
 }
 
-const freeSpot = (want, obstacles) =>
-  bestSpot(want, obstacles, (s, d) => (obstacles.some((o) => overlaps(s, o)) ? Infinity : d));
+// A coarse grid over the board, so "does this box hit anything?" only looks at the few arts in the
+// cells it covers instead of at every art. This is what keeps dragging smooth with hundreds of arts.
+const GRID_COLS = 24, GRID_ROWS = 14;
+class Space {
+  constructor(entries = []) {
+    this.map = new Map();
+    this.cells = new Map();
+    this.cw = W / GRID_COLS;
+    this.ch = H / GRID_ROWS;
+    this.seen = new Map();   // id -> stamp of the last query that visited it (so a big art isn't visited once per cell)
+    this.stamp = 0;
+    for (const [id, box] of entries) this.set(id, box);
+  }
+  col(x) { return clamp(Math.floor(x / this.cw), 0, GRID_COLS - 1); }
+  row(y) { return clamp(Math.floor(y / this.ch), 0, GRID_ROWS - 1); }
+  set(id, box) {
+    this.delete(id);
+    this.map.set(id, box);
+    const c1 = this.col(box.x + box.w), r1 = this.row(box.y + box.h);
+    for (let r = this.row(box.y); r <= r1; r++) {
+      for (let c = this.col(box.x); c <= c1; c++) {
+        const k = r * GRID_COLS + c;
+        let cell = this.cells.get(k);
+        if (!cell) this.cells.set(k, (cell = new Set()));
+        cell.add(id);
+      }
+    }
+  }
+  delete(id) {
+    const box = this.map.get(id);
+    if (!box) return;
+    const c1 = this.col(box.x + box.w), r1 = this.row(box.y + box.h);
+    for (let r = this.row(box.y); r <= r1; r++) for (let c = this.col(box.x); c <= c1; c++) this.cells.get(r * GRID_COLS + c)?.delete(id);
+    this.map.delete(id);
+  }
+  // true if `s` hits any art
+  anyOverlap(s) {
+    const c1 = this.col(s.x + s.w), r1 = this.row(s.y + s.h);
+    for (let r = this.row(s.y); r <= r1; r++) {
+      for (let c = this.col(s.x); c <= c1; c++) {
+        const cell = this.cells.get(r * GRID_COLS + c);
+        if (!cell) continue;
+        for (const id of cell) if (overlaps(s, this.map.get(id))) return true;
+      }
+    }
+    return false;
+  }
+  // calls visit(id, box) once for every art `s` hits; visit returns true to stop early
+  forEachOverlap(s, visit) {
+    const stamp = ++this.stamp;
+    const c1 = this.col(s.x + s.w), r1 = this.row(s.y + s.h);
+    for (let r = this.row(s.y); r <= r1; r++) {
+      for (let c = this.col(s.x); c <= c1; c++) {
+        const cell = this.cells.get(r * GRID_COLS + c);
+        if (!cell) continue;
+        for (const id of cell) {
+          if (this.seen.get(id) === stamp) continue;
+          this.seen.set(id, stamp);
+          const box = this.map.get(id);
+          if (overlaps(s, box) && visit(id, box)) return;
+        }
+      }
+    }
+  }
+  overlapping(s) {
+    const found = new Map();
+    this.forEachOverlap(s, (id, box) => { found.set(id, box); return false; });
+    return found;
+  }
+}
+
+const freeSpotIn = (want, space, boxes) =>
+  bestSpot(want, boxes, (s, d) => (space.anyOverlap(s) ? Infinity : d));
+const freeSpot = (want, obstacles) => freeSpotIn(want, new Space(obstacles.map((b, i) => [i, b])), obstacles);
 
 // Find homes for the arts in `queue`. `settled` are arts that currently stay put.
 // `locked` ids may never be pushed. Returns Map(id -> box), or null if it can't be done.
 function settle(settled, queue, locked) {
-  const boxes = new Map(settled);
+  const space = new Space(settled);
   const waiting = [...queue];
   while (waiting.length) {
     waiting.sort((p, q) => area(q[1]) - area(p[1]));
     const [id, want] = waiting.shift();
-    const others = [...boxes.values()];
+    const others = [...space.map.values()];
 
     // same size, free space
-    let spot = freeSpot(want, others);
+    let spot = freeSpotIn(want, space, others);
 
     // same size, pushing smaller arts (fewest and nearest wins)
     if (!spot) {
+      const wantArea = area(want);
+      let pushed = 0, blocked = false;
+      const visit = (other, o) => {
+        if (locked.has(other) || area(o) >= wantArea - EPS) { blocked = true; return true; }
+        pushed++;
+        return false;
+      };
       spot = bestSpot(want, others, (s, dist) => {
-        let pushed = 0;
-        for (const [other, o] of boxes) {
-          if (!overlaps(s, o)) continue;
-          if (locked.has(other) || area(o) >= area(want) - EPS) return Infinity;
-          pushed++;
-        }
-        return pushed * 10 + dist;
+        pushed = 0;
+        blocked = false;
+        space.forEachOverlap(s, visit);
+        return blocked ? Infinity : pushed * 10 + dist;
       });
       if (spot) {
-        for (const [other, o] of [...boxes]) {
-          if (overlaps(spot, o)) { boxes.delete(other); waiting.push([other, o]); }
-        }
+        for (const [other, o] of space.overlapping(spot)) { space.delete(other); waiting.push([other, o]); }
       }
     }
 
     // shrink just this one
-    for (let k = 0.95; !spot && k >= MIN_OWN_SHRINK; k -= 0.05) spot = freeSpot(scaled(want, k), others);
+    for (let k = 0.95; !spot && k >= MIN_OWN_SHRINK; k -= 0.05) spot = freeSpotIn(scaled(want, k), space, others);
 
     if (!spot) return null;
-    boxes.set(id, spot);
+    space.set(id, spot);
     locked.add(id);              // placed once, never pushed again (so this always ends)
   }
-  return boxes;
+  return space.map;
 }
 
 // Put `fixed` (the art the user is handling) where asked and move only what it hits.
@@ -171,20 +243,6 @@ function insert(boxes, id, aspect) {
 }
 
 // ---------- first-time packing (only used when there is no arrangement to preserve) ----------
-function carve(free, used) {
-  const out = [];
-  for (const f of free) {
-    if (!overlaps(f, used)) { out.push(f); continue; }
-    if (used.x > f.x) out.push({ ...f, w: used.x - f.x });
-    if (used.x + used.w < f.x + f.w) out.push({ ...f, x: used.x + used.w, w: f.x + f.w - used.x - used.w });
-    if (used.y > f.y) out.push({ ...f, h: used.y - f.y });
-    if (used.y + used.h < f.y + f.h) out.push({ ...f, y: used.y + used.h, h: f.y + f.h - used.y - used.h });
-  }
-  const inside = (p, q) =>
-    p.x >= q.x - EPS && p.y >= q.y - EPS && p.x + p.w <= q.x + q.w + EPS && p.y + p.h <= q.y + q.h + EPS;
-  return out.filter((p, i) => !out.some((q, j) => i !== j && inside(p, q) && (!inside(q, p) || j < i)));
-}
-
 function tryPack(items, k) {
   let free = [{ x: 0, y: 0, w: W, h: H }];
   const placed = new Map();
@@ -268,56 +326,129 @@ export function reconcile(tree, arts) {
   return build(all, boxes);
 }
 
-export const removeLeaf = (tree, id) => chain(leaves(tree).filter((l) => l.id !== id));
+// ---------- smart snapping ----------
+// Lines an art can line up with on one axis: the board's edges and middle, and the left / right /
+// middle of every other art. `lo`..`hi` is how far the line reaches along the other axis.
+function targetsOf(others, axis) {
+  const out = axis === "x"
+    ? [{ p: 0, lo: 0, hi: H }, { p: W / 2, lo: 0, hi: H }, { p: W, lo: 0, hi: H }]
+    : [{ p: 0, lo: 0, hi: W }, { p: H / 2, lo: 0, hi: W }, { p: H, lo: 0, hi: W }];
+  for (const o of others) {
+    const [p0, len, lo, hi] = axis === "x" ? [o.x, o.w, o.y, o.y + o.h] : [o.y, o.h, o.x, o.x + o.w];
+    out.push({ p: p0, lo, hi }, { p: p0 + len, lo, hi }, { p: p0 + len / 2, lo, hi });
+  }
+  return out;
+}
 
-// pull a coordinate onto a nearby edge so arts sit flush
-function snap(pos, size, edges) {
-  let best = pos, dist = SNAP;
-  for (const e of edges) {
-    for (const p of [e, e - size]) {
-      if (Math.abs(p - pos) < dist) { best = p; dist = Math.abs(p - pos); }
+// Moves `pos` (the start of something `size` long) so its start, middle or end lands on the closest
+// target line within `thr`. Returns the new position and the target lines it now sits on.
+function snapAxis(pos, size, targets, thr) {
+  const offsets = [0, size / 2, size];
+  let delta = null;
+  for (const off of offsets) {
+    for (const t of targets) {
+      const d = t.p - (pos + off);
+      if (Math.abs(d) <= thr && (delta === null || Math.abs(d) < Math.abs(delta))) delta = d;
     }
   }
-  return best;
+  if (delta === null) return { pos, hits: [] };
+  const next = pos + delta;
+  const hits = targets.filter((t) => offsets.some((off) => Math.abs(t.p - (next + off)) < 1e-6));
+  return { pos: next, hits };
 }
 
-// point = where the CENTRE of the dragged art should go, as fractions of the board
-export function moveLeaf(tree, id, point) {
-  if (!Number.isFinite(point.u) || !Number.isFinite(point.v)) return tree;
+// Turns the lines an art snapped to into guide lines to draw: { o: "v" | "h", p, a, b } in W x H units.
+// A vertical guide runs from the highest to the lowest of the arts it lines up (and the dragged one).
+function guidesFor(box, xHits, yHits) {
+  const guides = [];
+  const seen = new Set();
+  for (const t of xHits) {
+    if (seen.has(`v${t.p.toFixed(6)}`)) continue;
+    seen.add(`v${t.p.toFixed(6)}`);
+    const same = xHits.filter((q) => Math.abs(q.p - t.p) < 1e-6);
+    guides.push({ o: "v", p: t.p, a: Math.min(box.y, ...same.map((q) => q.lo)), b: Math.max(box.y + box.h, ...same.map((q) => q.hi)) });
+  }
+  for (const t of yHits) {
+    if (seen.has(`h${t.p.toFixed(6)}`)) continue;
+    seen.add(`h${t.p.toFixed(6)}`);
+    const same = yHits.filter((q) => Math.abs(q.p - t.p) < 1e-6);
+    guides.push({ o: "h", p: t.p, a: Math.min(box.x, ...same.map((q) => q.lo)), b: Math.max(box.x + box.w, ...same.map((q) => q.hi)) });
+  }
+  return guides;
+}
+
+// point = where the CENTRE of the dragged art should go, as fractions of the board.
+// `snap` is how close (in board heights) an edge or middle has to be to stick. Returns the new
+// tree and the guide lines to show. The art itself ends up exactly where the guides say; the
+// arts it lands on are pushed out of the way.
+export function moveLeafSmart(tree, id, point, snap = SNAP) {
+  if (!Number.isFinite(point.u) || !Number.isFinite(point.v)) return { tree, guides: [] };
   const list = leaves(tree);
   const boxes = boxMap(list);
   const me = boxes.get(id);
-  if (!me) return tree;
+  if (!me) return { tree, guides: [] };
   const others = [...boxes].filter(([i]) => i !== id).map(([, b]) => b);
-  const x = snap(point.u * W - me.w / 2, me.w, [0, W, ...others.flatMap((o) => [o.x, o.x + o.w])]);
-  const y = snap(point.v * H - me.h / 2, me.h, [0, H, ...others.flatMap((o) => [o.y, o.y + o.h])]);
-  const result = makeRoom(boxes, id, inBoard(x, y, me.w, me.h));
-  return result ? build(list, result) : tree;
+  const sx = snapAxis(clamp(point.u * W - me.w / 2, 0, W - me.w), me.w, targetsOf(others, "x"), snap);
+  const sy = snapAxis(clamp(point.v * H - me.h / 2, 0, H - me.h), me.h, targetsOf(others, "y"), snap);
+  const target = inBoard(sx.pos, sy.pos, me.w, me.h);
+  const result = makeRoom(boxes, id, target);
+  if (!result) return { tree, guides: [] };
+  return { tree: build(list, result), guides: guidesFor(target, sx.hits, sy.hits) };
 }
 
-export function resizeLeaf(tree, id, wantW, wantH) {
+// The handle is bottom-right, so the top-left corner stays put when possible; the right and
+// bottom edges stick to nearby lines the same way a dragged art does.
+export function resizeLeafSmart(tree, id, wantW, wantH, snap = SNAP) {
   const list = leaves(tree);
   const boxes = boxMap(list);
   const me = boxes.get(id);
-  if (!me || !(wantW > 0) || !(wantH > 0)) return tree;
+  if (!me || !(wantW > 0) || !(wantH > 0)) return { tree, guides: [] };
   const wanted = Math.sqrt((wantW * W * wantH) / area(me));
-  const k = clamp(wanted, 0.05 / me.h, Math.min(W / me.w, H / me.h));
-  // the handle is bottom-right, so the top-left corner stays put when possible
-  const result = makeRoom(boxes, id, inBoard(me.x, me.y, me.w * k, me.h * k));
-  return result ? build(list, result) : tree;
+  const kMin = 0.05 / me.h, kMax = Math.min(W / me.w, H / me.h);
+  let k = clamp(wanted, kMin, kMax);
+
+  const others = [...boxes].filter(([i]) => i !== id).map(([, b]) => b);
+  let best = null;
+  for (const t of targetsOf(others, "x")) {
+    const d = Math.abs(t.p - (me.x + me.w * k));
+    if (d <= snap && (!best || d < best.d)) best = { d, k: (t.p - me.x) / me.w };
+  }
+  for (const t of targetsOf(others, "y")) {
+    const d = Math.abs(t.p - (me.y + me.h * k));
+    if (d <= snap && (!best || d < best.d)) best = { d, k: (t.p - me.y) / me.h };
+  }
+  if (best) k = clamp(best.k, kMin, kMax);
+
+  const target = inBoard(me.x, me.y, me.w * k, me.h * k);
+  const result = makeRoom(boxes, id, target);
+  if (!result) return { tree, guides: [] };
+  const hitsX = targetsOf(others, "x").filter((t) => Math.abs(t.p - (target.x + target.w)) < 1e-6);
+  const hitsY = targetsOf(others, "y").filter((t) => Math.abs(t.p - (target.y + target.h)) < 1e-6);
+  return { tree: build(list, result), guides: guidesFor(target, hitsX, hitsY) };
 }
 
-// Converts a layout made for a board of `oldRatio` to one for `newRatio`, keeping every art's
-// shape. Everything is scaled by the same amount so it still fits: it only shrinks (when the
-// board gets narrower), and the extra space on a wider board is left free.
+// Shows a layout made for a board of `oldRatio` on a board of `newRatio`, keeping every art's
+// shape. Everything is scaled by the same amount so it still fits (it only shrinks, when the board
+// gets narrower) and is centred. It is a pure view of the saved layout: the saved layout itself is
+// never replaced by this result, so going back to the old window shape brings every art back.
 export function refitTree(tree, oldRatio, newRatio) {
   if (!tree || oldRatio === newRatio) return tree;
   const scale = Math.min(1, newRatio / oldRatio);
   const scaleX = (oldRatio * scale) / newRatio;   // x and width are fractions of the board width
+  const offX = (1 - scaleX) / 2, offY = (1 - scale) / 2;
   return chain(leaves(tree).map((leaf) => (leaf.r
-    ? { ...leaf, r: [leaf.r[0] * scaleX, leaf.r[1] * scale, leaf.r[2] * scaleX, leaf.r[3] * scale] }
+    ? { ...leaf, r: [offX + leaf.r[0] * scaleX, offY + leaf.r[1] * scale, leaf.r[2] * scaleX, leaf.r[3] * scale] }
     : leaf)));
 }
+
+// Packs every art tightly onto the board from scratch (the "tidy" action).
+export function tidyTree(arts) {
+  const aspects = aspectMap(arts);
+  const list = arts.map((a) => ({ id: a._id, a: aspects.get(a._id) }));
+  const packed = list.length ? pack(list) : null;
+  return packed ? build(list, packed) : null;
+}
+
 // Rebuilds a layout from whatever was saved in storage, dropping anything malformed.
 export function parseTree(raw) {
   if (!raw || typeof raw !== "object") return null;
