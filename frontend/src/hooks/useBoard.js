@@ -12,7 +12,7 @@ const HISTORY = 30;   // how many steps Ctrl+Z can go back
 // invisible while another arrangement is showing, so undoing one there needs to say what happened.
 const STEPS = {
   add: { label: "Add arts" },
-  remove: { label: "Delete art" },
+  remove: { label: "Delete art", restores: true },
   layout: { label: "Move / resize", freeOnly: true },
   tidy: { label: "Tidy", freeOnly: true },
   import: { label: "Import" },
@@ -83,17 +83,18 @@ export function useBoard(viewportRatio) {
   };
 
   // Removing an art leaves its space free; reconcile drops it from the layout.
-  const removeArt = useCallback((id) => {
+  const removeArt = useCallback((id, name) => {
     commit((current) => {
       const arts = current.arts.filter((art) => art._id !== id);
       return { ...current, arts, home: atHome(current, () => reconcile(current.home, arts)) };
-    }, STEPS.remove);
+    }, { ...STEPS.remove, name });   // the name is for asking about restoring it
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [commit]);
 
   // The user finished dragging or resizing an art: the layout they see becomes the saved one.
-  const updateLayout = useCallback((shown) => {
-    commit((current) => ({ ...current, home: shown, homeRatio: ratioRef.current }), STEPS.layout);
+  // `change` says which art was dragged and how: { id, type: "move" | "resize" }.
+  const updateLayout = useCallback((shown, change) => {
+    commit((current) => ({ ...current, home: shown, homeRatio: ratioRef.current }), { ...STEPS.layout, ...change });
   }, [commit]);
 
   // Packs every art tightly again for the current window.

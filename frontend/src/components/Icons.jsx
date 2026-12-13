@@ -15,3 +15,5 @@ export const GridIcon = () => <svg {...base}><rect x="3.5" y="3.5" width="7" hei
 export const SortedIcon = () => <svg {...base}><rect x="7" y="3.5" width="10" height="5" rx="1.2" /><rect x="4.5" y="10" width="15" height="4.5" rx="1.2" /><rect x="2.5" y="16" width="19" height="4.5" rx="1.2" /></svg>;
 export const CollageIcon = () => <svg {...base}><rect x="3" y="3" width="10" height="8" rx="1.5" /><rect x="14.5" y="3" width="6.5" height="12" rx="1.5" /><rect x="3" y="12.5" width="5.5" height="8.5" rx="1.5" /><rect x="10" y="12.5" width="3" height="8.5" rx="1" /><rect x="14.5" y="16.5" width="6.5" height="4.5" rx="1.5" /></svg>;
 export const FreeIcon = () => <svg {...base}><path d="M12 3v18M3 12h18M12 3 9 6M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3" /></svg>;
+export const ArrowIcon = () => <svg {...base} strokeWidth={2.6}><path d="M4 12h15M13 6l6 6-6 6" /></svg>;
+export const CheckIcon = () => <svg {...base} strokeWidth={2.8}><path d="m4 12.5 5 5L20 6.5" /></svg>;

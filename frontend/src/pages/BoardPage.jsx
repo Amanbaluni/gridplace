@@ -5,6 +5,7 @@ import { useBackLayer } from "../hooks/useBackLayer.js";
 import Board from "../components/Board.jsx";
 import MyArtsPanel from "../components/MyArtsPanel.jsx";
 import Toast from "../components/Toast.jsx";
+import UndoPrompt from "../components/UndoPrompt.jsx";
 import UploadModal from "../components/UploadModal.jsx";
 import DataModal from "../components/DataModal.jsx";
 import { keepAlive, loadMode, saveMode, loadSort, saveSort } from "../services/boardStorage.js";
@@ -25,7 +26,6 @@ const SORT_LABELS = { name: "A–Z", newest: "Newest", size: "Largest" };
 const HIGHLIGHT_MS = 1100;   // how long the yellow outline of a picked art stays before it fades
 const UNDO_NOTE_MS = 6000;   // how long "deleted · undo" stays in the list
 const TOAST_MS = 3500;       // how long a message ("Undid: …") stays at the top
-const UNDO_DELAY_MS = 850;   // time for the arts to glide into the free layout before the undo is applied
 
 export default function BoardPage() {
   const viewportRatio = useViewportRatio();
@@ -38,6 +38,7 @@ export default function BoardPage() {
   const [highlightedArtId, setHighlightedArtId] = useState(null);
   const [undoNote, setUndoNote] = useState(null);        // the name of the art just deleted, while it can still be brought back
   const [toast, setToast] = useState(null);              // { n, text }: what the last undo did
+  const [asked, setAsked] = useState(null);              // the change Undo is asking about
   const [mode, setMode] = useState(loadMode);
   const [sortBy, setSortBy] = useState(loadSort);
   const [seed, setSeed] = useState(1);      // which random collage
@@ -54,9 +55,7 @@ export default function BoardPage() {
   const highlightTimer = useRef(0);
   const undoTimer = useRef(0);
   const toastTimer = useRef(0);
-  const pendingUndo = useRef(0);   // an undo waiting for the free layout to appear
-  const cancelPendingUndo = () => { clearTimeout(pendingUndo.current); pendingUndo.current = 0; };
-  useEffect(() => () => { clearTimeout(highlightTimer.current); clearTimeout(undoTimer.current); clearTimeout(toastTimer.current); clearTimeout(pendingUndo.current); }, []);
+  useEffect(() => () => { clearTimeout(highlightTimer.current); clearTimeout(undoTimer.current); clearTimeout(toastTimer.current); }, []);
 
   const showToast = (text) => {
     setToast((t) => ({ n: (t?.n ?? 0) + 1, text }));
@@ -91,7 +90,7 @@ export default function BoardPage() {
   // pick an arrangement; every visit to the collage is a fresh shuffle
   function chooseMode(next) {
     if (next === mode) return;
-    if (next !== "free") cancelPendingUndo();   // left before the undo happened: leave the layout alone
+    setAsked(null);
     if (next === "collage") setSeed((s) => s + 1);
     setMode(next);
     saveMode(next);
@@ -125,36 +124,51 @@ export default function BoardPage() {
 
   // No question asked: the list offers to bring it back (and so does Ctrl+Z).
   function deleteArt(art) {
-    cancelPendingUndo();
-    removeArt(art._id);
+    removeArt(art._id, art.name);
     setUndoNote(art.name);
     clearTimeout(undoTimer.current);
     undoTimer.current = setTimeout(() => setUndoNote(null), UNDO_NOTE_MS);
   }
 
-  // Say what was undone. A drag, resize or tidy only shows in the free arrangement, so from any other
-  // one, go there first and apply the undo once the arts have arrived, where the change can be seen.
-  function undoLast() {
-    if (!undoStep || pendingUndo.current) return;   // one at a time while the layout is still arriving
-    const { label, freeOnly } = undoStep;
-    const apply = () => {
-      pendingUndo.current = 0;
-      undo();
-      showToast(`Undid: ${label}`);
-    };
+  function applyUndo() {
+    setAsked(null);
     setUndoNote(null);
     clearTimeout(undoTimer.current);
-    if (freeOnly && mode !== "free") {
-      chooseMode("free");
-      showToast(`Undoing: ${label}`);
-      pendingUndo.current = setTimeout(apply, UNDO_DELAY_MS);
-    } else apply();
+    undo();
+    showToast(`Undid: ${undoStep.label}`);
+  }
+
+  // Undo from the dock or Ctrl+Z. Two kinds of change are asked about first: bringing back a deleted
+  // art, and a drag, resize or tidy while another arrangement is showing (it could not be seen there).
+  function undoLast() {
+    if (!undoStep) return;
+    if (undoStep.restores || (undoStep.freeOnly && mode !== "free")) {
+      setToast(null);   // it would sit under the question on a narrow screen
+      setAsked(undoStep);
+    }
+    else applyUndo();
   }
   const undoHidden = !!undoStep?.freeOnly && mode !== "free";   // the next undo changes something this arrangement doesn't show
+  // the question goes away by itself if the change it is about is no longer the next one to undo
+  const prompt = asked && asked === undoStep && !(asked.freeOnly && mode === "free") ? asked : null;
+  const closePrompt = () => setAsked(null);
+  useBackLayer(!!prompt, closePrompt);
+  let notice = null;
+  if (prompt?.restores) notice = { kind: "restore", title: "Restore art?", detail: "Last action: Deleted", bold: `“${prompt.name}”` };
+  else if (prompt) {
+    const name = arts.find((a) => a._id === prompt.id)?.name;
+    const last = name ? `${prompt.type === "resize" ? "Resized" : "Moved"} “${name}”` : "Tidied the layout";
+    notice = { kind: "layout", title: "Go to free layout?", detail: "free layout:", bold: last };
+  }
+  // "Go to Free" only switches the view; pressing Undo there is what undoes. "OK" restores the art.
+  function confirmPrompt() {
+    if (!prompt) return;
+    if (!prompt.restores) { closePrompt(); chooseMode("free"); }
+    else applyUndo();
+  }
 
   // The imported board replaces everything, so forget which art was in front or highlighted.
   function handleImport(text) {
-    cancelPendingUndo();
     importBoard(text);
     clearTimeout(highlightTimer.current);
     setHighlightedArtId(null);
@@ -169,10 +183,11 @@ export default function BoardPage() {
   // ---- keyboard: the whole app can be driven without the dock
   //   N add art   M next arrangement   1-4 pick one   T tidy   C recent changes   L my arts   Ctrl+Z undo
   const keys = useRef(null);
-  useLayoutEffect(() => { keys.current = { toggleChanges, chooseMode, nextMode, mode, tidy, undoLast, isPanelOpen }; });
+  useLayoutEffect(() => { keys.current = { toggleChanges, chooseMode, nextMode, mode, tidy, undoLast, isPanelOpen, isAsking: !!prompt }; });
   useEffect(() => {
     const onKey = (e) => {
       const k = keys.current;
+      if (e.key === "Escape" && k.isAsking && !document.querySelector(".modal-backdrop")) { setAsked(null); return; }
       if (e.key === "Escape" && k.isPanelOpen && !document.querySelector(".modal-backdrop")) { setIsPanelOpen(false); return; }
       if (e.target.closest?.("input, textarea, select, [contenteditable]") || document.querySelector(".modal-backdrop")) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey) { e.preventDefault(); k.undoLast(); return; }
@@ -208,6 +223,7 @@ export default function BoardPage() {
       />
 
       <Toast toast={toast} />
+      <UndoPrompt notice={notice} onConfirm={confirmPrompt} onClose={closePrompt} />
 
       {/* Hidden below the screen edge. A mouse reveals it by hovering the bottom edge; a finger taps the handle. */}
       <div className={isDockOpen ? "dock-zone shown" : "dock-zone"}>
@@ -255,7 +271,7 @@ export default function BoardPage() {
             <button
               className="dock-btn"
               data-tip={undoStep ? `Undo: ${undoStep.label} · Ctrl+Z` : "Nothing to undo"}
-              aria-label={undoStep ? `Undo ${undoStep.label}${undoHidden ? " and show the free layout" : ""}` : "Undo"}
+              aria-label={undoStep ? `Undo ${undoStep.label}${undoHidden ? " (free layout)" : ""}` : "Undo"}
               data-keep-open
               disabled={!undoStep}
               onClick={undoLast}
@@ -287,8 +303,8 @@ export default function BoardPage() {
       <MyArtsPanel
         open={isPanelOpen}
         arts={arts}
-        undoNote={undoNote}
-        onUndo={undoLast}
+        undoNote={undoStep?.name === undoNote ? undoNote : null}
+        onUndo={applyUndo}
         onClose={() => setIsPanelOpen(false)}
         onSelect={pickFromList}
         onDelete={deleteArt}

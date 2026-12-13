@@ -212,6 +212,33 @@ html, body { touch-action: pan-x pan-y; }
 .toast span { min-width: 0; text-align: center; }
 @keyframes toast-in { from { opacity: 0; transform: translate(-50%, -6px); } }
 
+/* ---------- question before an undo (slides in at the top right) ---------- */
+.undo-prompt {
+  --tone: var(--accent); --tone-ink: var(--accent-ink);
+  position: fixed; top: calc(18px + env(safe-area-inset-top)); right: max(18px, env(safe-area-inset-right)); z-index: 70;
+  display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: min(380px, calc(100vw - 36px)); padding: 18px 14px 16px 16px;
+  /* a strip of pixel blocks along the top, over a soft wash of the same colour */
+  background:
+    repeating-linear-gradient(90deg, var(--tone) 0 8px, color-mix(in srgb, var(--tone) 55%, var(--surface)) 8px 16px) top / 100% 6px no-repeat,
+    var(--surface);
+  box-shadow: 0 -3px 0 var(--tone), 0 3px 0 var(--tone), -3px 0 0 var(--tone), 3px 0 0 var(--tone), 0 10px 0 rgba(0, 0, 0, 0.35), 0 18px 36px rgba(0, 0, 0, 0.45);
+  transform: translateX(calc(100% + 48px)); visibility: hidden; transition: transform 0.25s ease-in, visibility 0s 0.25s;
+}
+.undo-prompt.open { transform: none; visibility: visible; transition: transform 0.4s cubic-bezier(0.34, 1.4, 0.64, 1); }
+.undo-prompt.is-layout { --tone: var(--mode-free); --tone-ink: #04230f; }
+.undo-prompt-text { flex: 1; min-width: 0; display: grid; gap: 5px; }
+.undo-prompt-text strong { font: 600 21px/1.15 var(--font-pixel); color: var(--text); }
+.undo-prompt-text span { color: var(--muted); font-size: 12.5px; line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+/* square, raised buttons that sink when pressed */
+.prompt-btn {
+  flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 4px; cursor: pointer;
+  background: var(--surface-2); color: var(--muted); box-shadow: 0 4px 0 rgba(0, 0, 0, 0.45); transition: transform 0.08s, box-shadow 0.08s, filter 0.15s;
+}
+.prompt-btn:hover { filter: brightness(1.15); color: var(--text); }
+.prompt-btn:active { transform: translateY(4px); box-shadow: none; }
+.prompt-btn.go, .prompt-btn.go:hover { background: var(--tone); color: var(--tone-ink); }
+.prompt-btn svg { width: 22px; height: 22px; }
+
 /* ---------- my arts drawer ---------- */
 .panel {
   position: fixed; top: calc(16px + env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom));

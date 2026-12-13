@@ -729,7 +729,7 @@ function Board({ arts, tree, mode, ratio, seed, highlightedId, showChanges, focu
     if (g) {
       dropTile(g);
       setLive(null);
-      if (g.moved && g.latest && g.latest !== g.base) onCommit(g.latest);
+      if (g.moved && g.latest && g.latest !== g.base) onCommit(g.latest, { id: g.id, type: g.type });
     }
     // pressed and let go without moving: that is a click on the art
     if (p && !p.moved && !p.resize && !p.long && !g?.moved && !swiped) {
