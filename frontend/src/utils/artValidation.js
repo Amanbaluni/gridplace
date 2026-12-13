@@ -4,6 +4,8 @@ export const TILE_SIZE = 1000;
 // Longest side an art may have. A bigger one would need thousands of tiles and a canvas the
 // browser can't allocate, so a damaged or hostile file could freeze the page.
 export const MAX_ART_SIDE = 6000;
+// The most arts one board takes. A board that already has more keeps them, but can't be added to.
+export const MAX_BOARD_ARTS = 100;
 
 const ART_NUMBER_FIELDS = ["tx", "ty", "px", "py", "width", "height"];
 

@@ -93,3 +93,20 @@ export async function drawArt(canvas, art, version = "", queued = false) {
   const missing = jobs.filter((_, i) => !images[i]).map(area);
   return { complete: !missing.length, loaded, missing };
 }
+
+// A small picture of an art for a list. The tiles are scaled straight onto a small canvas: a
+// full-size canvas for every row would use gigabytes with a long list of big arts.
+const THUMB_SIDE = 88;
+export async function drawThumb(canvas, art) {
+  const jobs = planTiles(art);
+  const images = await Promise.all(jobs.map((j) => loadTile(j.tx, j.ty)));
+  await waitForTurn();
+
+  const k = Math.min(1, THUMB_SIDE / Math.max(art.width, art.height));
+  canvas.width = Math.max(1, Math.round(art.width * k));
+  canvas.height = Math.max(1, Math.round(art.height * k));
+  const ctx = canvas.getContext("2d");
+  jobs.forEach((j, i) => {
+    if (images[i]) ctx.drawImage(images[i], j.srcX, j.srcY, j.w, j.h, j.destX * k, j.destY * k, j.w * k, j.h * k);
+  });
+}

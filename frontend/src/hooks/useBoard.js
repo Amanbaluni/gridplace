@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { loadBoard, saveBoard } from "../services/boardStorage.js";
-import { createBoardFile, parseBoardFile } from "../services/boardFile.js";
-import { isValidArt } from "../utils/artValidation.js";
+import { createBoardFile } from "../services/boardFile.js";
+import { MAX_BOARD_ARTS, isValidArt } from "../utils/artValidation.js";
 import { planAdditions, sameSpot } from "../utils/artDuplicates.js";
-import { DEFAULT_BOARD_RATIO, parseTree, reconcile, refitTree, setBoardRatio, tidyTree } from "../utils/layout.js";
+import { DEFAULT_BOARD_RATIO, computeRects, parseTree, reconcile, refitTree, setBoardRatio, tidyTree } from "../utils/layout.js";
 
 const createArtId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 const HISTORY = 30;   // how many steps Ctrl+Z can go back
@@ -15,7 +15,7 @@ const STEPS = {
   remove: { label: "Delete art", restores: true },
   layout: { label: "Move / resize", freeOnly: true },
   tidy: { label: "Tidy", freeOnly: true },
-  import: { label: "Import" },
+  clear: { label: "Delete all", restores: true },
 };
 
 // The board is { arts, home, homeRatio }. `home` is the free layout exactly as it was last made, and
@@ -64,15 +64,20 @@ export function useBoard(viewportRatio) {
   };
 
   // Adds several arts at once. Arts that repeat one already on the board (or an earlier one in the
-  // list) are skipped; arts that only share a name get a number added. Returns { added, skipped }.
-  // Throws, adding nothing, if an art can't be placed.
-  const addArts = (newArts) => {
+  // list) are skipped; arts that only share a name get a number added; nothing goes past the board's
+  // limit. `restore` is the { layout, ratio } of a backup: on an empty board the arts go back where
+  // they were. Returns { added, skipped }. Throws, adding nothing, if an art can't be placed.
+  const addArts = (newArts, restore) => {
     if (!newArts.every((art) => isValidArt({ ...art, _id: "new" }))) throw new Error("An art can't be placed on the canvas.");
     const plan = planAdditions(board.arts, newArts);
+    const reuseIds = !board.arts.length && !!restore?.layout;   // the saved layout knows the arts by id
     const fresh = newArts
-      .map((art, i) => (plan[i].duplicateOf ? null : { ...art, name: plan[i].finalName, _id: createArtId() }))
-      .filter(Boolean);
-    if (fresh.length) {
+      .map((art, i) => (plan[i].duplicateOf ? null : { ...art, name: plan[i].finalName, _id: (reuseIds && art._id) || createArtId() }))
+      .filter(Boolean)
+      .slice(0, Math.max(0, MAX_BOARD_ARTS - board.arts.length));
+    if (fresh.length && reuseIds) {
+      commit(() => buildBoard({ arts: fresh, layout: restore.layout, ratio: restore.ratio }, ratioRef.current), STEPS.add);
+    } else if (fresh.length) {
       commit((current) => {
         // `current` can be newer than `board`; never place something that has appeared meanwhile
         const arts = [...current.arts, ...fresh.filter((art) => !current.arts.some((other) => sameSpot(other, art)))];
@@ -81,6 +86,24 @@ export function useBoard(viewportRatio) {
     }
     return { added: fresh.length, skipped: newArts.length - fresh.length };
   };
+
+  // Would adding these move or resize any art that is already in the free layout?
+  const changesLayout = (newArts) => {
+    if (!board.arts.length) return false;
+    const plan = planAdditions(board.arts, newArts);
+    const fresh = newArts.filter((_, i) => !plan[i].duplicateOf).map((art, i) => ({ ...art, _id: `preview-${i}` }));
+    const before = computeRects(board.home);
+    const after = computeRects(atHome(board, () => reconcile(board.home, [...board.arts, ...fresh])));
+    return [...before].some(([id, r]) => {
+      const next = after.get(id);
+      return !next || ["x", "y", "w", "h"].some((side) => Math.abs(next[side] - r[side]) > 1e-6);
+    });
+  };
+
+  // Empties the board. `name` is what the undo question calls what was removed.
+  const removeAll = useCallback((name) => {
+    commit((current) => (current.arts.length ? { ...current, arts: [], home: null } : current), { ...STEPS.clear, name });
+  }, [commit]);
 
   // Removing an art leaves its space free; reconcile drops it from the layout.
   const removeArt = useCallback((id, name) => {
@@ -115,12 +138,6 @@ export function useBoard(viewportRatio) {
   // The whole board as JSON text, ready to be saved as a file.
   const exportBoard = () => createBoardFile({ arts: board.arts, layout: board.home, ratio: board.homeRatio });
 
-  // Replaces everything on the board with an exported file. Throws, and changes nothing, if the file can't be used.
-  const importBoard = (text) => {
-    const next = buildBoard(parseBoardFile(text), viewportRatio);
-    commit(() => next, STEPS.import);
-  };
-
   const undoStep = past.length ? past[past.length - 1].step : null;   // what Undo would undo, or null
-  return { arts: board.arts, tree, addArts, removeArt, updateLayout, tidy, undo, undoStep, exportBoard, importBoard };
+  return { arts: board.arts, tree, addArts, changesLayout, removeArt, removeAll, updateLayout, tidy, undo, undoStep, exportBoard };
 }

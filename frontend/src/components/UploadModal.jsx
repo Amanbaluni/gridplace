@@ -1,26 +1,50 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useDismiss } from "../hooks/useBackLayer.js";
 import FileUpload from "./FileUpload.jsx";
 import ArtPreview from "./ArtPreview.jsx";
+import ConfirmDialog from "./ConfirmDialog.jsx";
 import { CloseIcon } from "./Icons.jsx";
 
-export default function UploadModal({ arts, onClose, onSave }) {
+// Adding arts, either picked as .wplace files or read from a backup (`imported`).
+export default function UploadModal({ arts, imported, changesLayout, onClose, onSave }) {
   const [art, setArt] = useState(null);
+  const [isAsking, setIsAsking] = useState(false);
+  const answer = useRef(null);   // settles the upload that is waiting for the question
 
   useDismiss(onClose);
 
+  // Resolves to false when the user backs out, so the list stays as it was.
   async function handleUpload(list) {
+    if (changesLayout(list)) {
+      setIsAsking(true);
+      const proceed = await new Promise((resolve) => { answer.current = resolve; });
+      setIsAsking(false);
+      if (!proceed) return false;
+    }
     await onSave(list);   // throws on failure; FileUpload shows the message
     onClose();
+    return true;
   }
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" role="dialog" aria-modal="true" aria-label="Add art">
-        <button className="icon-btn modal-close" aria-label="Close" onClick={onClose}><CloseIcon /></button>
-        <FileUpload existing={arts} onPreview={setArt} onUpload={handleUpload} />
-        <ArtPreview art={art} />
+    <>
+      <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+        <div className="modal" role="dialog" aria-modal="true" aria-label="Add art">
+          <button className="icon-btn modal-close" aria-label="Close" onClick={onClose}><CloseIcon /></button>
+          <h2 className="modal-title">{imported ? "Restore backup" : "Add art"}</h2>
+          <FileUpload existing={arts} imported={imported} onPreview={setArt} onUpload={handleUpload} />
+          <ArtPreview art={art} />
+        </div>
       </div>
-    </div>
+      {isAsking && (
+        <ConfirmDialog
+          title="Change free layout?"
+          detail="Adding these arts will move or resize arts in your current free layout."
+          confirmLabel="Add anyway"
+          onConfirm={() => answer.current(true)}
+          onCancel={() => answer.current(false)}
+        />
+      )}
+    </>
   );
 }

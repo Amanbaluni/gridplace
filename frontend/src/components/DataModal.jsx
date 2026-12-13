@@ -11,7 +11,7 @@ function downloadJson(text, fileName) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-// Lets the user save the whole board as a JSON file, or replace the board with one.
+// Lets the user save the whole board as a JSON file, or open one to pick arts from it.
 export default function DataModal({ onClose, onExport, onImport }) {
   const fileInputRef = useRef(null);
   const [error, setError] = useState("");
@@ -29,11 +29,8 @@ export default function DataModal({ onClose, onExport, onImport }) {
     e.target.value = "";
     if (!file) return;
 
-    const message = "Replace everything on the board with this file?";
-    if (!window.confirm(message)) return;
-
     try {
-      onImport(await file.text());   // throws if the file can't be used; the board is then untouched
+      onImport(await file.text());   // throws if the file can't be used
       onClose();
     } catch (err) {
       setError(err.message || "Import failed.");
@@ -44,6 +41,7 @@ export default function DataModal({ onClose, onExport, onImport }) {
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal modal-small" role="dialog" aria-modal="true" aria-label="Export or import">
         <button className="icon-btn modal-close" aria-label="Close" onClick={onClose}><CloseIcon /></button>
+        <h2 className="modal-title">Backup</h2>
 
         <div className="data-actions">
           <button className="tile-btn" onClick={handleExport}><DownloadIcon /><span>Export</span></button>

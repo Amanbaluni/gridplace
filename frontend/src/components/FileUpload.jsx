@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { locateArt } from "../utils/artLocation.js";
 import { planAdditions } from "../utils/artDuplicates.js";
-import { drawArt } from "../utils/tileDrawing.js";
-import { CloseIcon, UploadIcon } from "./Icons.jsx";
+import { drawThumb } from "../utils/tileDrawing.js";
+import { MAX_BOARD_ARTS } from "../utils/artValidation.js";
+import { CheckIcon, CloseIcon, TrashIcon, UploadIcon } from "./Icons.jsx";
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const MAX_FILES = 100;
@@ -47,11 +48,14 @@ async function readFile(file) {
     }
 }
 
+// an art from a backup, as a row of the list
+const importedRow = (art) => ({ key: nextKey++, fileName: art.name, size: null, art, name: art.name, error: "" });
+
 // a small picture of the art in the list of files
 function Thumb({ art }) {
     const ref = useRef(null);
     useEffect(() => {
-        if (ref.current) drawArt(ref.current, art, "", true);
+        if (ref.current) drawThumb(ref.current, art);
     }, [art]);
     return <canvas ref={ref} className="upload-thumb" />;
 }
@@ -59,8 +63,8 @@ function Thumb({ art }) {
 // Pick or drop one or several .wplace files. The list shows what will happen to each: added, added
 // under a different name, skipped as a duplicate, or unreadable. `existing` are the arts already
 // on the board; `onUpload(arts)` adds the arts that are going to be added.
-export default function FileUpload({ existing, onPreview, onUpload }) {
-    const [items, setItems] = useState([]);
+export default function FileUpload({ existing, imported, onPreview, onUpload }) {
+    const [items, setItems] = useState(() => (imported ?? []).map(importedRow));
     const [error, setError] = useState("");
     const [uploading, setUploading] = useState(false);
     const [reading, setReading] = useState(false);
@@ -76,8 +80,12 @@ export default function FileUpload({ existing, onPreview, onUpload }) {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [existing, items]);
 
-    const toAdd = withArt.filter((item) => !plan.get(item.key).duplicateOf);
-    const duplicates = withArt.length - toAdd.length;
+    // only as many as the board has room for; taking one off the list lets the next one in
+    const candidates = withArt.filter((item) => !plan.get(item.key).duplicateOf);
+    const room = Math.max(0, MAX_BOARD_ARTS - existing.length);
+    const toAdd = candidates.slice(0, room);
+    const overflow = new Set(candidates.slice(room).map((item) => item.key));
+    const duplicates = withArt.length - candidates.length;
     const unreadable = items.length - withArt.length;
     const unnamed = toAdd.some((item) => !item.name.trim());
 
@@ -90,10 +98,10 @@ export default function FileUpload({ existing, onPreview, onUpload }) {
         const files = [...fileList];
         if (!files.length || uploading) return;
         setError("");
-        const room = MAX_FILES - items.length;
-        if (files.length > room) setError(`Up to ${MAX_FILES} files at a time.`);
+        const free = Math.max(0, MAX_FILES - items.length);
+        if (files.length > free) setError(`Up to ${MAX_FILES} files at a time.`);
         setReading(true);
-        const rows = await Promise.all(files.slice(0, Math.max(0, room)).map(readFile));
+        const rows = await Promise.all(files.slice(0, free).map(readFile));
         setReading(false);
         setItems((current) => [...current, ...rows]);
     }
@@ -117,7 +125,8 @@ export default function FileUpload({ existing, onPreview, onUpload }) {
         setError("");
         setUploading(true);
         try {
-            await onUpload(toAdd.map((item) => ({ ...item.art, name: item.name.trim() })));
+            const done = await onUpload(toAdd.map((item) => ({ ...item.art, name: item.name.trim() })));
+            if (!done) setUploading(false);
         } catch (err) {
             setError(err.message || "Upload failed.");
             setUploading(false);
@@ -128,6 +137,7 @@ export default function FileUpload({ existing, onPreview, onUpload }) {
         `${toAdd.length} new`,
         duplicates && `${duplicates} already here`,
         unreadable && `${unreadable} unreadable`,
+        overflow.size && `${overflow.size} over the ${MAX_BOARD_ARTS}-art limit`,
     ].filter(Boolean).join(" · ");
 
     return (
@@ -156,7 +166,7 @@ export default function FileUpload({ existing, onPreview, onUpload }) {
                             const duplicate = result?.duplicateOf;
                             const renamed = result && !duplicate && item.name.trim() && result.finalName !== item.name.trim();
                             return (
-                                <li key={item.key} className={item.error || duplicate ? "upload-row is-skipped" : "upload-row"}>
+                                <li key={item.key} className={item.error || duplicate || overflow.has(item.key) ? "upload-row is-skipped" : "upload-row"}>
                                     {item.art && items.length > 1 && <Thumb art={item.art} />}
                                     <div className="upload-main">
                                         {item.art && !duplicate ? (
@@ -176,7 +186,9 @@ export default function FileUpload({ existing, onPreview, onUpload }) {
                                                 ? item.error
                                                 : duplicate
                                                     ? `Already on the board as "${duplicate}"`
-                                                    : `${formatSize(item.size)}${renamed ? ` · added as "${result.finalName}"` : ""}`}
+                                                    : overflow.has(item.key)
+                                                        ? "Board is full"
+                                                        : `${item.size === null ? `${item.art.width} × ${item.art.height}` : formatSize(item.size)}${renamed ? ` · added as "${result.finalName}"` : ""}`}
                                         </small>
                                     </div>
                                     <button className="icon-btn" aria-label={`Remove ${item.fileName}`} onClick={() => remove(item.key)} disabled={uploading}>
@@ -188,9 +200,9 @@ export default function FileUpload({ existing, onPreview, onUpload }) {
                     </ul>
                     <p className="upload-summary">{summary}</p>
                     <div className="row">
-                        <button className="btn" onClick={() => setItems([])} disabled={uploading}>Clear</button>
-                        <button className="btn primary" onClick={handleUpload} disabled={uploading || !toAdd.length || unnamed}>
-                            {uploading ? <><span className="spinner" />Adding…</> : toAdd.length > 1 ? `Add ${toAdd.length}` : "Add"}
+                        <button className="prompt-btn" aria-label="Clear list" title="Clear list" onClick={() => setItems([])} disabled={uploading}><TrashIcon /></button>
+                        <button className="prompt-btn go wide" aria-label={`Add ${toAdd.length}`} title="Add" onClick={handleUpload} disabled={uploading || !toAdd.length || unnamed}>
+                            {uploading ? <span className="spinner" /> : <><CheckIcon /><b>{toAdd.length}</b></>}
                         </button>
                     </div>
                 </div>

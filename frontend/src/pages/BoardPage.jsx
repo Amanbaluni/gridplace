@@ -8,6 +8,8 @@ import Toast from "../components/Toast.jsx";
 import UndoPrompt from "../components/UndoPrompt.jsx";
 import UploadModal from "../components/UploadModal.jsx";
 import DataModal from "../components/DataModal.jsx";
+import ConfirmDialog from "../components/ConfirmDialog.jsx";
+import { parseBoardFile } from "../services/boardFile.js";
 import { keepAlive, loadMode, saveMode, loadSort, saveSort } from "../services/boardStorage.js";
 import { MODE_IDS, SORT_KEYS } from "../utils/arrangements.js";
 import { CollageIcon, DiffIcon, FreeIcon, GridIcon, LayersIcon, PlusIcon, SortedIcon, SwapIcon, TidyIcon, UndoIcon } from "../components/Icons.jsx";
@@ -29,9 +31,11 @@ const TOAST_MS = 3500;       // how long a message ("Undid: …") stays at the t
 
 export default function BoardPage() {
   const viewportRatio = useViewportRatio();
-  const { arts, tree, addArts, removeArt, updateLayout, tidy, undo, undoStep, exportBoard, importBoard } = useBoard(viewportRatio);
+  const { arts, tree, addArts, changesLayout, removeArt, removeAll, updateLayout, tidy, undo, undoStep, exportBoard } = useBoard(viewportRatio);
   const [isPanelOpen, setIsPanelOpen] = useState(false);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
+  const [imported, setImported] = useState(null);       // a backup whose arts are being picked: { arts, layout, ratio }
+  const [isClearing, setIsClearing] = useState(false);  // asking about "delete all"
   const [isDataOpen, setIsDataOpen] = useState(false);
   const [isDockOpen, setIsDockOpen] = useState(false);   // only matters on touch screens; a mouse uses hover
   const [isShowingChanges, setIsShowingChanges] = useState(false);
@@ -160,6 +164,7 @@ export default function BoardPage() {
     const last = name ? `${prompt.type === "resize" ? "Resized" : "Moved"} “${name}”` : "Tidied the layout";
     notice = { kind: "layout", title: "Go to free layout?", detail: "free layout:", bold: last };
   }
+
   // "Go to Free" only switches the view; pressing Undo there is what undoes. "OK" restores the art.
   function confirmPrompt() {
     if (!prompt) return;
@@ -167,11 +172,24 @@ export default function BoardPage() {
     else applyUndo();
   }
 
-  // The imported board replaces everything, so forget which art was in front or highlighted.
+  // A backup never goes straight onto the board: its arts are listed first, like any other add.
   function handleImport(text) {
-    importBoard(text);
-    clearTimeout(highlightTimer.current);
+    setImported(parseBoardFile(text));   // throws if the file can't be used
+    setIsUploadOpen(true);
+  }
+  function closeUpload() {
+    setIsUploadOpen(false);
+    setImported(null);
+  }
+
+  function deleteAll() {
+    const name = `all ${arts.length} arts`;
+    removeAll(name);
+    setIsClearing(false);
     setHighlightedArtId(null);
+    setUndoNote(name);
+    clearTimeout(undoTimer.current);
+    undoTimer.current = setTimeout(() => setUndoNote(null), UNDO_NOTE_MS);
   }
 
   // say what the red marks mean at the moment they are switched on
@@ -308,9 +326,29 @@ export default function BoardPage() {
         onClose={() => setIsPanelOpen(false)}
         onSelect={pickFromList}
         onDelete={deleteArt}
+        onDeleteAll={() => setIsClearing(true)}
       />
 
-      {isUploadOpen && <UploadModal arts={arts} onClose={() => setIsUploadOpen(false)} onSave={addArts} />}
+      {isUploadOpen && (
+        <UploadModal
+          arts={arts}
+          imported={imported?.arts}
+          changesLayout={changesLayout}
+          onClose={closeUpload}
+          onSave={(list) => addArts(list, imported)}
+        />
+      )}
+
+      {isClearing && (
+        <ConfirmDialog
+          danger
+          title="Delete all arts?"
+          detail={`This removes all ${arts.length} arts from the board. Undo can bring them back until you reload.`}
+          confirmLabel="Delete all"
+          onConfirm={deleteAll}
+          onCancel={() => setIsClearing(false)}
+        />
+      )}
 
       {isDataOpen && (
         <DataModal onClose={() => setIsDataOpen(false)} onExport={exportBoard} onImport={handleImport} />

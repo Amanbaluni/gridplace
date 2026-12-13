@@ -1,6 +1,6 @@
 import { CloseIcon, LayersIcon, TrashIcon, UndoIcon } from "./Icons.jsx";
 
-export default function MyArtsPanel({ open, arts, undoNote, onUndo, onSelect, onDelete, onClose }) {
+export default function MyArtsPanel({ open, arts, undoNote, onUndo, onSelect, onDelete, onDeleteAll, onClose }) {
   return (
     <aside className={open ? "panel open" : "panel"} aria-hidden={!open} aria-label="My arts">
       <div className="panel-head">
@@ -18,6 +18,11 @@ export default function MyArtsPanel({ open, arts, undoNote, onUndo, onSelect, on
             </li>
           ))}
         </ul>
+      )}
+      {arts.length > 0 && (
+        <button className="panel-clear" onClick={onDeleteAll}>
+          <TrashIcon /><span>Delete all</span>
+        </button>
       )}
       {undoNote && (
         <button className="panel-undo" onClick={onUndo}>

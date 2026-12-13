@@ -30,6 +30,7 @@ export function openLayer(close) {
     const i = layers.indexOf(close);
     if (i < 0) return;   // Back already closed it
     layers.splice(i, 1);
-    if (!layers.length) { waiting = true; history.back(); }
+    // never a second back() while one is on its way: that one would leave the page
+    if (!layers.length && !waiting) { waiting = true; history.back(); }
   };
 }

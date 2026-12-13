@@ -217,7 +217,7 @@ html, body { touch-action: pan-x pan-y; }
   --tone: var(--accent); --tone-ink: var(--accent-ink);
   position: fixed; top: calc(18px + env(safe-area-inset-top)); right: max(18px, env(safe-area-inset-right)); z-index: 70;
   display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: min(380px, calc(100vw - 36px)); padding: 18px 14px 16px 16px;
-  /* a strip of pixel blocks along the top, over a soft wash of the same colour */
+  /* a strip of pixel blocks along the top */
   background:
     repeating-linear-gradient(90deg, var(--tone) 0 8px, color-mix(in srgb, var(--tone) 55%, var(--surface)) 8px 16px) top / 100% 6px no-repeat,
     var(--surface);
@@ -236,7 +236,7 @@ html, body { touch-action: pan-x pan-y; }
 }
 .prompt-btn:hover { filter: brightness(1.15); color: var(--text); }
 .prompt-btn:active { transform: translateY(4px); box-shadow: none; }
-.prompt-btn.go, .prompt-btn.go:hover { background: var(--tone); color: var(--tone-ink); }
+.prompt-btn.go, .prompt-btn.go:hover { background: var(--tone, var(--accent)); color: var(--tone-ink, var(--accent-ink)); }
 .prompt-btn svg { width: 22px; height: 22px; }
 
 /* ---------- my arts drawer ---------- */
@@ -344,4 +344,62 @@ html, body { touch-action: pan-x pan-y; }
   .dropzone { padding: 16px; margin-top: 20px; }
   .upload-list { max-height: 28vh; }
 }
+/* ---------- pixel style for everything else (matches the undo card: flat, square, raised) ---------- */
+.undo-prompt-text b { color: var(--text); font-weight: 700; }
+:root { --edge: 0 -3px 0 var(--border), 0 3px 0 var(--border), -3px 0 0 var(--border), 3px 0 0 var(--border); --lift: 0 4px 0 rgba(0, 0, 0, 0.45); }
+
+/* windows: stepped pixel edge instead of a thin rounded border */
+.modal { box-sizing: border-box; }
+.modal, .panel { border: 0; border-radius: 0; box-shadow: var(--edge), 0 12px 0 rgba(0, 0, 0, 0.3); }
+.modal-backdrop { backdrop-filter: none; background: rgba(8, 10, 16, 0.78); }
+.modal-title, .panel-head h2 { margin: 0 48px 16px 0; font: 600 22px/1.2 var(--font-pixel); }
+.panel-head h2 { margin: 0; }
+.modal-small { padding-top: 20px; }
+
+/* raised buttons that sink when pressed */
+.btn, .tile-btn, .icon-btn, .zoom-reset, .empty-add, .panel-undo, .panel-clear { border-radius: 4px; }
+.tile-btn, .zoom-reset, .dock-add, .side-chip, .dock-btn.mode-btn, .panel-undo, .panel-clear, .modal .icon-btn, .panel-head .icon-btn { border: 0; box-shadow: var(--lift); }
+.tile-btn:active, .dock-add:active, .side-chip:active:not(:disabled), .panel-undo:active, .panel-clear:active, .modal .icon-btn:active, .panel-head .icon-btn:active { transform: translateY(4px); box-shadow: none; }
+.modal .icon-btn, .panel-head .icon-btn { background: var(--surface-2); }
+.modal-close { top: 14px; right: 14px; }
+.tile-btn:hover { background: var(--surface-3); }
+.prompt-btn:disabled { opacity: 0.4; cursor: default; }
+.prompt-btn:disabled:active { transform: none; box-shadow: var(--lift); }
+.prompt-btn.wide { flex: 1; width: auto; grid-auto-flow: column; gap: 8px; justify-content: center; font-size: 15px; }
+.row { gap: 12px; margin-bottom: 4px; }
+
+/* inputs and list rows */
+.dropzone { margin-top: 0; border: 3px dashed var(--border); border-radius: 4px; }
+.dropzone:hover, .dropzone.is-over { background: var(--surface-2); }
+.field, .upload-row, .upload-thumb, .preview, .error, .panel li, .panel-name { border-radius: 4px; }
+.field { border: 2px solid var(--border); }
+.upload-row { box-shadow: inset 4px 0 0 var(--accent); padding-left: 12px; }
+.upload-row.is-skipped { box-shadow: inset 4px 0 0 var(--danger); }
+.panel li { margin-bottom: 4px; background: var(--surface-2); }
+.panel li:hover { background: var(--surface-3); }
+
+/* delete all, at the foot of the list */
+.panel-clear { display: flex; align-items: center; justify-content: center; gap: 10px; flex: none; height: 44px; margin: 4px 10px 14px; cursor: pointer; font-size: 13px; font-weight: 700; color: var(--danger); background: var(--surface-2); }
+.panel-clear:hover { background: var(--surface-3); }
+
+/* small messages, tooltips and the dock's handle */
+.toast, .name-flash { border: 0; border-radius: 0; box-shadow: var(--edge), var(--lift); font: 600 15px var(--font-pixel); }
+@media (hover: hover) { [data-tip]::after { border-radius: 0; box-shadow: 0 0 0 2px var(--border); } }
+@media (hover: none) { .dock-handle { border: 0; border-radius: 4px; box-shadow: var(--edge), var(--lift); } }
+.empty-add { border: 3px dashed var(--border); }
+.dock-btn .hint { border-radius: 0; }
+.spinner { border-radius: 0; }
+
+/* yes / no question */
+.confirm-card {
+  --tone: var(--accent); --tone-ink: var(--accent-ink);
+  box-sizing: border-box; width: min(360px, calc(100vw - 36px)); padding: 22px 18px 18px;
+  background: repeating-linear-gradient(90deg, var(--tone) 0 8px, color-mix(in srgb, var(--tone) 55%, var(--surface)) 8px 16px) top / 100% 6px no-repeat, var(--surface);
+  box-shadow: 0 -3px 0 var(--tone), 0 3px 0 var(--tone), -3px 0 0 var(--tone), 3px 0 0 var(--tone), 0 12px 0 rgba(0, 0, 0, 0.35);
+  animation: pop 0.18s ease;
+}
+.confirm-card.is-danger { --tone: var(--danger); --tone-ink: #2a0505; }
+.confirm-card strong { display: block; font: 600 22px/1.2 var(--font-pixel); }
+.confirm-card p { margin: 8px 0 18px; color: var(--muted); font-size: 13px; line-height: 1.45; }
+.confirm-actions { display: flex; justify-content: flex-end; gap: 12px; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
