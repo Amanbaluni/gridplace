@@ -1,23 +1,53 @@
-import { useState } from "react";
-import { ArrowIcon, CheckIcon, CloseIcon } from "./Icons.jsx";
+import { useEffect, useRef } from "react";
+import StatusPlate from "./StatusPlate.jsx";
+import { ArrowIcon, UndoIcon } from "./Icons.jsx";
 
-// A card that slides in at the top right and asks before an undo. `notice` is
-// { kind: "layout" | "restore", title, detail }, or null. It stays mounted, so it can slide out again
-// still showing its last message.
+// The question before an undo. `notice` is { kind: "layout" | "restore" | "replaced", title, detail,
+// bold }, or null. It lives in the status rail, which only mounts it while there is a question, so
+// there is no stale copy to animate out.
+//
+// A question takes keyboard focus while it is open, and hands focus back to whatever had it before.
 export default function UndoPrompt({ notice, onConfirm, onClose }) {
-  const [shown, setShown] = useState(notice);
-  if (notice && (notice.title !== shown?.title || notice.detail !== shown?.detail || notice.bold !== shown?.bold)) setShown(notice);
-  const isLayout = shown?.kind === "layout";
-  const action = isLayout ? "Go to free layout" : "Restore art";
+  const goRef = useRef(null);
+  useEffect(() => {
+    const opener = document.activeElement;
+    goRef.current?.focus({ preventScroll: true });
+    return () => {
+      if (opener instanceof HTMLElement && opener !== document.body && document.contains(opener)) {
+        opener.focus({ preventScroll: true });
+      }
+    };
+  }, []);
+
+  if (!notice) return null;
+  const isLayout = notice.kind === "layout";
+  const isReplaced = notice.kind === "replaced";
+  const action = isReplaced ? "Undo board replacement" : isLayout ? "Go to free layout" : "Restore art";
 
   return (
-    <div className={`undo-prompt${notice ? " open" : ""}${isLayout ? " is-layout" : ""}`} role="alertdialog" aria-label={shown?.title} aria-hidden={!notice}>
-      <div className="undo-prompt-text">
-        <strong>{shown?.title}</strong>
-        <span title={`${shown?.detail} ${shown?.bold}`}>{shown?.detail} <b>{shown?.bold}</b></span>
-      </div>
-      <button className="prompt-btn go" aria-label={action} title={action} onClick={onConfirm}>{isLayout ? <ArrowIcon /> : <CheckIcon />}</button>
-      <button className="prompt-btn" aria-label="Close" title="Close" onClick={onClose}><CloseIcon /></button>
-    </div>
+    <StatusPlate
+      className="undo-prompt open"
+      role="alertdialog"
+      label={notice.title}
+      icon={<UndoIcon />}
+      title={notice.title}
+      actions={(
+        <>
+          <button className="btn quiet" onClick={onClose}>Cancel</button>
+          <button
+            ref={goRef}
+            className="btn primary compact"
+            onClick={onConfirm}
+            aria-label={action}
+            title={action}
+          >
+            <ArrowIcon />
+          </button>
+        </>
+      )}
+    >
+      {notice.detail}
+      {notice.bold ? <> <b>{notice.bold}</b></> : null}
+    </StatusPlate>
   );
 }

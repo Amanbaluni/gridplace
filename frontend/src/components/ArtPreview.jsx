@@ -14,7 +14,7 @@ export default function ArtPreview({ art }) {
 
   return (
     <div className="preview">
-      <canvas ref={canvasRef} style={{ imageRendering: "pixelated", maxWidth: "100%", maxHeight: 280 }} />
+      <canvas ref={canvasRef} className="preview-canvas" />
       {drawn !== art && <span className="spinner" />}
     </div>
   );

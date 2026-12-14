@@ -1,39 +1,66 @@
 import { useEffect, useState } from "react";
 
-// One IntersectionObserver for the whole board. A per-art observer meant up to 100 observers and
-// 100 React updates; this shares the browser work and keeps the same 25% margin.
-const callbacks = new Map();   // element -> setNear
-let observer = null;
+// Two shared IntersectionObservers for the whole board (on screen, and a 25% margin around it). A
+// per-art observer meant up to 100 observers and 100 React updates; this shares the browser work.
+// `useNearScreen` turns them into one number:
+//   2 = on screen, 1 = just off screen (within the margin), 0 = far away
+//
+// The store is a factory so tests can inject a fake IntersectionObserver; the app shares the default
+// instance, because the whole point is one pair of observers for every art.
 
-function sharedObserver() {
-  if (!observer) {
-    observer = new IntersectionObserver((entries) => {
-      for (const entry of entries) callbacks.get(entry.target)?.(entry.isIntersecting);
-    }, { rootMargin: "25%" });
+export function createNearScreen({ Observer = globalThis.IntersectionObserver } = {}) {
+  const records = new Map();   // element -> { near, onScreen, set }
+  let nearObserver = null;
+  let onScreenObserver = null;
+
+  function observerFor(margin) {
+    return new Observer((entries) => {
+      for (const entry of entries) {
+        const record = records.get(entry.target);
+        if (!record) continue;
+        if (margin) record.near = entry.isIntersecting; else record.onScreen = entry.isIntersecting;
+        record.set(record.onScreen ? 2 : record.near ? 1 : 0);
+      }
+    }, { rootMargin: margin ? "25%" : "0px" });
   }
-  return observer;
-}
 
-// True while `ref`'s element is on screen or close to it. Arts far off screen skip refreshing; they
-// catch up as soon as they come back.
-export function useNearScreen(ref) {
-  const [near, setNear] = useState(true);
-
-  useEffect(() => {
-    const element = ref.current;
-    if (!element) return undefined;
-    const current = sharedObserver();
-    callbacks.set(element, setNear);
-    current.observe(element);
+  // Starts watching `element` and reports levels through `setLevel`. Returns a function that stops.
+  function observe(element, setLevel) {
+    if (!Observer || !element) return () => {};
+    nearObserver ??= observerFor(true);
+    onScreenObserver ??= observerFor(false);
+    records.set(element, { near: false, onScreen: false, set: setLevel });
+    nearObserver.observe(element);
+    onScreenObserver.observe(element);
     return () => {
-      current.unobserve(element);
-      callbacks.delete(element);
-      if (!callbacks.size) {
-        current.disconnect();
-        if (observer === current) observer = null;
+      nearObserver?.unobserve(element);
+      onScreenObserver?.unobserve(element);
+      records.delete(element);
+      if (!records.size) {
+        nearObserver?.disconnect();
+        onScreenObserver?.disconnect();
+        nearObserver = null;
+        onScreenObserver = null;
       }
     };
-  }, [ref]);
+  }
 
-  return near;
+  return { observe, size: () => records.size };
+}
+
+const shared = createNearScreen();
+
+// Where `ref`'s element is relative to the screen. Far arts skip refreshing; they catch up as soon as
+// they come back.
+//
+// It starts at 0: at first paint nothing is drawn until the observers say where the art is, which is
+// what keeps a board of 100 arts from requesting every tile at once. Their first callback arrives on
+// the next frame, well before a real tile would have finished downloading.
+export function useNearScreen(ref) {
+  // No observer (old browser, or a test that stubs neither): treat everything as on screen.
+  const [level, setLevel] = useState(typeof IntersectionObserver === "undefined" ? 2 : 0);
+
+  useEffect(() => shared.observe(ref.current, setLevel), [ref]);
+
+  return level;
 }

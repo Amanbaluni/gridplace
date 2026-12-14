@@ -4,22 +4,20 @@ import { WHOLE_BOARD, fitView } from "../utils/viewMath.js";
 import { useLatest } from "./useLatest.js";
 
 // The single-art view and the hints that go with it: the dimming ("focus") state, the Back-button
-// layer while zoomed in, the zoom badge that fades away, and the art name flashed at the top.
-// Everything is written straight to the DOM, so zooming and panning still never re-render React.
+// layer while zoomed in, the zoom badge that fades away, and the art name sent to the status rail.
+// The view work is written straight to the DOM, so zooming and panning still never re-render React.
 export function useBoardChrome({
   boardRef, els, sizeRef, targetsRef, view,
-  screenRect, eachHandle, hideHoverChrome, getHoverId, glideTo, artName,
+  screenRect, eachHandle, hideHoverChrome, getHoverId, glideTo, artName, onNameFlash,
 }) {
   const focusRef = useRef({ id: null, on: false, hold: false, shownId: null });
   const backLayer = useRef(null);      // while zoomed in: removes the Back-button layer again
   const leaving = useRef(null);        // while Back is zooming out: { z } of the latest frame
   const badgeRef = useRef(null);
   const badgeTimer = useRef(0);
-  const flashRef = useRef(null);
-  const flashTimer = useRef(0);
   const latest = useLatest({
     boardRef, els, sizeRef, targetsRef, view,
-    screenRect, eachHandle, hideHoverChrome, getHoverId, glideTo, artName, flashName,
+    screenRect, eachHandle, hideHoverChrome, getHoverId, glideTo, artName, flashName, onNameFlash,
   });
 
   // "Single art view": zoomed in on one art so that it fills most of the window. The other arts
@@ -84,14 +82,11 @@ export function useBoardChrome({
     if (!zoomed) { clearTimeout(badgeTimer.current); badge.classList.remove("on"); badge.textContent = ""; }
   }
 
-  // An art's name, shown for a moment at the top (keyboard moves, list picks, zooming in). It fades by itself.
+  // An art's name, shown for a moment in the status rail (keyboard moves, list picks, zooming in).
+  // The rail owns the DOM and the timer; this only says which art it is.
   function flashName(id) {
-    const el = flashRef.current, name = latest.current.artName(id);
-    if (!el || !name) return;
-    el.textContent = name;
-    el.classList.add("on");
-    clearTimeout(flashTimer.current);
-    flashTimer.current = setTimeout(() => el.classList.remove("on"), 1500);
+    const name = latest.current.artName(id);
+    if (name) latest.current.onNameFlash(name);
   }
 
   // ---- zooming to an art
@@ -101,17 +96,16 @@ export function useBoardChrome({
     if (!t) return;
     const { w, h } = a.sizeRef.current;
     leaving.current = null;
-    a.glideTo(fitView(t, w, h));
     focusRef.current.id = id;       // dim the others from the moment the zoom starts
     focusRef.current.hold = true;
+    a.glideTo(fitView(t, w, h));
     latest.current.flashName(id);
   }, [latest]);
 
   useEffect(() => () => {
     clearTimeout(badgeTimer.current);
-    clearTimeout(flashTimer.current);
     backLayer.current?.();
   }, []);
 
-  return { focusRef, leaving, badgeRef, flashRef, syncFocus, syncBackLayer, syncBadge, flashName, zoomToArt };
+  return { focusRef, leaving, badgeRef, syncFocus, syncBackLayer, syncBadge, flashName, zoomToArt };
 }

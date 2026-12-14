@@ -1,14 +1,20 @@
 import { expect, test } from "@playwright/test";
-import { FIXTURE, openBoard, openBoardReadable, redByArt, refreshTiles, watchErrors } from "./helpers.js";
+import { FIXTURE, openBoard, openBoardReadable, cyanByArt, refreshTiles, watchErrors } from "./helpers.js";
 import { splitPng, solidPng, spotPng } from "./png.mjs";
+
+// The production build registers its service worker. Once it controls the page, WebKit sends the
+// page's image requests through it before the test's route stubs see them, so a refreshed tile would
+// get the preview server's index.html instead of the stub picture. These tests are about the change
+// tracker, not offline caching, so the worker stays out of the way.
+test.use({ serviceWorkers: "block" });
 
 // These scenarios deliberately wait for the background work queue to finish, which is slower under
 // a high-DPR mobile profile; the default 45 s is tight for two full board passes.
 test.describe.configure({ timeout: 120_000 });
 
 // These tests answer two questions with the real board and real browser rendering:
-//   1. does Changes mark every art, and only where a tile really changed?
-//   2. can a tiny colour shift (the kind device colour handling might introduce) create fake red?
+//   1. does Compare mark every art, and only where a tile really changed?
+//   2. can a tiny colour shift (the kind device colour handling might introduce) create fake marks?
 
 const BLACK = solidPng(1000, 1000, [0, 0, 0]);
 const SHIFTED = solidPng(1000, 1000, [5, 5, 5]);   // below NOISE_LEVEL (8); must not count
@@ -16,7 +22,7 @@ const SHIFTED = solidPng(1000, 1000, [5, 5, 5]);   // below NOISE_LEVEL (8); mus
 async function enableChanges(page) {
   await page.locator(".board").focus();
   await page.keyboard.press("c");
-  await expect(page.getByRole("button", { name: "Highlight recent changes" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Compare recent changes" })).toHaveAttribute("aria-pressed", "true");
   await expect.poll(() => page.evaluate(() =>
     [...document.querySelectorAll(".change-layer")].filter((layer) => layer.width > 1).length,
   )).toBe(FIXTURE.arts.length);
@@ -43,18 +49,18 @@ async function settle(page) {
   expect(count, "the refresh actually asked for tiles").toBeGreaterThan(0);
 }
 
-function noRed(rows, label) {
-  const bad = rows.filter((row) => row.red > 0);
-  expect(bad, `${label}: arts with red but no change`).toEqual([]);
+function noChange(rows, label) {
+  const bad = rows.filter((row) => row.marked > 0);
+  expect(bad, `${label}: arts marked but no change`).toEqual([]);
 }
 
 // The queue may still be working through the board when the tile requests are done, especially on
 // a high-DPR mobile profile, so keep looking until every art is red or the deadline passes.
-async function waitForAllRed(page, label) {
+async function waitForAllMarked(page, label) {
   const deadline = Date.now() + 25_000;
   let rows = [];
   while (Date.now() < deadline) {
-    rows = await redByArt(page);
+    rows = await cyanByArt(page);
     const measured = rows.filter((row) => row.total > 0);
     if (measured.length > 25 && measured.every((row) => row.ratio >= 0.8)) return rows;
     await page.waitForTimeout(400);
@@ -62,7 +68,7 @@ async function waitForAllRed(page, label) {
   // Very small arts can lose a couple of edge pixels to the browser's scaling, so allow a little
   // headroom while still proving that the whole art is covered.
   const bad = rows.filter((row) => row.total > 0 && row.ratio < 0.8);
-  expect(bad, `${label}: arts with too little red`).toEqual([]);
+  expect(bad, `${label}: arts with too little cyan`).toEqual([]);
   expect(rows.filter((row) => row.total > 0).length, `${label}: arts measured`).toBeGreaterThan(25);
   return rows;
 }
@@ -73,22 +79,22 @@ async function changeScenario(page) {
   await openBoard(page, FIXTURE, () => tile);
   await enableChanges(page);
 
-  // 1. The same pictures arrive again (the normal 60 s refresh): nothing is red.
+  // 1. The same pictures arrive again (the normal 60 s refresh): nothing is marked.
   await settle(page);
-  noRed(await redByArt(page), "identical refresh");
+  noChange(await cyanByArt(page), "identical refresh");
 
-  // 2. Every channel moves by 5/255: still below the noise floor, so still nothing is red. This is
+  // 2. Every channel moves by 5/255: still below the noise floor, so still nothing is marked. This is
   // the closest browser-level stand-in for a device shifting colours while it decodes or draws.
   tile = SHIFTED;
   await settle(page);
-  noRed(await redByArt(page), "sub-noise colour shift");
+  noChange(await cyanByArt(page), "sub-noise colour shift");
 
-  // 3. A real edit on every tile: every art must show red, and only red.
+  // 3. A real edit on every tile: every art must show cyan, and only cyan.
   tile = solidPng(1000, 1000, [255, 255, 255]);
   await settle(page);
-  await waitForAllRed(page, "real edit");
+  await waitForAllMarked(page, "real edit");
 
-  // Switching Changes off takes every overlay away again.
+  // Switching Compare off takes every overlay away again.
   await page.locator(".board").focus();
   await page.keyboard.press("c");
   await expect(page.locator(".change-layer")).toHaveCount(0);
@@ -112,12 +118,12 @@ test.describe("mobile profile", () => {
 // A real edit is usually partial. The left half of every tile turns white; arts that sit entirely
 // in the untouched half must stay black, and the others must show roughly the changed fraction.
 // The queue may still be working through the board when the tile requests are done, so wait until
-// the red on screen has caught up with the half-tile edit before checking exact proportions.
+// the cyan on screen has caught up with the half-tile edit before checking exact proportions.
 async function waitForPartial(page, expectedFor) {
   const deadline = Date.now() + 25_000;
   let rows = [];
   while (Date.now() < deadline) {
-    rows = await redByArt(page);
+    rows = await cyanByArt(page);
     const pending = rows.some((row) =>
       row.full && row.total > 600 && expectedFor(row.id) >= 0.02 && row.ratio < expectedFor(row.id) * 0.85);
     if (!pending) return rows;
@@ -143,7 +149,7 @@ test("a partial tile edit is marked only on its changed side", async ({ page }) 
   for (const row of fullyVisible) {
     const expected = expectedFor(row.id);
     if (expected < 0.02) {
-      expect(row.red, `${row.id} is entirely in the unchanged half`).toBe(0);
+      expect(row.marked, `${row.id} is entirely in the unchanged half`).toBe(0);
     } else if (expected > 0.1) {
       expect(Math.abs(row.ratio - expected), `${row.id}: ${row.ratio} vs expected ${expected}`).toBeLessThan(0.08);
     }
@@ -201,7 +207,7 @@ test("a single changed pixel on a 2-million-pixel art is detected end to end", a
     const { data } = layer.getContext("2d").getImageData(0, 0, layer.width, layer.height);
     const points = [];
     for (let p = 0; p < data.length / 4; p++) {
-      if (data[p * 4] > 150) points.push([p % layer.width, Math.floor(p / layer.width)]);
+      if (data[p * 4 + 1] > 150) points.push([p % layer.width, Math.floor(p / layer.width)]);
     }
     const canvas = document.querySelector(".art-canvas");
     const pixel = (x, y) => [...canvas.getContext("2d").getImageData(x, y, 1, 1).data];

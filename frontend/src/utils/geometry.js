@@ -9,16 +9,54 @@ export const overlaps = (p, q) =>
   p.x < q.x + q.w - EPS && q.x < p.x + p.w - EPS && p.y < q.y + q.h - EPS && q.y < p.y + p.h - EPS;
 
 // The free rectangles left over once `used` is taken out of each of them.
+//
+// The four strips keep the full width or height of `f`, so a left strip and a top strip do overlap at
+// the corner; the second pass keeps only the pieces that are not covered by another one (and the
+// first of two identical pieces).
+//
+// The pieces that come in are already free of covers (that is this function's own output), so only
+// the new strips can newly cover something or be covered: comparing them with everything is enough,
+// and the pairs of untouched pieces don't have to be looked at again. That turns the old
+// compare-every-pair pass - half of the collage's time at 100 arts - into a much smaller one.
 export function carve(free, used) {
   const out = [];
+  const fresh = [];                        // indices in `out` of the pieces this call created
   for (const f of free) {
     if (!overlaps(f, used)) { out.push(f); continue; }
-    if (used.x > f.x) out.push({ ...f, w: used.x - f.x });
-    if (used.x + used.w < f.x + f.w) out.push({ ...f, x: used.x + used.w, w: f.x + f.w - used.x - used.w });
-    if (used.y > f.y) out.push({ ...f, h: used.y - f.y });
-    if (used.y + used.h < f.y + f.h) out.push({ ...f, y: used.y + used.h, h: f.y + f.h - used.y - used.h });
+    if (used.x > f.x) { out.push({ ...f, w: used.x - f.x }); fresh.push(out.length - 1); }
+    if (used.x + used.w < f.x + f.w) { out.push({ ...f, x: used.x + used.w, w: f.x + f.w - used.x - used.w }); fresh.push(out.length - 1); }
+    if (used.y > f.y) { out.push({ ...f, h: used.y - f.y }); fresh.push(out.length - 1); }
+    if (used.y + used.h < f.y + f.h) { out.push({ ...f, y: used.y + used.h, h: f.y + f.h - used.y - used.h }); fresh.push(out.length - 1); }
   }
-  const inside = (p, q) =>
-    p.x >= q.x - EPS && p.y >= q.y - EPS && p.x + p.w <= q.x + q.w + EPS && p.y + p.h <= q.y + q.h + EPS;
-  return out.filter((p, i) => !out.some((q, j) => i !== j && inside(p, q) && (!inside(q, p) || j < i)));
+  const n = out.length;
+  if (n < 2 || !fresh.length) return out;   // nothing new, so nothing can be newly covered
+
+  const px = new Float64Array(n), py = new Float64Array(n);
+  const pr = new Float64Array(n), pb = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const b = out[i];
+    px[i] = b.x; py[i] = b.y; pr[i] = b.x + b.w; pb[i] = b.y + b.h;
+  }
+  const isFresh = new Uint8Array(n);
+  for (const k of fresh) isFresh[k] = 1;
+
+  const alive = new Uint8Array(n).fill(1);
+  let removed = 0;
+  for (let i = 0; i < n; i++) {
+    const xi = px[i], yi = py[i], ri = pr[i], bi = pb[i];
+    // a new piece can be covered by anything, an untouched piece only by a new one
+    const count = isFresh[i] ? n : fresh.length;
+    for (let k = 0; k < count; k++) {
+      const j = isFresh[i] ? k : fresh[k];
+      if (j === i) continue;
+      // i inside j (with tolerance): the only way i can go
+      if (xi < px[j] - EPS || yi < py[j] - EPS || ri > pr[j] + EPS || bi > pb[j] + EPS) continue;
+      // i survives when j is inside i as well and j comes later: the first of two equal pieces stays
+      if (px[j] >= xi - EPS && py[j] >= yi - EPS && pr[j] <= ri + EPS && pb[j] <= bi + EPS && j > i) continue;
+      alive[i] = 0; removed++;
+      break;
+    }
+  }
+  if (!removed) return out;
+  return out.filter((_, i) => alive[i]);
 }

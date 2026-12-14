@@ -9,38 +9,57 @@
 //   3. the mask is shrunk to a single pixel that is white only if ANY pixel changed;
 //   4. that one pixel is stretched over the mask with "multiply", which keeps the changed pixels
 //      when it is white and clears the whole mask when it is black;
-//   5. the kept pixels are tinted red (in place, so no extra full-size canvas is made) and added to
-//      one overlay, which is screen-blended over the art. The overlay accumulates: a pixel stays red
-//      until the tracker is released, which matches what the page tells the user the red means.
+//   5. the kept pixels are tinted cyan (in place, so no extra full-size canvas is made) and added to
+//      one overlay, which is screen-blended over the art. The overlay accumulates: a pixel stays cyan
+//      until the tracker is released, which matches what the page tells the user the cyan means.
 //
-// A tracker holds two full-size canvases (the previous picture and the red overlay) and briefly
-// makes more while comparing. That is why ArtTile only keeps one while Changes is switched on:
+// A tracker holds two full-size canvases (the previous picture and the cyan overlay) and briefly
+// makes more while comparing. That is why ArtTile only keeps one while Compare is switched on:
 // with tracking off, a board of arts costs no memory here at all.
 
 import { enqueue } from "./workQueue.js";
 
-// Comparing every refresh needs a full-size copy of the picture, so very large arts are left out.
-// The total is limited in canvas pixels (4 bytes each) rather than art pixels, so the limit is the
-// memory the trackers can take, not an abstract number.
+// Comparing every refresh needs a full-size copy of the picture, so very large arts are left out
+// ("too large"). The rest share a byte budget rather than a count, because the cost is the pixel
+// memory: every art keeps a previous picture and an overlay of 4 bytes per pixel.
 const TRACK_MAX_PIXELS = 4_000_000;
-const TRACK_BUDGET_CANVAS_PIXELS = 24_000_000;   // about 96 MB while Changes is on
-const CANVASES_PER_ART = 2;                       // previous picture + overlay
+const BYTES_PER_PIXEL = 4;
+const CANVASES_PER_ART = 2;
+const DESKTOP_BUDGET_BYTES = 96 * 1024 * 1024;
+const SMALL_DEVICE_SHARE = 1 / 3;
+
+// A phone has less memory to spare, and comparing the whole board there is less useful anyway.
+// `deviceMemory` is Chrome-only; on iOS, where it is missing, a coarse pointer with few cores is the
+// best hint that this is a small device.
+export function trackingBudget() {
+  if (typeof navigator === "undefined") return DESKTOP_BUDGET_BYTES;
+  const memory = navigator.deviceMemory;
+  const cores = navigator.hardwareConcurrency ?? 8;
+  const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+  const small = (memory !== undefined && memory <= 4) || (memory === undefined && coarse && cores <= 4);
+  return Math.round(DESKTOP_BUDGET_BYTES * (small ? SMALL_DEVICE_SHARE : 1));
+}
 
 // The ids of the arts whose changes can be shown: the smallest ones first, so as many arts as
-// possible are covered. The same board always gives the same answer.
-export function pickTracked(arts) {
-  const picked = new Set();
-  let used = 0;
+// possible are covered. The same board always gives the same answer. What was left out is reported
+// per reason ("too large" is one art over the per-art cap, "overBudget" is the board running out of
+// the device's tracking memory), so the UI can say what happened instead of guessing.
+export function pickTracked(arts, { budgetBytes = trackingBudget() } = {}) {
+  const ids = new Set();
+  const tooLarge = [];
+  const overBudget = [];
+  let usedBytes = 0;
   [...arts]
     .sort((a, b) => a.width * a.height - b.width * b.height || (a._id < b._id ? -1 : 1))
     .forEach((art) => {
       const pixels = art.width * art.height;
-      const cost = pixels * CANVASES_PER_ART;
-      if (pixels > TRACK_MAX_PIXELS || used + cost > TRACK_BUDGET_CANVAS_PIXELS) return;
-      used += cost;
-      picked.add(art._id);
+      if (pixels > TRACK_MAX_PIXELS) { tooLarge.push(art._id); return; }
+      const cost = pixels * CANVASES_PER_ART * BYTES_PER_PIXEL;
+      if (usedBytes + cost > budgetBytes) { overBudget.push(art._id); return; }
+      usedBytes += cost;
+      ids.add(art._id);
     });
-  return picked;
+  return { ids, tooLarge, overBudget, usedBytes, budgetBytes };
 }
 
 // Runs the steps one after another, each in its own turn of the work queue: comparing a big art in
@@ -66,15 +85,14 @@ const NOISE_LEVEL = 8;
 // only has to remove rounding left by the luminosity blend, so it must stay well below 28.
 const MASK_NOISE_LEVEL = 8;
 
-// A tile still missing when a picture is recorded (ArtTile retries it first), while others load, is
-// taken to be blank (never painted). Anything painted there later then counts as a change.
-const BLANK_AFTER = 1;
+// A tile still missing when a picture is recorded is simply not part of the new baseline: the tracker
+// keeps the picture it already had for that area, so a failed tile can never turn into "everything
+// changed" on the next success. Only areas a tile really delivered are marked as seen.
 
 const BLACK = "rgb(0, 0, 0)";
-const RED = "rgb(255, 41, 41)";
-
-// Overlay canvases that have been filled with opaque black (an overlay starts out blank).
-const preparedOverlays = new WeakSet();
+// Cyan, not red: red is a wplace palette colour and the board is already warning-yellow and green,
+// so a distinct hue reads as "this app is showing you something" rather than as art.
+export const CHANGE_TINT = "rgb(46, 216, 255)";
 
 function createCanvas(width, height) {
   const canvas = document.createElement("canvas");
@@ -217,29 +235,26 @@ function applyChangedFlag(mask, flag) {
   ctx.globalCompositeOperation = "source-over";
 }
 
-// Turns the white in the mask into red, in place. Shown with mix-blend-mode: screen, black adds
-// nothing, so no CSS filter is needed.
+// Turns the white in the mask into the change tint, in place. Shown with mix-blend-mode: screen,
+// black adds nothing, so no CSS filter is needed.
 function tintInPlace(mask) {
   const ctx = context(mask);
   ctx.globalCompositeOperation = "multiply";
-  fill(ctx, RED, mask.width, mask.height);
+  fill(ctx, CHANGE_TINT, mask.width, mask.height);
   ctx.globalCompositeOperation = "source-over";
 }
 
+// The overlay starts out blank black. Setting its size clears it, so that is the only moment it has
+// to be filled; filling again would erase the changes it already holds.
 function prepareOverlay(overlay, width, height) {
-  const resized = overlay.width !== width || overlay.height !== height;
-  if (resized) {
-    overlay.width = width;   // this also clears the canvas
-    overlay.height = height;
-  }
-  if (resized || !preparedOverlays.has(overlay)) {
-    fill(context(overlay), BLACK, width, height);
-    preparedOverlays.add(overlay);
-  }
+  if (overlay.width === width && overlay.height === height) return;
+  overlay.width = width;   // this also clears the canvas
+  overlay.height = height;
+  fill(context(overlay), BLACK, width, height);
 }
 
-// Adds this update's red pixels to the overlay without removing earlier ones. "lighten" keeps the
-// larger value of each channel, so black adds nothing and red stays red.
+// Adds this update's tinted pixels to the overlay without removing earlier ones. "lighten" keeps the
+// larger value of each channel, so black adds nothing and a tinted pixel stays tinted.
 function addToOverlay(overlay, mask) {
   prepareOverlay(overlay, mask.width, mask.height);
   const ctx = context(overlay);
@@ -254,59 +269,56 @@ export function createChangeTracker() {
   const overlay = createCanvas(1, 1);
   overlay.className = "change-layer";
   let previousFrame = null;   // the picture as it was after the last update
-  let lastVersion = null;
+  let lastToken = null;       // the draw token of that update (not the tile version: a retry that
+                              // finally loaded is a new picture even when the version is the same)
   let disposed = false;
   const seenAreas = new Set();   // tile areas that have been in a recorded picture at least once
-  const misses = new Map();      // refreshes in a row each area has had no tile
 
-  function noteAreas(loaded, missing) {
-    loaded.forEach(({ x, y }) => {
-      seenAreas.add(`${x},${y}`);
-      misses.delete(`${x},${y}`);
-    });
-    missing.forEach(({ x, y }) => {
-      const key = `${x},${y}`;
-      misses.set(key, (misses.get(key) ?? 0) + 1);
-      if (misses.get(key) >= BLANK_AFTER) seenAreas.add(key);
-    });
+  function noteLoaded(loaded) {
+    for (const { x, y } of loaded) seenAreas.add(`${x},${y}`);
   }
 
-  function forgetPicture() {
-    releaseCanvas(previousFrame);
-    previousFrame = null;
-    seenAreas.clear();
-    misses.clear();
-  }
-
-  // `artCanvas` has just been drawn for `version`; `loaded` lists the areas that came from a tile.
-  function recordFrame(artCanvas, version, loaded, missing) {
-    if (disposed || version === lastVersion || !loaded.length) return;   // already recorded, or nothing to record
-    lastVersion = version;
+  // `artCanvas` has just been drawn; `token` is unique per completed draw; `loaded` lists the areas
+  // that came from a tile and `missing` the ones that did not. A failed tile keeps the picture the
+  // tracker already had for its area, so it is neither compared nor remembered as a baseline.
+  function recordFrame(artCanvas, token, loaded, missing = []) {
+    if (disposed || token === lastToken || !loaded.length) return;   // already recorded, or no new pixels
+    lastToken = token;
 
     const frame = flatten(artCanvas);
     const before = previousFrame;
-    previousFrame = frame;
     if (!before) {
+      previousFrame = frame;
       // Give the overlay its full size now, while the user is switching tracking on, instead of at
       // the first refresh, so a later redraw doesn't cause a memory jump.
       prepareOverlay(overlay, frame.width, frame.height);
-      noteAreas(loaded, missing);
+      noteLoaded(loaded);
       return;
     }
     if (before.width !== frame.width || before.height !== frame.height) {
-      forgetPicture();
+      // The art was resized: nothing in the old picture is in the same place, so start over.
+      releaseCanvas(before);
       previousFrame = frame;
-      noteAreas(loaded, missing);
+      seenAreas.clear();
+      prepareOverlay(overlay, frame.width, frame.height);
+      noteLoaded(loaded);
       return;
     }
+    previousFrame = frame;
 
-    // An area seen for the first time has nothing to be compared with, so it starts out as "unchanged".
+    // Only a loaded area is new information. A tile that failed keeps the picture the tracker already
+    // had for its area (put back into the new frame), so a failed tile is never compared. An area
+    // being seen for the first time has nothing to compare with either, but its new pixels do become
+    // the baseline: it is copied into the old picture only, so the next comparison starts from what
+    // the tile really delivered instead of from the blank it replaced.
+    const frameCtx = context(frame);
+    for (const { x, y, w, h } of missing) frameCtx.drawImage(before, x, y, w, h, x, y, w, h);
     const beforeCtx = context(before);
-    loaded.forEach(({ x, y, w, h }) => {
-      if (seenAreas.has(`${x},${y}`)) return;
+    for (const { x, y, w, h } of loaded) {
+      if (seenAreas.has(`${x},${y}`)) continue;
       beforeCtx.drawImage(frame, x, y, w, h, x, y, w, h);
-    });
-    noteAreas(loaded, missing);
+    }
+    noteLoaded(loaded);
 
     let difference = null, mask = null, flag = null;
     inTurns([
@@ -323,7 +335,7 @@ export function createChangeTracker() {
         tintInPlace(mask);
         addToOverlay(overlay, mask);
       },
-      () => releaseCanvas(mask, flag),
+      () => releaseCanvas(mask, flag, before),   // `before` is no longer needed: `frame` is the baseline now
     ]);
   }
 
@@ -333,8 +345,6 @@ export function createChangeTracker() {
     releaseCanvas(previousFrame, overlay);
     previousFrame = null;
     seenAreas.clear();
-    misses.clear();
-    preparedOverlays.delete(overlay);
   }
 
   return { recordFrame, overlay, dispose };

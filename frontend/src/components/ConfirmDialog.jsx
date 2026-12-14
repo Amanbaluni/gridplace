@@ -1,8 +1,7 @@
 import { useDialog } from "../hooks/useBackLayer.js";
-import { CheckIcon, CloseIcon, TrashIcon } from "./Icons.jsx";
 
-// A yes / no question in the middle of the screen, in the same style as the undo card.
-// Back, Esc, the close button and a press outside all mean "no".
+// A yes / no question in the middle of the screen, in the same frame and the same button roles as the
+// dialogs. Back, Esc, a press outside and Cancel all mean "no"; the question is the button's label.
 export default function ConfirmDialog({ title, detail, danger = false, confirmLabel, onConfirm, onCancel }) {
   const dialogRef = useDialog(onCancel);
   return (
@@ -11,8 +10,8 @@ export default function ConfirmDialog({ title, detail, danger = false, confirmLa
         <strong>{title}</strong>
         <p>{detail}</p>
         <div className="confirm-actions">
-          <button className="prompt-btn" aria-label="Cancel" title="Cancel" onClick={onCancel}><CloseIcon /></button>
-          <button className="prompt-btn go" aria-label={confirmLabel} title={confirmLabel} onClick={onConfirm}>{danger ? <TrashIcon /> : <CheckIcon />}</button>
+          <button className="btn quiet" onClick={onCancel}>Cancel</button>
+          <button className={danger ? "btn danger" : "btn primary"} onClick={onConfirm}>{confirmLabel}</button>
         </div>
       </div>
     </div>

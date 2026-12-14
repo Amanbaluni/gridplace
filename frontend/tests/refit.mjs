@@ -10,6 +10,10 @@ let allGood=true;
 for (const R of [9/19.5,1,1.4,2.4,R0,0.5,R0]) { const t=shown(R); const c=cov(t,R); const boxes=[...L.computeRects(t).values()].map(c=>({x:c.x*R,y:c.y,w:c.w*R,h:c.h}));
   let ov=0,out=0; for(let i=0;i<boxes.length;i++){const b=boxes[i]; if(b.x<-1e-6||b.y<-1e-6||b.x+b.w>R+1e-6||b.y+b.h>1+1e-6) out++; for(let j=i+1;j<boxes.length;j++){const q=boxes[j]; if(b.x<q.x+q.w-1e-6&&q.x<b.x+b.w-1e-6&&b.y<q.y+q.h-1e-6&&q.y<b.y+b.h-1e-6) ov++;}}
   console.log(`window ${R.toFixed(2)}: coverage ${(c*100).toFixed(0)}%  overlaps ${ov} outside ${out}`); if(ov||out) allGood=false; }
-console.log("back to original window gives identical layout:", sig(shown(R0))===sig(home) && allGood);
+const roundTrip=sig(shown(R0))===sig(home);
+console.log("back to original window gives identical layout:", roundTrip && allGood);
+allGood = allGood && roundTrip;
 // tidy
 const t=L.tidyTree(arts,9/19.5); console.log("tidy on portrait: coverage",(cov(t,9/19.5)*100).toFixed(0)+"% (was",(cov(shown(9/19.5),9/19.5)*100).toFixed(0)+"% scaled-down)");
+// A check that fails must fail the process: `npm test` and CI rely on the exit code.
+if (!allGood) process.exitCode = 1;

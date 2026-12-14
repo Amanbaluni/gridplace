@@ -1,12 +1,10 @@
-import { isValidArt, sanitizeArt } from "../utils/artValidation.js";
+import { MAX_FILE_BYTES } from "../board/model/limits.js";
+import { BOARD_TYPE, BOARD_VERSION, parseBoardDocument } from "../board/model/schema.js";
 
-// The exported JSON file: everything needed to rebuild a board in another session.
-const FILE_TYPE = "gridplace-board";
-const FILE_VERSION = 1;
-const MAX_FILE_BYTES = 20 * 1024 * 1024;
-// A board holds at most MAX_BOARD_ARTS arts, so a backup with far more is damaged or hostile; listing
-// thousands of rows would freeze the page.
-const MAX_FILE_ARTS = 500;
+// The exported JSON file: everything needed to rebuild a board in another session. The shape is
+// unchanged from earlier releases, so a file written here imports there and the other way round.
+const FILE_TYPE = BOARD_TYPE;
+const FILE_VERSION = BOARD_VERSION;
 
 export function createBoardFile({ arts, layout, ratio }) {
   return JSON.stringify(
@@ -15,6 +13,14 @@ export function createBoardFile({ arts, layout, ratio }) {
     2,
   );
 }
+
+const FILE_MESSAGES = {
+  "not-json": "This file is not valid JSON.",
+  "bad-shape": "This doesn't look like a gridplace export.",
+  "bad-type": "This doesn't look like a gridplace export.",
+  "bad-version": "This backup was made by a version of gridplace this page doesn't understand.",
+  "arts-not-array": "This doesn't look like a gridplace export.",
+};
 
 // Checks the text of an exported file and returns { arts, layout, ratio }. Throws an Error with a
 // message the user can read if the file can't be used, so nothing is changed by a bad file.
@@ -29,18 +35,18 @@ export function parseBoardFile(text) {
   if (!data || data.type !== FILE_TYPE || !Array.isArray(data.arts)) {
     throw new Error("This doesn't look like a gridplace export.");
   }
-  if (data.arts.length > MAX_FILE_ARTS) throw new Error("This file has too many arts.");
 
-  const ids = new Set();
-  const arts = data.arts.map((art) => {
-    if (!isValidArt(art)) throw new Error("This file contains a damaged art.");
-    if (ids.has(art._id)) throw new Error("This file contains the same art twice.");
-    ids.add(art._id);
-    return sanitizeArt(art);
-  });
-
-  const ratio = Number.isFinite(data.ratio) && data.ratio > 0 ? data.ratio : null;
-  return { arts, layout: data.layout ?? null, ratio };
+  // The schema owns version checking, layout range checks and the board caps.
+  const result = parseBoardDocument(data, { mode: "file" });
+  if (!result.document) {
+    const first = result.errors[0];
+    throw new Error((first && FILE_MESSAGES[first.code]) || first?.message || "This file can't be used.");
+  }
+  return {
+    arts: result.document.arts,
+    layout: result.document.layout,
+    ratio: result.document.ratio,
+  };
 }
 
 // Reads a File the user picked and returns what parseBoardFile does. The size is checked before the

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect } from "@playwright/test";
+import { KEEP_MS } from "../src/services/persistence.js";
 import { solidPng } from "./png.mjs";
 
 // The real board (32 arts, ratio 1.9607…), kept as a permanent fixture. Tests import it or seed it
@@ -10,21 +11,18 @@ const TILE = solidPng(1000, 1000, [93, 163, 102]);   // an opaque tile the canva
 
 // Every tile request is answered locally: the tests never depend on wplace being up, and they don't
 // paint a thousand 8 KB PNGs through the network. `tile` is a function so a test can swap the picture
-// between refreshes, the way a real edit on wplace changes a tile.
-export async function stubTiles(page, tile = () => TILE) {
-  await page.route("https://backend.wplace.live/files/**", (route) =>
-    route.fulfill({ status: 200, contentType: "image/png", body: tile() }));
+// between refreshes, the way a real edit on wplace changes a tile. `onRequest` sees every URL the page
+// asks for, which is how e2e/tiles.spec.js counts and orders requests.
+export async function stubTiles(page, tile = () => TILE, onRequest = null) {
+  await page.route("https://backend.wplace.live/files/**", (route) => {
+    onRequest?.(route.request().url());
+    return route.fulfill({ status: 200, contentType: "image/png", body: tile() });
+  });
 }
 
 // Starts with the real board already saved, in the user's free arrangement.
 export async function openBoard(page, board = FIXTURE, tile = () => TILE) {
-  await page.addInitScript((saved) => {
-    localStorage.clear();
-    localStorage.setItem("gridplace-board", JSON.stringify(saved));
-    localStorage.setItem("gridplace-expires", String(Date.now() + 7 * 864e5));
-  }, board);
-  await stubTiles(page, tile);
-  await page.goto("/");
+  await openSeededBoard(page, { board, tile });
   await expect(page.locator(".art-tile")).toHaveCount(board.arts.length);
   // Arts outside the window are deliberately not painted until they come near it, so only the ones
   // on screen have to be done loading.
@@ -35,14 +33,36 @@ export async function openBoard(page, board = FIXTURE, tile = () => TILE) {
   ), { timeout: 30_000 }).toBe(0);
 }
 
+// Seeds storage and opens the page without waiting for anything to paint. `raw` is stored as-is (for
+// a test that starts from a broken board); `expiresAt` is when the 30-day deadline runs out.
+//
+// Seeding happens once per tab: the marker in sessionStorage stops a reload from re-seeding, so a test
+// can watch the app wipe or restore storage and see the result instead of the fixture coming back.
+export async function openSeededBoard(page, { board = null, raw = null, expiresAt = Date.now() + KEEP_MS, tile = () => TILE, onTileRequest = null } = {}) {
+  await page.addInitScript(({ saved, at }) => {
+    if (sessionStorage.getItem("gridplace-e2e-seeded") === "1") return;
+    localStorage.clear();
+    if (saved !== null) localStorage.setItem("gridplace-board", saved);
+    localStorage.setItem("gridplace-expires", String(at));
+    sessionStorage.setItem("gridplace-e2e-seeded", "1");
+  }, { saved: raw ?? (board ? JSON.stringify(board) : null), at: expiresAt });
+  await stubTiles(page, tile, onTileRequest);
+  await page.goto("/");
+}
+
+// Opens another tab on the board already in `page`'s browser context: same localStorage, own running app.
+export async function openSecondTab(page) {
+  const tab = await page.context().newPage();
+  await stubTiles(tab);
+  await tab.goto("/");
+  return tab;
+}
+
 // Like openBoard, but wplace tile URLs are rewritten to this page's origin and answered by the test.
 // The art canvas and the change overlay are then not cross-origin, so a test can read their pixels;
 // the pixels drawn are the same either way.
 export async function openBoardReadable(page, board, tileFor) {
-  await page.addInitScript((saved) => {
-    localStorage.clear();
-    localStorage.setItem("gridplace-board", JSON.stringify(saved));
-    localStorage.setItem("gridplace-expires", String(Date.now() + 7 * 864e5));
+  await page.addInitScript(({ saved, at }) => {
     const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src");
     Object.defineProperty(HTMLImageElement.prototype, "src", {
       configurable: true,
@@ -51,7 +71,12 @@ export async function openBoardReadable(page, board, tileFor) {
         src.set.call(this, String(value).replace("https://backend.wplace.live", location.origin));
       },
     });
-  }, board);
+    if (sessionStorage.getItem("gridplace-e2e-seeded") === "1") return;
+    localStorage.clear();
+    localStorage.setItem("gridplace-board", JSON.stringify(saved));
+    localStorage.setItem("gridplace-expires", String(at));
+    sessionStorage.setItem("gridplace-e2e-seeded", "1");
+  }, { saved: board, at: Date.now() + KEEP_MS });
   await page.route("**/files/s0/tiles/**", (route) =>
     route.fulfill({ status: 200, contentType: "image/png", body: tileFor(new URL(route.request().url()).pathname) }));
   await page.goto("/");
@@ -63,12 +88,7 @@ export async function openBoardReadable(page, board, tileFor) {
 
 // Starts empty, the way a first visit looks.
 export async function openEmptyBoard(page) {
-  await page.addInitScript(() => {
-    localStorage.clear();
-    localStorage.setItem("gridplace-expires", String(Date.now() + 7 * 864e5));
-  });
-  await stubTiles(page);
-  await page.goto("/");
+  await openSeededBoard(page);
 }
 
 // Collects errors that should never reach the console. Tests assert this is empty at the end.
@@ -120,7 +140,7 @@ export async function refreshTiles(page) {
 }
 
 // Makes the change overlays readable by a screenshot: the art canvases (and the dock) are hidden,
-// and the black / red overlays are drawn normally instead of screen-blended over the art. The
+// and the black / cyan overlays are drawn normally instead of screen-blended over the art. The
 // overlays are tainted canvases painted from cross-origin tiles, so their pixels cannot be read
 // directly; a screenshot is the honest user-facing view of what is actually on screen.
 const OVERLAY_STYLE = `
@@ -130,7 +150,7 @@ const OVERLAY_STYLE = `
   .change-layer { mix-blend-mode: normal !important; opacity: 1 !important; }
 `;
 
-export async function redByArt(page) {
+export async function cyanByArt(page) {
   await page.evaluate((css) => {
     if (document.getElementById("e2e-change-style")) return;
     const style = document.createElement("style");
@@ -154,7 +174,8 @@ export async function redByArt(page) {
     const scaleY = canvas.height / window.innerHeight;
 
     const rows = [];
-    const isRed = (i) => data[i] > 180 && data[i + 1] < 90 && data[i + 2] < 90;
+    // The tracker's CHANGE_TINT is rgb(46, 216, 255): high green and blue, low red.
+    const isMarked = (i) => data[i + 2] > 180 && data[i + 1] > 150 && data[i] < 120;
     for (const tile of document.querySelectorAll(".art-tile")) {
       if (tile.hidden) continue;
       const rect = tile.getBoundingClientRect();
@@ -162,18 +183,18 @@ export async function redByArt(page) {
       const y0 = Math.max(0, Math.round(rect.top * scaleY));
       const x1 = Math.min(canvas.width, Math.round(rect.right * scaleX));
       const y1 = Math.min(canvas.height, Math.round(rect.bottom * scaleY));
-      let red = 0, total = 0;
+      let marked = 0, total = 0;
       for (let y = y0; y < y1; y++) {
         for (let x = x0; x < x1; x++) {
           const i = (y * canvas.width + x) * 4;
           total++;
-          if (isRed(i)) red++;
+          if (isMarked(i)) marked++;
         }
       }
       rows.push({
         id: tile.dataset.id,
         width: rect.width, height: rect.height,
-        red, total, ratio: total ? red / total : 0,
+        marked, total, ratio: total ? marked / total : 0,
         full: rect.left >= 0 && rect.top >= 0 && rect.right <= window.innerWidth && rect.bottom <= window.innerHeight,
       });
     }

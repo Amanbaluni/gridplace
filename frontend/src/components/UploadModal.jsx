@@ -32,8 +32,7 @@ export default function UploadModal({ arts, imported, changesLayout, onClose, on
         <div ref={dialogRef} tabIndex={-1} className="modal" role="dialog" aria-modal="true" aria-label={imported ? "Restore backup" : "Add art"}>
           <button className="icon-btn modal-close" aria-label="Close" onClick={onClose}><CloseIcon /></button>
           <h2 className="modal-title">{imported ? "Restore backup" : "Add art"}</h2>
-          <FileUpload existing={arts} imported={imported} onPreview={setArt} onUpload={handleUpload} />
-          <ArtPreview art={art} />
+          <FileUpload existing={arts} imported={imported} onPreview={setArt} onUpload={handleUpload} preview={<ArtPreview art={art} />} />
         </div>
       </div>
       {isAsking && (

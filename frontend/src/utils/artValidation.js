@@ -1,18 +1,16 @@
-// The wplace canvas is 2048 x 2048 tiles of 1000 x 1000 pixels. Anything outside it has no tiles.
-export const TILE_COUNT = 2048;
-export const TILE_SIZE = 1000;
-// Longest side an art may have. A bigger one would need thousands of tiles and a canvas the
-// browser can't allocate, so a damaged or hostile file could freeze the page.
-export const MAX_ART_SIDE = 6000;
-// The most arts one board takes. A board that already has more keeps them, but can't be added to.
-export const MAX_BOARD_ARTS = 100;
-// The most pixels all arts of one board may add up to. Every art keeps a full-size canvas (4 bytes
-// per pixel, more while its changes are tracked), so without a cap a few huge arts could use more
-// memory than a phone has and the browser would kill the page.
-export const MAX_BOARD_PIXELS = 40_000_000;
-// Longest name or id kept; anything longer in a saved board or a backup is cut.
-export const MAX_NAME_LENGTH = 100;
-const MAX_ID_LENGTH = 64;
+import {
+  MAX_ART_SIDE,
+  MAX_BOARD_ARTS,
+  MAX_BOARD_PIXELS,
+  MAX_ID_LENGTH,
+  MAX_NAME_LENGTH,
+  TILE_COUNT,
+  TILE_SIZE,
+} from "../board/model/limits.js";
+
+// Re-exported for the modules that have always imported the limits from here. New code should
+// import them from `board/model/limits.js` directly; that file is the single source of truth.
+export { MAX_ART_SIDE, MAX_BOARD_ARTS, MAX_BOARD_PIXELS, MAX_NAME_LENGTH, TILE_COUNT, TILE_SIZE };
 
 const ART_NUMBER_FIELDS = ["tx", "ty", "px", "py", "width", "height"];
 

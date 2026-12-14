@@ -2,3 +2,11 @@ node_modules
 dist
 .vercel
 .DS_Store
+
+# agent notes, plans and evidence: local working files, never shipped
+.agents/
+.claude/
+.opencode/
+AGENTS.md
+PROMPT.md
+skills-lock.json

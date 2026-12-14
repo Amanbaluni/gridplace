@@ -1,0 +1,59 @@
+/* Pixelify is self-hosted: no third-party font request, and `font-src 'self'` works. */
+@font-face {
+  font-family: "Pixelify Sans";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/pixelify-sans-600.woff2") format("woff2");
+}
+
+/* ---------- design tokens ---------- */
+/* Harbor: deep navy surfaces, one hairline, one blue accent. Chrome is flat — solid fills and 1px lines,
+   no gradients, no glows, no decorative shadows (only dialogs and the dock carry one). The accent is a
+   fill that means "main action / focus / selected"; changed pixels are cyan; red is danger and failed
+   saves; amber is the expiry warning and nothing else. Radii are a small scale: cards 10, controls 6,
+   chips 4 — never one radius on everything. */
+:root {
+  --bg: #0a111c; --surface: #0f1826; --surface-2: #162133; --surface-3: #1d2a3e;
+  --border: #27374f; --border-strong: #3a4f6d;
+  --text: #f0f5ff; --muted: #a3b3cc; --faint: #7a8ca8;
+  --accent: #2f6bff; --accent-line: #4c82ff; --accent-ink: #ffffff; --accent-soft: rgba(47, 107, 255, 0.16);
+  --accent-on-soft: #a9c2ff; --accent-on-soft-hi: #c9daff;
+  --danger: #ff6b6b; --danger-soft: rgba(255, 107, 107, 0.12);
+  --warn: #ffc145; --warn-soft: rgba(255, 193, 69, 0.12);
+  --change: rgb(46, 216, 255); --change-soft: rgba(46, 216, 255, 0.14);
+  --r-card: 10px; --r-ctl: 6px; --r-chip: 4px;
+  --shadow: 0 16px 32px rgba(2, 6, 14, 0.5);
+  --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-pixel: "Pixelify Sans", var(--font);
+  --m-press: 80ms; --m-hover: 120ms; --m-dock: 180ms; --m-panel: 200ms; --m-dialog: 160ms;
+  --m-pause: 300ms;   /* a deliberate wait: before a hidden dock gives up, before a name appears */
+  --m-slow: 700ms;    /* the one fade that is content, not chrome: the pick outline leaving */
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+html, body {
+  margin: 0; overscroll-behavior: none; -webkit-text-size-adjust: 100%;
+  background: var(--bg); color: var(--text); font-family: var(--font); -webkit-font-smoothing: antialiased;
+}
+button { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent; }
+/* the board does its own zooming; the page itself never zooms. Lists still scroll. */
+html, body { touch-action: pan-x pan-y; }
+:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 3px; }
+
+/* Pixelify is the wordmark and the empty-state headline only; everything else is UI sans. */
+.wordmark { font: 600 30px/1 var(--font-pixel); letter-spacing: 0.01em; color: var(--text); }
+
+/* internal scrolling areas keep the same thin line language */
+* { scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
+
+/* One icon size for the whole app; a surface can step it up with .ic-lg instead of a prop. */
+.ic { width: 19px; height: 19px; flex: none; }
+.ic-lg { width: 28px; height: 28px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
+  /* loading is information, not decoration: the spinner and the tile sweep keep moving */
+  .spinner { animation-duration: 0.7s !important; animation-iteration-count: infinite !important; }
+  .art-tile.loading::after { animation-duration: 1.4s !important; animation-iteration-count: infinite !important; }
+}

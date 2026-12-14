@@ -58,8 +58,9 @@ export function useTileGeometry({ view, sizeRef, targets, liveRef, gesture, sync
   // ago, a transform animation makes it look like it is still there and glides it over (the
   // "FLIP" trick), so no layout happens while it moves. An animation that is interrupted carries
   // on from wherever the tile visibly is.
-  function applyGeometry(animate, duration) {
-    const lv = liveRef.current;
+  function applyGeometry(animate, duration, override = null) {
+    const lv = override ? override.live : liveRef.current;
+    const layout = override ? override.targets : targets;
     const g = geom.current, running = anims.current;
     const v = view.get(), { w: W, h: H } = sizeRef.current;
     const margin = Math.max(W, H) * CULL_MARGIN;
@@ -75,7 +76,7 @@ export function useTileGeometry({ view, sizeRef, targets, liveRef, gesture, sync
     }
 
     for (const [id, el] of els.current) {
-      const t = targets.get(id);
+      const t = layout.get(id);
       if (!t || id === lv?.dragId) continue;   // the art being dragged follows the pointer instead
       const prev = g.get(id);
       if (sameRect(prev, t)) continue;

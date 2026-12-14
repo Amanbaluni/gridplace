@@ -1,69 +1,77 @@
 import { useSyncExternalStore } from "react";
+import { CHECK_MS, versionFor } from "../services/tileRefresh.js";
 
-// How often every art asks the wplace canvas for fresh tiles. Arts are spread over a handful of
-// refresh slots instead of all refreshing on the same tick: with 30+ arts, one synchronised wave
-// meant dozens of image requests and a repaint spike every interval. Six slots keep most of the
-// tile sharing (arts on the same tile often fall in the same slot) while smoothing the rest.
-const REFRESH_MS = 60 * 1000;
-const CHECK_MS = 5 * 1000;
-const SLOTS = 6;
+// The schedule itself (slots, versions, the 60 s interval) lives in services/tileRefresh.js; this file
+// is only the React subscription around it.
+//
+// The store is a factory so tests can drive it with a fake clock and fake timers; the app shares the
+// default instance below, because every art has to see the same version numbers.
 
-// A stable slot per art id. The offset shifts that art's 60 s boundary, so only about a sixth of the
-// board refreshes at any one moment.
-function slotFor(id) {
-  let hash = 2166136261;
-  for (let i = 0; i < id.length; i++) hash = Math.imul(hash ^ id.charCodeAt(i), 16777619);
-  return (hash >>> 0) % SLOTS;
-}
+export function createVersionStore({
+  now = () => Date.now(),
+  every = CHECK_MS,
+  start = (fn, ms) => setInterval(fn, ms),
+  stop = (timer) => clearInterval(timer),
+  isHidden = () => document.hidden,
+  watchVisibility = (fn) => {
+    document.addEventListener("visibilitychange", fn);
+    return () => document.removeEventListener("visibilitychange", fn);
+  },
+} = {}) {
+  const listeners = new Map();    // id -> Set<callback>
+  const versions = new Map();     // id -> the version last announced
+  let timer = 0;
+  let unwatch = null;
 
-const versionFor = (id, now = Date.now()) => Math.floor((now - (slotFor(id) * REFRESH_MS) / SLOTS) / REFRESH_MS);
-
-const listeners = new Map();    // id -> Set<callback>
-const versions = new Map();     // id -> the version last announced
-let timer = 0;
-
-// A hidden tab doesn't refresh; it catches up the moment it becomes visible again.
-function update() {
-  if (document.hidden) return;
-  const now = Date.now();
-  for (const id of listeners.keys()) {
-    const next = versionFor(id, now);
-    if (next === versions.get(id)) continue;
-    versions.set(id, next);
-    listeners.get(id).forEach((listener) => listener());
-  }
-}
-
-function subscribe(id, listener) {
-  let set = listeners.get(id);
-  if (!set) {
-    set = new Set();
-    listeners.set(id, set);
-    versions.set(id, versionFor(id));   // don't fire for a version this art was just rendered with
-  }
-  set.add(listener);
-  if (listeners.size === 1) {
-    timer = setInterval(update, CHECK_MS);
-    document.addEventListener("visibilitychange", update);
-  }
-  return () => {
-    const current = listeners.get(id);
-    current?.delete(listener);
-    if (!current?.size) {
-      listeners.delete(id);
-      versions.delete(id);
+  // A hidden tab doesn't refresh; it catches up the moment it becomes visible again.
+  function update() {
+    if (isHidden()) return;
+    const at = now();
+    for (const id of listeners.keys()) {
+      const next = versionFor(id, at);
+      if (next === versions.get(id)) continue;
+      versions.set(id, next);
+      listeners.get(id).forEach((listener) => listener());
     }
-    if (!listeners.size) {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", update);
+  }
+
+  function subscribe(id, listener) {
+    let set = listeners.get(id);
+    if (!set) {
+      set = new Set();
+      listeners.set(id, set);
+      versions.set(id, versionFor(id, now()));   // don't fire for a version this art was just rendered with
     }
-  };
+    set.add(listener);
+    if (listeners.size === 1) {
+      timer = start(update, every);
+      unwatch = watchVisibility(update);
+    }
+    return () => {
+      const current = listeners.get(id);
+      current?.delete(listener);
+      if (!current?.size) {
+        listeners.delete(id);
+        versions.delete(id);
+      }
+      if (!listeners.size) {
+        stop(timer);
+        timer = 0;
+        unwatch?.();
+        unwatch = null;
+      }
+    };
+  }
+
+  return { subscribe, update, size: () => listeners.size };
 }
+
+const shared = createVersionStore();
 
 // A number for one art that changes once per refresh interval, at that art's own slot.
 export function useTileVersion(id) {
   return useSyncExternalStore(
-    (listener) => subscribe(id, listener),
+    (listener) => shared.subscribe(id, listener),
     () => versionFor(id),
     () => versionFor(id),
   );

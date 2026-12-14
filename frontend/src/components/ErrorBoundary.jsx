@@ -1,6 +1,6 @@
 import { Component } from "react";
 import { createBoardFile, downloadJson } from "../services/boardFile.js";
-import { loadBoard, wipeSaved } from "../services/boardStorage.js";
+import { loadBoard, wipeSaved } from "../services/persistence.js";
 
 // The last line of defence: if drawing the page ever throws, show a way out instead of a blank
 // screen. The saved board is left alone unless the user chooses to erase it, so a reload

@@ -1,0 +1,67 @@
+// Node benchmark for the pure layout engine, on the committed 100-art fixture.
+// Run from frontend/: `node tests/bench.mjs` (or `npm run bench`).
+//
+// It reports the numbers the plan's phase-2 gate asks for: moveLeafSmart, resizeLeafSmart,
+// collageLayout, reconcile from scratch and reconcile per add. Keep the same script for the
+// before/after table in .agents/plan/06-performance.md so the comparison means something.
+
+import { readFileSync } from "node:fs";
+import { collageLayout } from "../src/utils/arrangements.js";
+import { computeRects, moveLeafSmart, reconcile, resizeLeafSmart, tidyTree } from "../src/utils/layout.js";
+
+const board = JSON.parse(readFileSync(new URL("./fixtures/board-large.json", import.meta.url), "utf8"));
+const arts = board.arts;
+const ratio = board.ratio ?? 16 / 9;
+const tree = reconcile(null, arts, ratio);
+const rects = computeRects(tree);
+const ids = arts.map((art) => art._id);
+
+// deterministic pseudo-random source, so two runs of the benchmark are comparable
+let t = 0x9e3779b9;
+const rand = () => {
+  t = (t + 0x6d2b79f5) >>> 0;
+  let r = Math.imul(t ^ (t >>> 15), 1 | t);
+  r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
+  return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+};
+
+function stats(samples) {
+  const sorted = [...samples].sort((a, b) => a - b);
+  const avg = samples.reduce((sum, n) => sum + n, 0) / samples.length;
+  return {
+    avg,
+    p50: sorted[Math.floor(sorted.length * 0.5)],
+    p95: sorted[Math.floor(sorted.length * 0.95)],
+    worst: sorted[sorted.length - 1],
+  };
+}
+
+const ms = (n) => `${n.toFixed(1)} ms`;
+function report(label, fn, runs = 1, ops = runs) {
+  const samples = [];
+  let result;
+  for (let i = 0; i < runs; i++) {
+    const start = performance.now();
+    result = fn(i);
+    samples.push(performance.now() - start);
+  }
+  const s = stats(samples);
+  console.log(`${label.padEnd(42)} ${ms(s.avg).padStart(9)} avg ${ms(s.worst).padStart(9)} worst  (${ops} ops)`);
+  return result;
+}
+
+console.log(`board-large: ${arts.length} arts, ${(arts.reduce((n, a) => n + a.width * a.height, 0) / 1e6).toFixed(1)}M px, ratio ${ratio.toFixed(3)}\n`);
+
+report("reconcile from scratch", () => reconcile(null, arts, ratio), 5);
+report("tidyTree", () => tidyTree(arts, ratio), 3);
+report("moveLeafSmart (100 steps)", (i) => moveLeafSmart(tree, ids[i % ids.length], { u: 0.1 + rand() * 0.8, v: 0.1 + rand() * 0.8 }, 0.02, ratio), 100);
+report("resizeLeafSmart (100 steps)", (i) => {
+  const id = ids[i % ids.length];
+  const cell = rects.get(id) ?? { w: 0.2, h: 0.2 };
+  return resizeLeafSmart(tree, id, cell.w * (0.6 + rand()), cell.h * (0.6 + rand()), 0.02, i % 2 ? "tl" : "br", ratio);
+}, 100);
+report("collageLayout", () => collageLayout(arts.map((a) => ({ id: a._id, a: a.width / a.height, s: a.width * a.height })), ratio, 3), 3);
+
+// Reconcile per added art against a board that already holds 60 of them: the import path.
+const half = reconcile(null, arts.slice(0, 60), ratio);
+report("reconcile per add (60 arts)", () => reconcile(half, arts, ratio), 5);

@@ -81,12 +81,12 @@ async function runTracker(page) {
       hashes.add(digest(scratch));
     }
 
-    const redPixels = (tracker) => {
+    const markedPixels = (tracker) => {
       const overlay = tracker.overlay;
       const { data } = overlay.getContext("2d").getImageData(0, 0, overlay.width, overlay.height);
-      let red = 0;
-      for (let i = 0; i < data.length; i += 4) if (data[i] > 150) red++;
-      return red;
+      let marked = 0;
+      for (let i = 0; i < data.length; i += 4) if (data[i + 1] > 150) marked++;
+      return marked;
     };
 
     const loaded = [{ x: 0, y: 0, w: W, h: H }];
@@ -99,7 +99,7 @@ async function runTracker(page) {
     await idle();
     for (let version = 2; version <= 41; version++) identical.recordFrame(art, version, loaded, []);
     await idle();
-    const identicalRed = redPixels(identical);
+    const identicalMarked = markedPixels(identical);
     identical.dispose();
 
     // 2. A device shifting every channel by a pixel or two while decoding / drawing: still not a
@@ -128,9 +128,9 @@ async function runTracker(page) {
     await idle();
     for (let version = 2; version <= 11; version++) noisy.recordFrame(jitter, version, loaded, []);
     await idle();
-    const jitterRed = redPixels(noisy);
+    const jitterMarked = markedPixels(noisy);
 
-    // 3. A real edit, one step above the noise level: every pixel must be red. The edit is a 9-level
+    // 3. A real edit, one step above the noise level: every pixel must be marked. The edit is a 9-level
     //    darkening (not a lightening, which would clamp bright channels and shrink the difference).
     //    The clean picture is recorded again first, so the comparison is art -> art-9, not jittered
     //    art -> art-9.
@@ -150,7 +150,7 @@ async function runTracker(page) {
     await idle();
     noisy.recordFrame(edited, 13, loaded, []);
     await idle();
-    const changedRed = redPixels(noisy);
+    const changedMarked = markedPixels(noisy);
     const overlayFreed = { width: 0, height: 0 };
     noisy.dispose();
     overlayFreed.width = noisy.overlay.width;
@@ -159,9 +159,9 @@ async function runTracker(page) {
     return {
       width: W, height: H,
       distinctDrawHashes: hashes.size,
-      identicalRed,
-      jitterRed,
-      changedRed,
+      identicalMarked,
+      jitterMarked,
+      changedMarked,
       overlayFreed,
       willReadFrequently,
       queueLeft: pendingWork(),
@@ -171,9 +171,9 @@ async function runTracker(page) {
 
 function check(result) {
   expect(result.distinctDrawHashes, "identical draws produce identical pixels").toBe(1);
-  expect(result.identicalRed, "41 identical frames add no red").toBe(0);
-  expect(result.jitterRed, "a ±2 per-channel shift is below the noise level").toBe(0);
-  expect(result.changedRed, "a +9 per-channel edit marks every pixel").toBe(result.width * result.height);
+  expect(result.identicalMarked, "41 identical frames add no cyan").toBe(0);
+  expect(result.jitterMarked, "a ±2 per-channel shift is below the noise level").toBe(0);
+  expect(result.changedMarked, "a +9 per-channel edit marks every pixel").toBe(result.width * result.height);
   expect(result.willReadFrequently, "comparison canvases stay on the CPU").toEqual([true, true]);
   expect(result.overlayFreed, "dispose frees the overlay").toEqual({ width: 0, height: 0 });
   expect(result.queueLeft).toBe(0);
@@ -241,7 +241,7 @@ test("one changed pixel in a 2-million-pixel art is found", async ({ page }) => 
     const { data } = overlay.getContext("2d").getImageData(0, 0, overlay.width, overlay.height);
     const points = [];
     for (let p = 0; p < data.length / 4; p++) {
-      if (data[p * 4] > 150) points.push([p % overlay.width, Math.floor(p / overlay.width)]);
+      if (data[p * 4 + 1] > 150) points.push([p % overlay.width, Math.floor(p / overlay.width)]);
     }
     tracker.dispose();
 
@@ -250,6 +250,75 @@ test("one changed pixel in a 2-million-pixel art is found", async ({ page }) => 
 
   expect(result.count, "exactly one pixel is marked").toBe(1);
   expect(result.points[0], "the marked pixel is the changed corner").toEqual([result.width - 1, result.height - 1]);
+  expect(result.queueLeft).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+// A tile that failed first and loaded later is new information, not a change. The tracker records a
+// baseline only from areas a tile really delivered, so the first picture of a retried area fills in
+// the memory instead of lighting up cyan. A successful retry at the same tile version still counts as
+// a new picture (a draw token, not the version), and that is what makes the next comparison honest.
+test("a missing tile that loads later is a baseline, not a change", async ({ page }) => {
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto(origin);
+
+  const result = await page.evaluate(async () => {
+    const { createChangeTracker } = await import("/changeTracker.js");
+    const { pendingWork } = await import("/workQueue.js");
+    const idle = async () => {
+      const deadline = performance.now() + 20_000;
+      while (pendingWork() > 0) {
+        if (performance.now() > deadline) throw new Error("work queue did not drain");
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    };
+
+    const W = 200, H = 100;
+    const left = { x: 0, y: 0, w: 100, h: 100 }, right = { x: 100, y: 0, w: 100, h: 100 };
+    const art = document.createElement("canvas");
+    art.width = W;
+    art.height = H;
+    const ctx = art.getContext("2d");
+    ctx.fillStyle = "rgb(10, 120, 200)";
+    ctx.fillRect(0, 0, 100, H);          // the left tile loaded
+    // the right half stays blank: its tile failed
+
+    const markedPixels = (tracker) => {
+      const overlay = tracker.overlay;
+      const { data } = overlay.getContext("2d").getImageData(0, 0, overlay.width, overlay.height);
+      let marked = 0;
+      for (let i = 0; i < data.length; i += 4) if (data[i + 1] > 150) marked++;
+      return marked;
+    };
+
+    const tracker = createChangeTracker();
+    tracker.recordFrame(art, 1, [left], [right]);      // first paint: only the left tile
+    await idle();
+    const afterFirst = markedPixels(tracker);
+
+    // The retry brings the right tile (same version, new draw token). Its first appearance is a
+    // baseline, so nothing may be marked.
+    ctx.fillStyle = "rgb(220, 90, 40)";
+    ctx.fillRect(100, 0, 100, H);
+    tracker.recordFrame(art, 2, [left, right], []);
+    await idle();
+    const afterRetry = markedPixels(tracker);
+
+    // Now a real edit on the left half: exactly that half is marked.
+    ctx.fillStyle = "rgb(240, 40, 40)";
+    ctx.fillRect(0, 0, 100, H);
+    tracker.recordFrame(art, 3, [left, right], []);
+    await idle();
+    const afterEdit = markedPixels(tracker);
+    tracker.dispose();
+
+    return { afterFirst, afterRetry, afterEdit, half: 100 * H, queueLeft: pendingWork() };
+  });
+
+  expect(result.afterFirst, "the first paint marks nothing").toBe(0);
+  expect(result.afterRetry, "a tile that loads later becomes the baseline").toBe(0);
+  expect(result.afterEdit, "a real edit on one half marks that half").toBe(result.half);
   expect(result.queueLeft).toBe(0);
   expect(errors).toEqual([]);
 });

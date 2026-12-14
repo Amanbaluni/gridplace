@@ -1,10 +1,13 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import ArtTile from "./ArtTile.jsx";
-import { PlusIcon } from "./Icons.jsx";
+import TileLayer from "./board/TileLayer.jsx";
+import OverlayLayer from "./board/OverlayLayer.jsx";
+import EmptyState from "./board/EmptyState.jsx";
 import { useCanvasView } from "../hooks/useCanvasView.js";
 import { useBoardKeyboard } from "../hooks/useBoardKeyboard.js";
 import { useBoardChrome } from "../hooks/useBoardChrome.js";
 import { useTileGeometry } from "../hooks/useTileGeometry.js";
+import { useReducedMotion } from "../hooks/useReducedMotion.js";
+import { DRAG_MS, GUIDE_POOL, createDragSession } from "./board/DragSession.js";
 import { aspectMap, computeRects, fitRect, moveLeafSmart, resizeLeafSmart } from "../utils/layout.js";
 import { arrange } from "../utils/arrangements.js";
 import { holdWork } from "../utils/workQueue.js";
@@ -13,7 +16,7 @@ import { WHOLE_BOARD, clampView, fitView } from "../utils/viewMath.js";
 const DRAG_THRESHOLD = 4;     // pixels a press has to move before it counts as a drag
 const TOUCH_THRESHOLD = 10;
 const SNAP_PX = 9;            // how close (on screen) an edge has to be to stick to another
-const MODE_MS = 520, LAYOUT_MS = 340, DRAG_MS = 190;   // how long arts take to glide to a new place
+const MODE_MS = 520, LAYOUT_MS = 340;   // how long arts take to glide to a new place (drag: DRAG_MS)
 
 const CORNERS = ["tl", "tr", "bl", "br"];   // top-left, top-right, bottom-left, bottom-right: each can resize the art
 const LONG_PRESS_MS = 450;    // a finger held this long on an art (free layout) shows its resize grips
@@ -27,24 +30,31 @@ const LONG_PRESS_MS = 450;    // a finger held this long on an art (free layout)
 //  * every art's size and place is set from here, and changes glide with transform animations
 //    (they run on the GPU), so nothing re-renders or re-layouts while arts move
 
-function Board({ arts, tracked, tree, mode, ratio, seed, highlightedId, showChanges, focus, sortBy, onSelect, onCommit, onAdd, onBoardPress }) {
+function Board({ arts, tracked, tree, mode, ratio, seed, firstRun, highlightedId, showChanges, focus, sortBy, onSelect, onCommit, onAdd, onBoardPress, onNameFlash }) {
   const boardRef = useRef(null);   // the window onto the board: fixed size, never transformed
   const viewRef = useRef(null);    // the board itself: moved and scaled
   const sizeRef = useRef({ w: window.innerWidth, h: window.innerHeight });
   const [size, setSize] = useState(sizeRef.current);
-  const [live, setLive] = useState(null);   // while dragging / resizing: { tree, dragId, resizeId, guides }
+  const reducedMotion = useReducedMotion();
+  const reducedRef = useRef(reducedMotion);
+  reducedRef.current = reducedMotion;
 
   const gesture = useRef(null);        // a drag or resize of an art (free mode)
   const touchStart = useRef(null);     // where and when a finger went down, to tell a swipe from a slow drag
   const press = useRef(null);          // a press on an art that may turn out to be a click
+  const renders = useRef(0);           // proves a gesture paints without re-rendering React (read by e2e)
+  renders.current++;
   const frame = useRef(0);
   const hover = useRef({ id: null });
   const overlay = useRef({});          // outline / handle / name tag elements
   const refocus = useRef(null);        // after the window changes shape: { id, until } the art to keep in view
   const grips = useRef(null);          // touch screens: the art whose resize grips are showing
   const longPress = useRef(0);
-  const liveRef = useRef(null);
-  liveRef.current = live;
+  const liveRef = useRef(null);        // { tree, dragId, resizeId, guides } while a gesture is in progress
+  const artsRef = useRef(arts);
+  artsRef.current = arts;
+  const ghostRef = useRef(null);       // where the dragged art will land
+  const guideRefs = useRef([]);        // the snap-guide elements (a small pool, reused)
 
   const artById = useMemo(() => new Map(arts.map((a) => [a._id, a])), [arts]);
   const aspects = useMemo(() => aspectMap(arts), [arts]);
@@ -52,7 +62,7 @@ function Board({ arts, tracked, tree, mode, ratio, seed, highlightedId, showChan
 
   // ---- where everything goes
   const arranged = useMemo(() => (free ? null : arrange(mode, arts, ratio, seed, sortBy)), [free, mode, arts, ratio, seed, sortBy]);
-  const shown = live ? live.tree : tree;
+  const shown = tree;
   const freeCells = useMemo(() => (free && shown ? computeRects(shown) : null), [free, shown]);
   const cells = free ? freeCells : arranged;
 
@@ -87,6 +97,16 @@ function Board({ arts, tracked, tree, mode, ratio, seed, highlightedId, showChan
     view, sizeRef, targets, liveRef, gesture, syncOverlays,
   });
 
+  // One gesture at a time. It paints the tiles, ghost and guides itself and leaves React alone until
+  // the drop is committed (see board/DragSession.js).
+  const sessionRef = useRef(null);
+  if (!sessionRef.current) {
+    sessionRef.current = createDragSession({
+      els, liveRef, targets: targetsRef, view, sizeRef, artsRef, reducedRef,
+      ghost: ghostRef, guides: guideRefs, applyGeometry, syncOverlays,
+    });
+  }
+
   // Arts that are about to come into view are shown first and the glide starts two frames later:
   // the browser's one-off cost of painting them lands while nothing is moving yet, instead of as
   // a hitch in the first frames of the glide. (Already gliding: just aim at the new place.)
@@ -94,6 +114,8 @@ function Board({ arts, tracked, tree, mode, ratio, seed, highlightedId, showChan
   function glideTo(target) {
     focusRef.current.hold = false;
     revealAlong(target);
+    // Reduced motion: arrive. (The pan/zoom under the pointer stays direct; see useReducedMotion.)
+    if (reducedRef.current) { view.set(target); return; }
     const token = ++glideToken.current;
     if (view.isAnimating()) { view.animateTo(target); return; }
     requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -102,11 +124,11 @@ function Board({ arts, tracked, tree, mode, ratio, seed, highlightedId, showChan
   }
 
   const {
-    focusRef, leaving, badgeRef, flashRef,
+    focusRef, leaving, badgeRef,
     syncFocus, syncBackLayer, syncBadge, flashName, zoomToArt,
   } = useBoardChrome({
     boardRef, els, sizeRef, targetsRef, view,
-    screenRect, eachHandle, hideHoverChrome, getHoverId: () => hover.current.id, glideTo, artName: labelFor,
+    screenRect, eachHandle, hideHoverChrome, getHoverId: () => hover.current.id, glideTo, artName: labelFor, onNameFlash,
   });
 
   const { selectedRef, selectByKey } = useBoardKeyboard({
@@ -130,7 +152,7 @@ function Board({ arts, tracked, tree, mode, ratio, seed, highlightedId, showChan
     prevMode.current = { mode, seed };
     prevSize.current = size;
     const dragging = !!(liveRef.current?.dragId || liveRef.current?.resizeId);
-    applyGeometry(!resized, modeChanged ? MODE_MS : dragging ? DRAG_MS : LAYOUT_MS);
+    applyGeometry(!resized && !reducedMotion, modeChanged ? MODE_MS : dragging ? DRAG_MS : LAYOUT_MS);
     // The window changed shape (a phone turned sideways) and the arts moved: keep the art that filled the
     // window filling it, instead of staring at whatever is now where it used to be.
     const keep = refocus.current;
@@ -168,6 +190,26 @@ function Board({ arts, tracked, tree, mode, ratio, seed, highlightedId, showChan
     });
     observer.observe(el);
     return () => observer.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // A gesture must not outlive the window: a tab switch, a phone call or a lost focus would leave the
+  // art stuck mid-drag (and its commit never happening). Escape is handled by the keyboard hook.
+  useEffect(() => {
+    const abort = () => {
+      if (!gesture.current) return;
+      clearTimeout(longPress.current);
+      view.endPan();
+      press.current = null;
+      cancelGesture();
+    };
+    const onVisibility = () => { if (document.hidden) abort(); };
+    window.addEventListener("blur", abort);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("blur", abort);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -293,7 +335,7 @@ function Board({ arts, tracked, tree, mode, ratio, seed, highlightedId, showChan
     stopFrame();
     if (gesture.current) dropTile(gesture.current);
     gesture.current = null;
-    if (liveRef.current) setLive(null);
+    sessionRef.current.end();
   }
 
   useEffect(() => () => {
@@ -427,8 +469,7 @@ function Board({ arts, tracked, tree, mode, ratio, seed, highlightedId, showChan
       const at = { ...g.origin, x: g.origin.x + dx / z, y: g.origin.y + dy / z };
       el.style.transform = `translate(${at.x}px, ${at.y}px)`;
       geom.current.set(g.id, at);
-      syncOverlays();
-      setLive({ tree: result.tree, dragId: g.id, guides: result.guides });
+      sessionRef.current.paint(result.tree, { id: g.id, kind: "move", guides: result.guides, ratio });
     } else {
       // Scale the art itself (its own proportions, as drawn inside the cell), so the cell it is
       // given fits it with as little empty space around it as possible.
@@ -441,7 +482,7 @@ function Board({ arts, tracked, tree, mode, ratio, seed, highlightedId, showChan
       g.moved = true;
       const result = resizeLeafSmart(g.base, g.id, visW * scale, visH * scale, snap, g.corner, ratio);
       g.latest = result.tree;
-      setLive({ tree: result.tree, resizeId: g.id, guides: result.guides });
+      sessionRef.current.paint(result.tree, { id: g.id, kind: "resize", guides: result.guides, ratio });
     }
   }
 
@@ -469,8 +510,9 @@ function Board({ arts, tracked, tree, mode, ratio, seed, highlightedId, showChan
     press.current = null;
     if (g) {
       dropTile(g);
-      setLive(null);
-      if (g.moved && g.latest && g.latest !== g.base) onCommit(g.latest, { id: g.id, type: g.type });
+      const committed = g.moved && g.latest && g.latest !== g.base;
+      sessionRef.current.end({ keep: committed });
+      if (committed) onCommit(g.latest, { id: g.id, type: g.type });
     }
     // pressed and let go without moving: that is a click on the art
     if (p && !p.moved && !p.resize && !p.long && !g?.moved && !swiped) {
@@ -490,10 +532,7 @@ function Board({ arts, tracked, tree, mode, ratio, seed, highlightedId, showChan
     cancelGesture();
   }
 
-  // ---- what the dragged art will do
-  const dragCell = live?.dragId ? targets.get(live.dragId) : null;
-  const guides = live?.guides ?? [];
-  const v0 = view.get();
+  // ---- what the dragged art will do (the ghost and guides are moved by DragSession, not here)
   const classes = ["board", `mode-${mode}`];
   if (ctrlHeld) classes.push("pan-mode");
 
@@ -505,6 +544,7 @@ function Board({ arts, tracked, tree, mode, ratio, seed, highlightedId, showChan
       <div
         className={classes.join(" ")}
         ref={boardRef}
+        data-renders={renders.current}
         onPointerDownCapture={view.trackDown}
         onPointerMoveCapture={view.trackMove}
         onPointerUpCapture={view.trackUp}
@@ -517,57 +557,26 @@ function Board({ arts, tracked, tree, mode, ratio, seed, highlightedId, showChan
         onDoubleClick={(e) => { if (!e.target.closest(".art-tile") && view.get().z > 1.001) glideTo(WHOLE_BOARD); }}
         onContextMenu={(e) => e.preventDefault()}
         tabIndex={0}
+        role="listbox"
         aria-label="Board"
+        aria-activedescendant={highlightedId ? `art-${highlightedId}` : undefined}
       >
         <div className="board-view" ref={viewRef}>
-          {arts.map((art) => (
-            <ArtTile
-              key={art._id}
-              art={art}
-              tracked={tracked.has(art._id)}
-              showChanges={showChanges}
-              dragging={live?.dragId === art._id}
-              resizing={live?.resizeId === art._id}
-              register={register}
-            />
-          ))}
-          {/* In single-art view this darkens everything but the art in focus: one element that fades,
-              instead of fading every tile. */}
-          <div className="focus-scrim" style={{ left: -size.w, top: -size.h, width: size.w * 3, height: size.h * 3 }} />
-          {/* where the dragged art will land */}
-          {dragCell && (
-            <div
-              className="art-ghost"
-              style={{ transform: `translate(${dragCell.x}px, ${dragCell.y}px)`, width: dragCell.w, height: dragCell.h, "--z": v0.z }}
-            />
-          )}
+          <TileLayer
+            arts={arts}
+            tracked={tracked}
+            showChanges={showChanges}
+            selectedId={highlightedId}
+            register={register}
+            ghost={ghostRef}
+          />
         </div>
 
-        {/* drawn on screen, not inside the zoomed board: always the same thin, sharp lines */}
-        <div className="outline hover" ref={setOverlay("hover")} />
-        <div className="outline select" ref={setOverlay("select")} />
-        {CORNERS.map((c) => (
-          <div key={c} className="resize-handle" data-corner={c} ref={setHandle(c)} aria-hidden="true" />
-        ))}
-        <div className="name-tag" ref={setOverlay("tag")} />
-        {guides.map((gd, i) => {
-          const x = ratio;
-          const sx = (p) => ((p / x) * size.w) * v0.z + v0.tx, sy = (p) => p * size.h * v0.z + v0.ty;
-          const style = gd.o === "v"
-            ? { left: sx(gd.p), top: sy(gd.a), height: sy(gd.b) - sy(gd.a) }
-            : { top: sy(gd.p), left: sx(gd.a), width: sx(gd.b) - sx(gd.a) };
-          return <div key={`${gd.o}${i}`} className={`guide ${gd.o}`} style={style} />;
-        })}
+        <OverlayLayer setOverlay={setOverlay} setHandle={setHandle} guides={guideRefs} guideCount={GUIDE_POOL} />
 
-        {arts.length === 0 && (
-          <div className="board-empty">
-            <button className="empty-add" aria-label="Add art" onClick={onAdd}><PlusIcon /></button>
-            <p><strong>Your board is empty</strong>Add a wplace art to pin it here.</p>
-          </div>
-        )}
+        {arts.length === 0 && <EmptyState onAdd={onAdd} hints={firstRun} />}
       </div>
 
-      <div className="name-flash" ref={flashRef} aria-live="polite" />
       <button ref={badgeRef} className="zoom-reset" aria-label="Show whole board" onClick={() => glideTo(WHOLE_BOARD)} />
 
     </div>

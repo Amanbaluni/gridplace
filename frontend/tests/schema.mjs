@@ -1,0 +1,218 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { parseBoardDocument } from "../src/board/model/schema.js";
+import { parseBoardFile } from "../src/services/boardFile.js";
+import { locateArt } from "../src/board/model/location.js";
+import { isValidArt } from "../src/utils/artValidation.js";
+import {
+  MAX_ART_SIDE,
+  MAX_BOARD_ARTS,
+  MAX_BOARD_PIXELS,
+  MAX_FILE_ARTS,
+  MAX_ID_LENGTH,
+  MAX_LAYOUT_DEPTH,
+  MAX_NAME_LENGTH,
+} from "../src/board/model/limits.js";
+
+let ok = 0;
+const t = (name, fn) => {
+  try { fn(); ok++; console.log("ok -", name); }
+  catch (error) { console.error("FAIL -", name); throw error; }
+};
+
+const art = (i = 0, extra = {}) => ({
+  _id: `a${i}`,
+  name: `Art ${i}`,
+  tx: i, ty: 0, px: 0, py: 0, width: 10, height: 10,
+  ...extra,
+});
+const board = (arts, extra = {}) => ({ arts, layout: null, ratio: 1.6, ...extra });
+const stored = (raw) => parseBoardDocument(raw, { mode: "stored" });
+const file = (raw) => parseBoardDocument({ type: "gridplace-board", ...raw }, { mode: "file" });
+const leaf = (id, x, y, w, h) => ({ id, a: 1, r: [x, y, w, h] });
+
+t("a valid stored board parses", () => {
+  const result = stored(JSON.stringify(board([art()])));
+  assert.equal(result.document.arts.length, 1);
+  assert.equal(result.excluded.length, 0);
+  assert.equal(result.errors.length, 0);
+});
+
+t("corrupt JSON is a readable error, not a throw", () => {
+  const result = stored("{not json");
+  assert.equal(result.document, null);
+  assert.equal(result.errors[0].code, "not-json");
+});
+
+t("truncated JSON is a readable error", () => {
+  const result = stored('{"arts":[');
+  assert.equal(result.document, null);
+  assert.equal(result.errors[0].code, "not-json");
+});
+
+t("null, an array and a missing arts list are rejected", () => {
+  for (const raw of [null, [], { layout: null }, "null"]) {
+    assert.equal(stored(raw).document, null);
+  }
+});
+
+t("a missing art field drops only that art", () => {
+  const result = stored(board([art(0), { _id: "bad", name: "bad" }]));
+  assert.equal(result.document.arts.length, 1);
+  assert.equal(result.excluded[0].reason, "invalid");
+});
+
+t("non-integer coordinates are dropped from a stored board", () => {
+  const result = stored(board([art(0), art(1, { tx: 1.5 })]));
+  assert.equal(result.document.arts.length, 1);
+  assert.equal(result.excluded[0].reason, "invalid");
+});
+
+t("zero and negative sizes are rejected", () => {
+  for (const size of [0, -1]) {
+    const result = stored(board([art(0, { width: size })]));
+    assert.equal(result.document.arts.length, 0);
+    assert.equal(result.excluded[0].reason, "invalid");
+  }
+});
+
+t("non-finite art numbers are rejected", () => {
+  for (const patch of [{ width: Infinity }, { height: NaN }, { tx: Infinity }, { py: -Infinity }]) {
+    const result = stored(board([art(0), art(1, patch)]));
+    assert.equal(result.document.arts.length, 1, JSON.stringify(patch));
+    assert.equal(result.excluded.length, 1, JSON.stringify(patch));
+  }
+});
+
+t("an over-long name is cut and an over-long id is dropped", () => {
+  const named = stored(board([art(0, { name: "n".repeat(MAX_NAME_LENGTH + 50) })])).document.arts[0];
+  assert.equal(named.name.length, MAX_NAME_LENGTH);
+  const id = stored(board([art(0, { _id: "i".repeat(MAX_ID_LENGTH + 1) })]));
+  assert.equal(id.document.arts.length, 0);
+  assert.equal(id.excluded[0].reason, "invalid");
+});
+
+t("a duplicate id keeps the first and reports the later one", () => {
+  const result = stored(board([art(0), art(0, { tx: 2 })]));
+  assert.equal(result.document.arts.length, 1);
+  assert.equal(result.excluded[0].reason, "duplicate-id");
+});
+
+t("a duplicate spot keeps the first and reports the later one", () => {
+  const result = stored(board([art(0), art(1, { tx: 0 })]));
+  assert.equal(result.document.arts.length, 1);
+  assert.equal(result.excluded[0].reason, "duplicate-spot");
+});
+
+t("a valid layout survives; impossible layouts become null", () => {
+  const good = { dir: "h", f: 0.5, a: leaf("a0", 0, 0, 0.5, 1), b: null };
+  assert.deepEqual(stored(board([art()], { layout: good })).document.layout, good);
+
+  const nan = { dir: "h", f: 0.5, a: { ...leaf("a0", 0, 0, 0.5, 1), r: [0, 0, NaN, 1] }, b: null };
+  const outside = { dir: "h", f: 0.5, a: { ...leaf("a0", 0, 0, 0.5, 1), r: [0, 0, 1.2, 1] }, b: null };
+  const wrong = { dir: "sideways", f: 0.5, a: null, b: null };
+  const zeroSize = leaf("a0", 0, 0, 0, 1);
+  for (const layout of [nan, outside, wrong, zeroSize, { foo: 1 }, "tree"]) {
+    assert.equal(stored(board([art()], { layout })).document.layout, null);
+  }
+});
+
+t("an excessively deep layout becomes null", () => {
+  let node = leaf("deep", 0, 0, 1, 1);
+  for (let i = 0; i < MAX_LAYOUT_DEPTH + 10; i++) node = { dir: "h", f: 0.5, a: null, b: node };
+  assert.equal(stored(board([art()], { layout: node })).document.layout, null);
+});
+
+t("ratio 0, negative and Infinity become null", () => {
+  for (const ratio of [0, -2, Infinity]) assert.equal(stored(board([art()], { ratio })).document.ratio, null);
+});
+
+t("the count boundary is respected", () => {
+  const atLimit = Array.from({ length: MAX_BOARD_ARTS }, (_, i) => art(i));
+  assert.equal(stored(board(atLimit)).document.arts.length, MAX_BOARD_ARTS);
+  assert.equal(file(board(atLimit)).document.arts.length, MAX_BOARD_ARTS);
+
+  const over = [...atLimit, art(MAX_BOARD_ARTS)];
+  const storedOver = stored(board(over));
+  assert.equal(storedOver.document.arts.length, MAX_BOARD_ARTS);
+  assert.equal(storedOver.excluded.length, 1);
+  assert.equal(storedOver.excluded[0].reason, "board-full");
+  assert.equal(file({ type: "gridplace-board", arts: over }).document, null);
+});
+
+t("the pixel boundary is exact", () => {
+  const big = (i, extra = {}) => ({
+    _id: `p${i}`, name: `P${i}`, tx: i * 2, ty: 0, px: 0, py: 0, width: 2000, height: 2000, ...extra,
+  });
+  const arts = Array.from({ length: 10 }, (_, i) => big(i));
+  assert.equal(arts.reduce((sum, a) => sum + a.width * a.height, 0), MAX_BOARD_PIXELS);
+  const exact = stored(board(arts));
+  assert.equal(exact.document.arts.length, 10);
+  assert.equal(exact.excluded.length, 0);
+
+  const oneMore = stored(board([...arts.slice(0, 9), big(9, { width: 2001 })]));
+  assert.equal(oneMore.excluded[0].reason, "pixel-budget");
+
+  const fileOver = file({ type: "gridplace-board", arts: [...arts.slice(0, 9), big(9, { width: 2001 })] });
+  assert.equal(fileOver.document, null);
+  assert.equal(fileOver.errors[0].code, "pixel-budget");
+});
+
+t("the side limit accepts the cap and drops one pixel over", () => {
+  const edge = art(0, { width: MAX_ART_SIDE, height: 1 });
+  assert.equal(stored(board([edge])).document.arts.length, 1);
+  const over = art(0, { width: MAX_ART_SIDE + 1, height: 1 });
+  assert.equal(stored(board([over])).excluded[0].reason, "too-large");
+  assert.equal(file({ type: "gridplace-board", arts: [over] }).errors[0].message.includes(String(MAX_ART_SIDE)), true);
+});
+
+t("file versions: 1 and missing are accepted, 2 is refused", () => {
+  assert.ok(file({ type: "gridplace-board", version: 1, arts: [art()] }).document);
+  assert.ok(file({ type: "gridplace-board", arts: [art()] }).document);
+  const newer = file({ type: "gridplace-board", version: 2, arts: [art()] });
+  assert.equal(newer.document, null);
+  assert.equal(newer.errors[0].code, "bad-version");
+  assert.throws(() => parseBoardFile(JSON.stringify({ type: "gridplace-board", version: 2, arts: [art()] })), /version/i);
+  // a saved board written by a newer version is quarantined rather than half-read
+  assert.equal(stored(board([art()], { version: 2 })).errors[0].code, "bad-version");
+});
+
+t("a 500-art file is rejected with a readable message", () => {
+  const many = Array.from({ length: 500 }, (_, i) => art(i));
+  const result = file({ type: "gridplace-board", arts: many });
+  assert.equal(result.document, null);
+  assert.equal(result.errors[0].code, "too-many-arts");
+  assert.match(result.errors[0].message, new RegExp(String(MAX_FILE_ARTS)));
+});
+
+t("a file over the byte limit is refused before parsing", () => {
+  const huge = "x".repeat(20 * 1024 * 1024 + 1);
+  assert.throws(() => parseBoardFile(huge), /too large/i);
+});
+
+t("an invalid file layout is dropped rather than passed through", () => {
+  const parsed = parseBoardFile(JSON.stringify({
+    type: "gridplace-board", arts: [art()], ratio: 1.5, layout: { dir: "h", f: 2, a: null, b: null },
+  }));
+  assert.equal(parsed.layout, null);
+  assert.equal(parsed.ratio, 1.5);
+});
+
+t("the shared fixture parses as a stored board and as a file", () => {
+  const raw = readFileSync(new URL("./fixtures/board-2026-12-11.json", import.meta.url), "utf8");
+  const s = stored(raw);
+  assert.equal(s.document.arts.length, 32);
+  assert.equal(s.excluded.length, 0);
+  assert.ok(s.document.layout);
+  const f = parseBoardFile(raw);
+  assert.equal(f.arts.length, 32);
+});
+
+t("locateArt output always passes isValidArt", () => {
+  const located = locateArt({ name: "t", bounds: { north: 28.6, south: 28.59, west: 77.4, east: 77.41 } });
+  assert.ok(isValidArt({ ...located, _id: "located" }));
+  assert.throws(() => locateArt({ name: "t", bounds: { north: 0, south: -0.0001, west: 179.99995, east: 180 } }), /invalid bounds/i);
+  assert.throws(() => locateArt({ name: "t", bounds: { north: 85, south: -85, west: 10, east: 11 } }), /too large/i);
+});
+
+console.log(`\n${ok} schema tests passed`);

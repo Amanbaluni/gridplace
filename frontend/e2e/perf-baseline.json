@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "recordedAt": "2026-12-14T10:24:12.602Z",
+  "environment": {
+    "browser": "chromium",
+    "platform": "win32",
+    "cpu": "AMD Ryzen 5 5500U with Radeon Graphics         ",
+    "cpuCount": 12,
+    "totalMemoryBytes": 7866085376,
+    "viewport": {
+      "width": 1280,
+      "height": 800
+    },
+    "arts": 100
+  },
+  "tolerance": {
+    "frameP50Ms": 17,
+    "frameP95Ms": 20,
+    "longTaskMaxMs": 150,
+    "heapPercent": 15,
+    "heapMinBytes": 1500000,
+    "loadReadyMs": 2500,
+    "modeSwitchMs": 40
+  },
+  "metrics": {
+    "load": {
+      "readyMs": 1613.2,
+      "firstArtMs": 1462.9,
+      "paintedTiles": 100,
+      "tiles": 100,
+      "canvasBytes": 154095564,
+      "heap": {
+        "jsHeapUsedBytes": 3774272,
+        "nodes": 3474,
+        "documents": 1
+      }
+    },
+    "pan": {
+      "frames": 120,
+      "p50": 33.4,
+      "p95": 50.1,
+      "max": 150,
+      "over16": 120,
+      "longTasks": {
+        "count": 7,
+        "maxMs": 53
+      },
+      "run": 2
+    },
+    "zoom": {
+      "frames": 196,
+      "p50": 16.7,
+      "p95": 50.1,
+      "max": 233.4,
+      "over16": 132,
+      "longTasks": {
+        "count": 10,
+        "maxMs": 72
+      },
+      "run": 0
+    },
+    "drag": {
+      "frames": 103,
+      "p50": 50,
+      "p95": 83.4,
+      "max": 183.3,
+      "over16": 103,
+      "longTasks": {
+        "count": 44,
+        "maxMs": 92
+      },
+      "run": 0
+    },
+    "mode": {
+      "blocks": [
+        {
+          "key": "1",
+          "dispatchMs": 0.2,
+          "frameMs": 59.7
+        },
+        {
+          "key": "2",
+          "dispatchMs": 0.3,
+          "frameMs": 45.3
+        },
+        {
+          "key": "3",
+          "dispatchMs": 0.3,
+          "frameMs": 121.4
+        },
+        {
+          "key": "4",
+          "dispatchMs": 0.5,
+          "frameMs": 45.9
+        }
+      ],
+      "frames": {
+        "p50": 50,
+        "p95": 83.3,
+        "max": 116.7,
+        "over16": 72
+      },
+      "longTasks": {
+        "count": 16,
+        "maxMs": 81
+      }
+    },
+    "heapAfterGestures": {
+      "jsHeapUsedBytes": 5160600,
+      "nodes": 3420,
+      "documents": 1
+    }
+  }
+}

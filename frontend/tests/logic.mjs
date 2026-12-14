@@ -3,7 +3,8 @@ import * as A from "../src/utils/arrangements.js";
 import { readFileSync } from "node:fs";
 import { planTiles } from "../src/utils/tileDrawing.js";
 import { locateArt } from "../src/utils/artLocation.js";
-import { isValidArt, sanitizeArt, splitByRoom, MAX_BOARD_ARTS, MAX_BOARD_PIXELS } from "../src/utils/artValidation.js";
+import { isValidArt, sanitizeArt, splitByRoom } from "../src/utils/artValidation.js";
+import { MAX_BOARD_ARTS, MAX_BOARD_PIXELS, MAX_FILE_ARTS, MAX_ID_LENGTH, MAX_NAME_LENGTH } from "../src/board/model/limits.js";
 import { pickTracked } from "../src/utils/changeTracker.js";
 import { planAdditions } from "../src/utils/artDuplicates.js";
 import { parseBoardFile, createBoardFile } from "../src/services/boardFile.js";
@@ -97,7 +98,7 @@ console.log("== real board fixture ==");
   const saved = parseBoardFile(raw);
   ok(saved.arts.length === 32, "fixture keeps all 32 arts");
   ok(saved.arts.every(isValidArt), "every fixture art is valid");
-  ok(pickTracked(saved.arts).size === 32, "the canvas budget tracks every fixture art");
+  ok(pickTracked(saved.arts).ids.size === 32, "the canvas budget tracks every fixture art");
 
   const ratio = saved.ratio ?? 16 / 9;
   const tree = L.reconcile(L.parseTree(saved.layout), saved.arts, ratio);
@@ -129,18 +130,20 @@ console.log("== helpers ==");
 console.log("== limits and validation ==");
 { const base={_id:"x",name:"n",tx:1,ty:1,px:0,py:0,width:10,height:10};
   ok(!isValidArt({...base,width:10.5}),"fractional size rejected"); ok(!isValidArt({...base,tx:1.5}),"fractional tile rejected");
-  ok(!isValidArt({...base,_id:"i".repeat(65)}),"huge id rejected"); ok(!isValidArt(null),"null rejected");
-  const clean=sanitizeArt({...base,name:"n".repeat(500),extra:"junk"}); ok(clean.name.length===100&&!("extra" in clean),"sanitizeArt cuts the name and drops unknown fields"); ok(sanitizeArt({...base,width:-1})===null,"sanitizeArt rejects a bad art");
-  const big=(i)=>({_id:"b"+i,name:"b",tx:1,ty:1,px:0,py:0,width:6000,height:2000});   // 12M pixels each
-  const r=splitByRoom([],[big(0),big(1),big(2),big(3),big(4)]); ok(r.fits.length===3&&r.overflow.join()==="3,4","pixel cap: 3 of 5 twelve-megapixel arts fit");
+  ok(!isValidArt({...base,_id:"i".repeat(MAX_ID_LENGTH + 1)}),"huge id rejected"); ok(!isValidArt(null),"null rejected");
+  const clean=sanitizeArt({...base,name:"n".repeat(500),extra:"junk"}); ok(clean.name.length===MAX_NAME_LENGTH&&!("extra" in clean),"sanitizeArt cuts the name and drops unknown fields"); ok(sanitizeArt({...base,width:-1})===null,"sanitizeArt rejects a bad art");
+  const big=(i)=>({_id:"b"+i,name:"b",tx:1,ty:1,px:0,py:0,width:2000,height:2000});   // 4M pixels each
+  const r=splitByRoom([],Array.from({length:11},(_,i)=>big(i))); ok(r.fits.length===10&&r.overflow.join()==="10","pixel cap: 10 of 11 four-megapixel arts fit");
   const small={_id:"s",name:"s",tx:1,ty:1,px:0,py:0,width:10,height:10};
-  const r2=splitByRoom([big(0),big(1),big(2)],[big(3),small]); ok(r2.fits.join()==="1"&&r2.overflow.join()==="0","a smaller art still fits after a bigger one is refused");
+  const r2=splitByRoom(Array.from({length:10},(_,i)=>big(i)),[small]); ok(r2.fits.length===0&&r2.overflow.join()==="0","a full-pixel board refuses even a small art");
   const many=Array.from({length:MAX_BOARD_ARTS},(_,i)=>({...small,_id:"m"+i})); ok(splitByRoom(many,[small]).fits.length===0,"art-count cap");
   ok(MAX_BOARD_PIXELS>=11_200_000,"the shipped sample board (11.1M px) fits");
   const mk=(n,w,h)=>Array.from({length:n},(_,i)=>({...small,_id:"t"+i,width:w,height:h}));
-  ok(pickTracked(mk(3,2000,1000)).size===3,"small arts are all tracked"); ok(pickTracked(mk(1,2500,2000)).size===0,"an art over 4M px is not tracked");
-  const t=pickTracked([...mk(3,2000,1900)]); ok(t.size===3,"three 3.8M-px arts fit in the canvas budget"); ok(pickTracked(mk(4,2000,1900)).size===3,"the budget stops the fourth");
-  ok([...pickTracked(mk(5,2000,1900))].join()===[...pickTracked(mk(5,2000,1900))].join(),"tracking choice is deterministic");
-  for(const bad of [{type:"gridplace-board",arts:Array.from({length:501},(_,i)=>({...small,_id:"z"+i}))},{type:"gridplace-board",arts:[{...small,width:1.5}]}]){ try{parseBoardFile(JSON.stringify(bad));ok(false,"bad file accepted")}catch{ok(true)} }
-  const named=parseBoardFile(JSON.stringify({type:"gridplace-board",arts:[{...small,name:"q".repeat(900),extra:1}]})); ok(named.arts[0].name.length===100&&!("extra" in named.arts[0]),"file arts are sanitised"); }
+  ok(pickTracked(mk(3,2000,1000)).ids.size===3,"small arts are all tracked"); ok(pickTracked(mk(1,2500,2000)).ids.size===0,"an art over 4M px is not tracked");
+  const t=pickTracked([...mk(3,2000,1900)]); ok(t.ids.size===3,"three 3.8M-px arts fit in the canvas budget"); ok(pickTracked(mk(4,2000,1900)).ids.size===3,"the budget stops the fourth");
+  ok([...pickTracked(mk(5,2000,1900)).ids].join()===[...pickTracked(mk(5,2000,1900)).ids].join(),"tracking choice is deterministic");
+  for(const bad of [{type:"gridplace-board",arts:Array.from({length:MAX_FILE_ARTS+1},(_,i)=>({...small,_id:"z"+i}))},{type:"gridplace-board",arts:[{...small,width:1.5}]}]){ try{parseBoardFile(JSON.stringify(bad));ok(false,"bad file accepted")}catch{ok(true)} }
+  const named=parseBoardFile(JSON.stringify({type:"gridplace-board",arts:[{...small,name:"q".repeat(900),extra:1}]})); ok(named.arts[0].name.length===MAX_NAME_LENGTH&&!("extra" in named.arts[0]),"file arts are sanitised"); }
 console.log(`\n${pass} passed, ${fail} failed`);
+// CI and `npm test` must see a broken layout as a failure, not just a line in the log.
+if (fail > 0) process.exitCode = 1;

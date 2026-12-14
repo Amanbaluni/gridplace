@@ -6,8 +6,15 @@ import { defineConfig } from "@playwright/test";
 const channel = process.env.PW_CHANNEL;
 const browserName = process.env.PW_BROWSER || "chromium";
 
+// The performance harness (e2e/perf.spec.js) is slow and wants a quiet machine, so it stays out of
+// the default `npm run test:e2e`. It runs when the CLI names that file (`npm run test:perf`) or when
+// PERF=1 is set; naming it explicitly has to work without asking the caller to set an env var on
+// Windows, where `PERF=1 command` is not shell syntax.
+const perfRun = process.env.PERF === "1" || process.argv.some((arg) => arg.includes("perf.spec"));
+
 export default defineConfig({
   testDir: "./e2e",
+  testIgnore: perfRun ? undefined : ["**/perf.spec.js"],
   timeout: 45_000,
   expect: { timeout: 10_000 },
   fullyParallel: true,
