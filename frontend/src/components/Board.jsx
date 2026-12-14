@@ -1,24 +1,22 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import ArtTile from "./ArtTile.jsx";
 import { PlusIcon } from "./Icons.jsx";
 import { useCanvasView } from "../hooks/useCanvasView.js";
-import { BOARD_RATIO, aspectMap, computeRects, fitRect, moveLeafSmart, resizeLeafSmart } from "../utils/layout.js";
+import { useBoardKeyboard } from "../hooks/useBoardKeyboard.js";
+import { useBoardChrome } from "../hooks/useBoardChrome.js";
+import { useTileGeometry } from "../hooks/useTileGeometry.js";
+import { aspectMap, computeRects, fitRect, moveLeafSmart, resizeLeafSmart } from "../utils/layout.js";
 import { arrange } from "../utils/arrangements.js";
 import { holdWork } from "../utils/workQueue.js";
-import { openLayer } from "../utils/backStack.js";
-import { WHOLE_BOARD, clampView, fitView, isNearScreen, mixViews } from "../utils/viewMath.js";
+import { WHOLE_BOARD, clampView, fitView } from "../utils/viewMath.js";
 
 const DRAG_THRESHOLD = 4;     // pixels a press has to move before it counts as a drag
 const TOUCH_THRESHOLD = 10;
 const SNAP_PX = 9;            // how close (on screen) an edge has to be to stick to another
-const CULL_MARGIN = 0.4;      // arts this far (in window sizes) outside the window are still kept, so fast panning never shows gaps
-const FLIP_EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
 const MODE_MS = 520, LAYOUT_MS = 340, DRAG_MS = 190;   // how long arts take to glide to a new place
 
 const CORNERS = ["tl", "tr", "bl", "br"];   // top-left, top-right, bottom-left, bottom-right: each can resize the art
 const LONG_PRESS_MS = 450;    // a finger held this long on an art (free layout) shows its resize grips
-
-const sameRect = (a, b) => a && b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
 
 // The board is a fixed window onto a bigger, zoomable board. Four arrangements:
 //   grid / sorted / collage   worked out from the arts alone, locked (no drag or resize)
@@ -29,39 +27,26 @@ const sameRect = (a, b) => a && b && a.x === b.x && a.y === b.y && a.w === b.w &
 //  * every art's size and place is set from here, and changes glide with transform animations
 //    (they run on the GPU), so nothing re-renders or re-layouts while arts move
 
-function Board({ arts, tree, mode, ratio, seed, highlightedId, showChanges, focus, sortBy, onSelect, onCommit, onAdd, onBoardPress }) {
+function Board({ arts, tracked, tree, mode, ratio, seed, highlightedId, showChanges, focus, sortBy, onSelect, onCommit, onAdd, onBoardPress }) {
   const boardRef = useRef(null);   // the window onto the board: fixed size, never transformed
   const viewRef = useRef(null);    // the board itself: moved and scaled
   const sizeRef = useRef({ w: window.innerWidth, h: window.innerHeight });
   const [size, setSize] = useState(sizeRef.current);
   const [live, setLive] = useState(null);   // while dragging / resizing: { tree, dragId, resizeId, guides }
 
-  const els = useRef(new Map());       // id -> tile element
-  const geom = useRef(new Map());      // id -> the rectangle each tile has been given (board pixels)
-  const anims = useRef(new Map());     // id -> running glide animation
-  const targetsRef = useRef(new Map());
   const gesture = useRef(null);        // a drag or resize of an art (free mode)
   const touchStart = useRef(null);     // where and when a finger went down, to tell a swipe from a slow drag
   const press = useRef(null);          // a press on an art that may turn out to be a click
   const frame = useRef(0);
   const hover = useRef({ id: null });
   const overlay = useRef({});          // outline / handle / name tag elements
-  const badgeRef = useRef(null);
-  const badgeTimer = useRef(0);
-  const flashRef = useRef(null);
-  const flashTimer = useRef(0);
-  const focusRef = useRef({ id: null, on: false, hold: false, shownId: null });
   const refocus = useRef(null);        // after the window changes shape: { id, until } the art to keep in view
-  const backLayer = useRef(null);      // while zoomed in: removes the Back-button layer again
-  const leaving = useRef(null);        // while Back is zooming out: { z } of the latest frame
   const grips = useRef(null);          // touch screens: the art whose resize grips are showing
   const longPress = useRef(0);
   const liveRef = useRef(null);
   liveRef.current = live;
 
   const artById = useMemo(() => new Map(arts.map((a) => [a._id, a])), [arts]);
-  const artByIdRef = useRef(artById);   // the keyboard handler lives for the whole page, so it reads the arts through a ref
-  artByIdRef.current = artById;
   const aspects = useMemo(() => aspectMap(arts), [arts]);
   const free = mode === "free";
 
@@ -75,10 +60,11 @@ function Board({ arts, tree, mode, ratio, seed, highlightedId, showChanges, focu
   const targets = useMemo(() => {
     const out = new Map();
     if (!cells) return out;
+    const shape = size.w / size.h;   // the board as it is now, which can be ahead of the layout's ratio while the window is resized
     for (const art of arts) {
       const cell = cells.get(art._id);
       if (!cell) continue;
-      const r = fitRect(cell, art.width / art.height);
+      const r = fitRect(cell, art.width / art.height, shape);
       out.set(art._id, { x: r.x * size.w, y: r.y * size.h, w: r.w * size.w, h: r.h * size.h });
     }
     return out;
@@ -96,47 +82,16 @@ function Board({ arts, tree, mode, ratio, seed, highlightedId, showChanges, focu
     },
   });
 
-  const register = useCallback((id, el) => {
-    if (el) els.current.set(id, el);
-    else { els.current.delete(id); geom.current.delete(id); anims.current.delete(id); }
-  }, []);
-
-  // Arts outside the window (plus a margin) are hidden: no painting, no compositing.
-  // While the view is gliding nothing is hidden (that waits for the end), so an art never pops
-  // in or out mid-flight: that popping was a source of stutter.
-  function cull(v = view.get()) {
-    const { w, h } = sizeRef.current;
-    const margin = Math.max(w, h) * CULL_MARGIN;
-    const gliding = view.isAnimating();
-    for (const [id, el] of els.current) {
-      const t = geom.current.get(id);
-      if (!t) continue;
-      const near = isNearScreen(t, v, w, h, margin);
-      const hide = !near && !gliding && !anims.current.has(id) && id !== gesture.current?.id;
-      if (hide !== el.hidden && (hide || near)) el.hidden = hide;
-    }
-  }
-
-  // Before gliding from the current view to `target`, show every art that will pass through the
-  // window on the way, so they are already painted when they arrive.
-  function revealAlong(target) {
-    const { w, h } = sizeRef.current;
-    const from = view.get();
-    const margin = Math.max(w, h) * 0.12;
-    for (let i = 0; i <= 8; i++) {
-      const v = mixViews(from, target, i / 8, w, h);
-      for (const [id, el] of els.current) {
-        const t = geom.current.get(id);
-        if (t && el.hidden && isNearScreen(t, v, w, h, margin)) el.hidden = false;
-      }
-    }
-  }
+  // ---- tiles, view, and the hints that go with it
+  const { els, geom, anims, targetsRef, register, cull, revealAlong, applyGeometry } = useTileGeometry({
+    view, sizeRef, targets, liveRef, gesture, syncOverlays,
+  });
 
   // Arts that are about to come into view are shown first and the glide starts two frames later:
   // the browser's one-off cost of painting them lands while nothing is moving yet, instead of as
   // a hitch in the first frames of the glide. (Already gliding: just aim at the new place.)
   const glideToken = useRef(0);
-  const glideTo = (target) => {
+  function glideTo(target) {
     focusRef.current.hold = false;
     revealAlong(target);
     const token = ++glideToken.current;
@@ -144,134 +99,29 @@ function Board({ arts, tree, mode, ratio, seed, highlightedId, showChanges, focu
     requestAnimationFrame(() => requestAnimationFrame(() => {
       if (token === glideToken.current) view.animateTo(target);
     }));
-  };
+  }
+
+  const {
+    focusRef, leaving, badgeRef, flashRef,
+    syncFocus, syncBackLayer, syncBadge, flashName, zoomToArt,
+  } = useBoardChrome({
+    boardRef, els, sizeRef, targetsRef, view,
+    screenRect, eachHandle, hideHoverChrome, getHoverId: () => hover.current.id, glideTo, artName: labelFor,
+  });
+
+  const { selectedRef, selectByKey } = useBoardKeyboard({
+    boardRef, targetsRef, sizeRef, view, focusRef,
+    onSelect, zoomToArt, flashName, glideTo,
+    cancelGesture, hasGesture: () => !!gesture.current,
+  });
 
   // The name shown on hover and in the single-art bar.
   function labelFor(id) {
     return artById.get(id)?.name ?? "";
   }
 
-  // "Single art view": zoomed in on one art so that it fills most of the window. The other arts
-  // are dimmed (CSS, from the data-focus flag and the is-focus class: two cheap writes, however many
-  // arts there are) . Nothing else is drawn: use the arrow keys / swipe for neighbours, Esc / pinch to zoom out.
-  function syncFocus(v) {
-    const f = focusRef.current, board = boardRef.current;
-    if (!board) return;
-    // back at the whole board: forget the art, so zooming by hand later can't switch this view on again
-    if (v.z <= 1.001 && !f.hold) f.id = null;
-    let on = false;
-    if (f.id && v.z > 1.001) {
-      if (f.hold && view.isAnimating()) on = true;    // on the way to that art
-      else {
-        f.hold = false;
-        const r = screenRect(f.id, v), { w, h } = sizeRef.current;
-        on = !!r && (r.w >= w * 0.55 || r.h >= h * 0.55) && r.x + r.w / 2 > 0 && r.x + r.w / 2 < w && r.y + r.h / 2 > 0 && r.y + r.h / 2 < h;
-      }
-    }
-    if (on === f.on && (!on || f.id === f.shownId)) return;
-    if (f.shownId && f.shownId !== f.id) els.current.get(f.shownId)?.classList.remove("is-focus");
-    els.current.get(f.id)?.classList.toggle("is-focus", on);
-    f.shownId = on ? f.id : null;
-    f.on = on;
-    board.toggleAttribute("data-focus", on);
-    if (on) {
-      eachHandle((el) => el.classList.remove("on"));
-      if (hover.current.id !== f.id) hideHoverChrome();   // the outline of an art that is now dimmed
-    }
-  }
-
-  // Zoomed in, the Back button (a phone's or the browser's) zooms out instead of leaving the page.
-  function syncBackLayer(v) {
-    const zoomed = v.z > 1.001;
-    const out = leaving.current;
-    if (!zoomed || (out && v.z > out.z)) leaving.current = null;   // arrived, or zooming in again
-    else if (out) out.z = v.z;
-    if (zoomed && !backLayer.current && !leaving.current) {
-      backLayer.current = openLayer(() => {
-        backLayer.current = null;   // Back has used up this layer: the next zoom needs a new one
-        leaving.current = { z: view.get().z };   // but not while still gliding out
-        glideTo(WHOLE_BOARD);
-      });
-    } else if (!zoomed && backLayer.current) { backLayer.current(); backLayer.current = null; }
-  }
-
-  // The zoom level shows for a moment whenever it changes, then fades away on its own so nothing is
-  // left sitting on the board. Clicking it (while it shows) zooms back out.
-  function syncBadge(v) {
-    const badge = badgeRef.current, board = boardRef.current;
-    if (!badge || !board) return;
-    const zoomed = v.z > 1.001;
-    if (zoomed) board.dataset.zoomed = "1"; else delete board.dataset.zoomed;
-    const text = `${Math.round(v.z * 100)}%`;
-    if (zoomed && badge.textContent !== text) {
-      badge.textContent = text;
-      badge.classList.add("on");
-      clearTimeout(badgeTimer.current);
-      badgeTimer.current = setTimeout(() => badge.classList.remove("on"), 1600);
-    }
-    if (!zoomed) { clearTimeout(badgeTimer.current); badge.classList.remove("on"); badge.textContent = ""; }
-  }
-
-  // An art's name, shown for a moment at the top (keyboard moves, list picks, zooming in). It fades by itself.
-  function flashName(id) {
-    const el = flashRef.current, name = artByIdRef.current.get(id)?.name;
-    if (!el || !name) return;
-    el.textContent = name;
-    el.classList.add("on");
-    clearTimeout(flashTimer.current);
-    flashTimer.current = setTimeout(() => el.classList.remove("on"), 1500);
-  }
-
-  // ---- giving every tile its size and place
-  // The tile's box is set to its FINAL size and place at once. If it was somewhere else a moment
-  // ago, a transform animation makes it look like it is still there and glides it over (the
-  // "FLIP" trick), so no layout happens while it moves. An animation that is interrupted carries
-  // on from wherever the tile visibly is.
-  function applyGeometry(animate, duration) {
-    const lv = liveRef.current;
-    const g = geom.current, running = anims.current;
-    const v = view.get(), { w: W, h: H } = sizeRef.current;
-    const margin = Math.max(W, H) * CULL_MARGIN;
-
-    const visual = new Map();   // read everything first, then write, so the browser never recalculates in between
-    if (animate) {
-      for (const id of running.keys()) {
-        const el = els.current.get(id), prev = g.get(id);
-        if (!el || !prev) continue;
-        const m = new DOMMatrixReadOnly(getComputedStyle(el).transform);
-        visual.set(id, { x: m.e, y: m.f, w: prev.w * m.a, h: prev.h * m.d });
-      }
-    }
-
-    for (const [id, el] of els.current) {
-      const t = targets.get(id);
-      if (!t || id === lv?.dragId) continue;   // the art being dragged follows the pointer instead
-      const prev = g.get(id);
-      if (sameRect(prev, t)) continue;
-      running.get(id)?.cancel();
-      running.delete(id);
-      el.style.width = `${t.w}px`;
-      el.style.height = `${t.h}px`;
-      el.style.transform = `translate(${t.x}px, ${t.y}px)`;
-      g.set(id, t);
-      if (!animate || !prev || id === lv?.resizeId) continue;
-      if (!isNearScreen(prev, v, W, H, margin) && !isNearScreen(t, v, W, H, margin)) continue;
-      const from = visual.get(id) ?? prev;
-      const anim = el.animate(
-        [
-          { transform: `translate(${from.x}px, ${from.y}px) scale(${from.w / t.w}, ${from.h / t.h})` },
-          { transform: `translate(${t.x}px, ${t.y}px) scale(1, 1)` },
-        ],
-        { duration, easing: FLIP_EASE },
-      );
-      running.set(id, anim);
-      anim.onfinish = anim.oncancel = () => {
-        if (running.get(id) === anim) { running.delete(id); cull(); syncOverlays(); }
-      };
-    }
-  }
-
   const prevMode = useRef({ mode, seed });
+
   const prevSize = useRef(size);
   useLayoutEffect(() => {
     targetsRef.current = targets;
@@ -322,21 +172,9 @@ function Board({ arts, tree, mode, ratio, seed, highlightedId, showChanges, focu
   }, []);
 
   // ---- zooming to an art
-  const zoomToArt = useCallback((id) => {
-    const t = targetsRef.current.get(id);
-    if (!t) return;
-    const { w, h } = sizeRef.current;
-    leaving.current = null;
-    glideTo(fitView(t, w, h));
-    focusRef.current.id = id;       // dim the others from the moment the zoom starts
-    focusRef.current.hold = true;
-    flashName(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   useEffect(() => {
     if (focus) { selectedRef.current = focus.id; zoomToArt(focus.id); }
-  }, [focus, zoomToArt]);
+  }, [focus, selectedRef, zoomToArt]);
 
   // ---- outlines, resize handle and name tag (drawn on screen, so they stay the same size at any zoom)
   function screenRect(id, v = view.get()) {
@@ -460,104 +298,7 @@ function Board({ arts, tree, mode, ratio, seed, highlightedId, showChanges, focu
 
   useEffect(() => () => {
     cancelAnimationFrame(frame.current);
-    clearTimeout(badgeTimer.current);
-    clearTimeout(flashTimer.current);
-    backLayer.current?.();
   }, []);
-
-  // ---- keyboard
-  // Tab / Shift+Tab step through the arts in reading order; the arrow keys and WASD jump to the
-  // nearest art in that direction; Enter zooms to the selected art. When the view is already
-  // zoomed in, moving to another art carries the zoom along. Esc abandons a drag or zooms out.
-  const selectedRef = useRef(null);
-
-  function readingOrder() {
-    const band = sizeRef.current.h * 0.12;   // arts whose middles are within a band of each other count as one row
-    const row = (t) => Math.floor((t.y + t.h / 2) / band);
-    return [...targetsRef.current]
-      .sort(([, p], [, q]) => row(p) - row(q) || p.x - q.x)
-      .map(([id]) => id);
-  }
-
-  function nearestInDirection(id, dir) {
-    const targets = targetsRef.current, from = targets.get(id);
-    if (!from) return null;
-    const cx = from.x + from.w / 2, cy = from.y + from.h / 2;
-    const horizontal = dir === "left" || dir === "right";
-    let best = null, bestScore = Infinity;
-    for (const strict of [true, false]) {   // first only arts roughly ahead, then anything on that side
-      for (const [other, t] of targets) {
-        if (other === id) continue;
-        const dx = t.x + t.w / 2 - cx, dy = t.y + t.h / 2 - cy;
-        const along = dir === "right" ? dx : dir === "left" ? -dx : dir === "down" ? dy : -dy;
-        const across = Math.abs(horizontal ? dy : dx);
-        if (along <= 1 || (strict && across > along * 1.5)) continue;
-        const score = along + across * 2;
-        if (score < bestScore) { bestScore = score; best = other; }
-      }
-      if (best) break;
-    }
-    return best;
-  }
-
-  function selectByKey(dir) {
-    const order = readingOrder();
-    if (!order.length) return false;
-    let current = focusRef.current.on ? focusRef.current.id : selectedRef.current;
-    if (!targetsRef.current.has(current)) current = null;
-    let next;
-    if (!current) next = dir === "prev" || dir === "left" || dir === "up" ? order[order.length - 1] : order[0];
-    else if (dir === "next" || dir === "prev") {
-      const i = order.indexOf(current) + (dir === "next" ? 1 : -1);
-      next = order[(i + order.length) % order.length];
-    } else next = nearestInDirection(current, dir);
-    if (!next) return false;
-    selectedRef.current = next;
-    onSelect(next);                                    // the yellow outline
-    if (view.get().z > 1.001) zoomToArt(next);         // already zoomed in: stay zoomed in, on the new art
-    else flashName(next);
-    return true;
-  }
-
-  const KEY_DIRECTIONS = {
-    arrowleft: "left", a: "left", arrowright: "right", d: "right",
-    arrowup: "up", w: "up", arrowdown: "down", s: "down",
-  };
-
-  useEffect(() => {
-    const onKey = (e) => {
-      if (e.key === "Escape") {
-        if (document.querySelector(".modal-backdrop, .panel.open")) return;   // those close themselves first
-        if (gesture.current) cancelGesture();
-        else if (view.get().z > 1.001) glideTo(WHOLE_BOARD);
-        return;
-      }
-      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
-      // leave typing, dialogs, and the buttons / list around the board to the browser
-      if (e.target.closest?.("input, textarea, select, [contenteditable], .modal, .dock-zone, .panel")) return;
-      if (document.querySelector(".modal-backdrop")) return;
-      if (e.key === "Tab") {
-        // Tab steps through the arts only while the board itself has the keyboard; at the first or last
-        // art it carries on to the tools, so they stay reachable without a mouse.
-        if (e.target !== boardRef.current) return;
-        const order = readingOrder(), at = order.indexOf(selectedRef.current);
-        if (e.shiftKey ? at === 0 : at === order.length - 1) return;
-        e.preventDefault();
-        selectByKey(e.shiftKey ? "prev" : "next");
-      } else if (e.key === "Enter") {
-        if (!targetsRef.current.has(selectedRef.current)) return;
-        e.preventDefault();
-        onSelect(selectedRef.current);
-        zoomToArt(selectedRef.current);
-      } else if (KEY_DIRECTIONS[e.key.toLowerCase()]) {
-        e.preventDefault();
-        selectByKey(KEY_DIRECTIONS[e.key.toLowerCase()]);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onSelect]);
 
   const [ctrlHeld, setCtrlHeld] = useState(false);
   useEffect(() => {
@@ -677,7 +418,7 @@ function Board({ arts, tree, mode, ratio, seed, highlightedId, showChanges, focu
       g.moved = true;
       // where the art's centre is now, so it doesn't jump when you grab it near a corner
       const point = { u: g.start.x + g.start.w / 2 + dx / (W * z), v: g.start.y + g.start.h / 2 + dy / (H * z) };
-      const result = moveLeafSmart(g.base, g.id, point, snap);
+      const result = moveLeafSmart(g.base, g.id, point, snap, ratio);
       g.latest = result.tree;
       // the tile follows the pointer itself; everything else glides to make room
       const start = geom.current.get(g.id) ?? targetsRef.current.get(g.id);
@@ -692,13 +433,13 @@ function Board({ arts, tree, mode, ratio, seed, highlightedId, showChanges, focu
       // Scale the art itself (its own proportions, as drawn inside the cell), so the cell it is
       // given fits it with as little empty space around it as possible.
       const aspect = aspects.get(g.id) || 1;
-      const visW = Math.min(g.start.w, (g.start.h * aspect) / BOARD_RATIO);
-      const visH = (visW * BOARD_RATIO) / aspect;
+      const visW = Math.min(g.start.w, (g.start.h * aspect) / ratio);
+      const visH = (visW * ratio) / aspect;
       const sx = g.corner.includes("l") ? -1 : 1, sy = g.corner.includes("t") ? -1 : 1;   // dragging a left / top corner outwards moves it the other way
       const k = ((sx * dx) / (visW * W * z) + (sy * dy) / (visH * H * z)) / 2;
       const scale = Math.max(0.05, 1 + k);
       g.moved = true;
-      const result = resizeLeafSmart(g.base, g.id, visW * scale, visH * scale, snap, g.corner);
+      const result = resizeLeafSmart(g.base, g.id, visW * scale, visH * scale, snap, g.corner, ratio);
       g.latest = result.tree;
       setLive({ tree: result.tree, resizeId: g.id, guides: result.guides });
     }
@@ -783,6 +524,7 @@ function Board({ arts, tree, mode, ratio, seed, highlightedId, showChanges, focu
             <ArtTile
               key={art._id}
               art={art}
+              tracked={tracked.has(art._id)}
               showChanges={showChanges}
               dragging={live?.dragId === art._id}
               resizing={live?.resizeId === art._id}
@@ -809,7 +551,7 @@ function Board({ arts, tree, mode, ratio, seed, highlightedId, showChanges, focu
         ))}
         <div className="name-tag" ref={setOverlay("tag")} />
         {guides.map((gd, i) => {
-          const x = BOARD_RATIO;
+          const x = ratio;
           const sx = (p) => ((p / x) * size.w) * v0.z + v0.tx, sy = (p) => p * size.h * v0.z + v0.ty;
           const style = gd.o === "v"
             ? { left: sx(gd.p), top: sy(gd.a), height: sy(gd.b) - sy(gd.a) }

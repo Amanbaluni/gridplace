@@ -1,25 +1,20 @@
 import { useRef, useState } from "react";
-import { useDismiss } from "../hooks/useBackLayer.js";
+import { useDialog } from "../hooks/useBackLayer.js";
+import { downloadJson, readBoardFile } from "../services/boardFile.js";
 import { CloseIcon, DownloadIcon, UploadIcon } from "./Icons.jsx";
 
-function downloadJson(text, fileName) {
-  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = fileName;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 // Lets the user save the whole board as a JSON file, or open one to pick arts from it.
+// `onExport()` returns the file's text; `onImport(backup)` takes what readBoardFile made of a picked file.
 export default function DataModal({ onClose, onExport, onImport }) {
   const fileInputRef = useRef(null);
   const [error, setError] = useState("");
 
-  useDismiss(onClose);
+  const dialogRef = useDialog(onClose);
 
   function handleExport() {
-    const today = new Date().toISOString().slice(0, 10);
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, "0");
+    const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;   // the user's own date, not UTC's
     downloadJson(onExport(), `gridplace-board-${today}.json`);
   }
 
@@ -30,7 +25,7 @@ export default function DataModal({ onClose, onExport, onImport }) {
     if (!file) return;
 
     try {
-      onImport(await file.text());   // throws if the file can't be used
+      onImport(await readBoardFile(file));   // throws if the file can't be used
       onClose();
     } catch (err) {
       setError(err.message || "Import failed.");
@@ -39,7 +34,7 @@ export default function DataModal({ onClose, onExport, onImport }) {
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal modal-small" role="dialog" aria-modal="true" aria-label="Export or import">
+      <div ref={dialogRef} tabIndex={-1} className="modal modal-small" role="dialog" aria-modal="true" aria-label="Export or import">
         <button className="icon-btn modal-close" aria-label="Close" onClick={onClose}><CloseIcon /></button>
         <h2 className="modal-title">Backup</h2>
 
@@ -53,7 +48,7 @@ export default function DataModal({ onClose, onExport, onImport }) {
           type="file"
           accept=".json,application/json"
           onChange={handleFileChange}
-          style={{ display: "none" }}
+          hidden
         />
 
         {error && <p className="error" role="alert">{error}</p>}

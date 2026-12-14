@@ -1,13 +1,13 @@
-import { useDismiss } from "../hooks/useBackLayer.js";
+import { useDialog } from "../hooks/useBackLayer.js";
 import { CheckIcon, CloseIcon, TrashIcon } from "./Icons.jsx";
 
 // A yes / no question in the middle of the screen, in the same style as the undo card.
 // Back, Esc, the close button and a press outside all mean "no".
 export default function ConfirmDialog({ title, detail, danger = false, confirmLabel, onConfirm, onCancel }) {
-  useDismiss(onCancel);
+  const dialogRef = useDialog(onCancel);
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onCancel()}>
-      <div className={danger ? "confirm-card is-danger" : "confirm-card"} role="alertdialog" aria-modal="true" aria-label={title}>
+      <div ref={dialogRef} tabIndex={-1} className={danger ? "confirm-card is-danger" : "confirm-card"} role="alertdialog" aria-modal="true" aria-label={title}>
         <strong>{title}</strong>
         <p>{detail}</p>
         <div className="confirm-actions">

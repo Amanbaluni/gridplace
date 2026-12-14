@@ -37,3 +37,7 @@ export function enqueue(job) {
 
 // A promise that resolves when it is this caller's turn.
 export const waitForTurn = () => new Promise((resolve) => enqueue(resolve));
+
+// How many jobs are still waiting. Not used by the app: the tracker test waits for this to reach zero
+// before deciding that every comparison finished, instead of guessing with a timeout.
+export const pendingWork = () => jobs.length;

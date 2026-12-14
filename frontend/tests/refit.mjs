@@ -3,8 +3,8 @@ function rng(seed){ let t=seed; return ()=>{ t=(t+0x6d2b79f5)>>>0; let r=Math.im
 const r=rng(2); const arts=Array.from({length:30},(_,i)=>({_id:"a"+i,name:"A",tx:1,ty:1,px:0,py:0,width:20+Math.floor(r()*400),height:20+Math.floor(r()*400)}));
 const cov=(tree,R)=>[...L.computeRects(tree).values()].reduce((s,c)=>s+c.w*R*c.h,0)/R;
 const sig=(tree)=>JSON.stringify([...L.computeRects(tree)].map(([k,c])=>[k,+c.x.toFixed(6),+c.y.toFixed(6),+c.w.toFixed(6),+c.h.toFixed(6)]));
-const R0=16/9; L.setBoardRatio(R0); const home=L.reconcile(null,arts);
-const shown=(R)=>{L.setBoardRatio(R); return L.refitTree(home,R0,R)};
+const R0=16/9; const home=L.reconcile(null,arts,R0);
+const shown=(R)=>L.refitTree(home,R0,R);
 console.log("home coverage",(cov(home,R0)*100).toFixed(0)+"%");
 let allGood=true;
 for (const R of [9/19.5,1,1.4,2.4,R0,0.5,R0]) { const t=shown(R); const c=cov(t,R); const boxes=[...L.computeRects(t).values()].map(c=>({x:c.x*R,y:c.y,w:c.w*R,h:c.h}));
@@ -12,4 +12,4 @@ for (const R of [9/19.5,1,1.4,2.4,R0,0.5,R0]) { const t=shown(R); const c=cov(t,
   console.log(`window ${R.toFixed(2)}: coverage ${(c*100).toFixed(0)}%  overlaps ${ov} outside ${out}`); if(ov||out) allGood=false; }
 console.log("back to original window gives identical layout:", sig(shown(R0))===sig(home) && allGood);
 // tidy
-L.setBoardRatio(9/19.5); const t=L.tidyTree(arts); console.log("tidy on portrait: coverage",(cov(t,9/19.5)*100).toFixed(0)+"% (was",(cov(shown(9/19.5),9/19.5)*100).toFixed(0)+"% scaled-down)");
+const t=L.tidyTree(arts,9/19.5); console.log("tidy on portrait: coverage",(cov(t,9/19.5)*100).toFixed(0)+"% (was",(cov(shown(9/19.5),9/19.5)*100).toFixed(0)+"% scaled-down)");

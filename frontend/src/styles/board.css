@@ -267,6 +267,8 @@ html, body { touch-action: pan-x pan-y; }
 .icon-btn.danger:hover { color: var(--danger); }
 
 /* ---------- modals ---------- */
+/* a dialog takes keyboard focus when it opens (see useDialog), but the controls inside show the focus ring, not the dialog */
+.modal:focus, .confirm-card:focus { outline: none; }
 .modal-backdrop { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: rgba(5, 5, 8, 0.7); backdrop-filter: blur(4px); animation: fade 0.15s; }
 .modal { position: relative; width: min(92vw, 440px); max-height: 90vh; max-height: 90dvh; overflow: auto; padding: 22px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); animation: pop 0.18s ease; }
 .modal-small { width: min(92vw, 340px); padding-top: 56px; }

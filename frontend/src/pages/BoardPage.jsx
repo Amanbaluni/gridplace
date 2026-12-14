@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useBoard } from "../hooks/useBoard.js";
 import { useViewportRatio } from "../hooks/useViewportRatio.js";
 import { useBackLayer } from "../hooks/useBackLayer.js";
+import { useLatest } from "../hooks/useLatest.js";
+import { useToast } from "../hooks/useToast.js";
 import Board from "../components/Board.jsx";
 import MyArtsPanel from "../components/MyArtsPanel.jsx";
 import Toast from "../components/Toast.jsx";
@@ -9,9 +11,9 @@ import UndoPrompt from "../components/UndoPrompt.jsx";
 import UploadModal from "../components/UploadModal.jsx";
 import DataModal from "../components/DataModal.jsx";
 import ConfirmDialog from "../components/ConfirmDialog.jsx";
-import { parseBoardFile } from "../services/boardFile.js";
-import { keepAlive, loadMode, saveMode, loadSort, saveSort } from "../services/boardStorage.js";
+import { keepAlive, loadMode, saveMode, loadSort, saveSort, takeSessionNotice } from "../services/boardStorage.js";
 import { MODE_IDS, SORT_KEYS } from "../utils/arrangements.js";
+import { pickTracked } from "../utils/changeTracker.js";
 import { CollageIcon, DiffIcon, FreeIcon, GridIcon, LayersIcon, PlusIcon, SortedIcon, SwapIcon, TidyIcon, UndoIcon } from "../components/Icons.jsx";
 import "../styles/board.css";
 
@@ -27,11 +29,15 @@ const SORT_LABELS = { name: "A–Z", newest: "Newest", size: "Largest" };
 
 const HIGHLIGHT_MS = 1100;   // how long the yellow outline of a picked art stays before it fades
 const UNDO_NOTE_MS = 6000;   // how long "deleted · undo" stays in the list
-const TOAST_MS = 3500;       // how long a message ("Undid: …") stays at the top
+const WARNING_MS = 9000;     // a warning the user has to act on stays longer
 
 export default function BoardPage() {
   const viewportRatio = useViewportRatio();
-  const { arts, tree, addArts, changesLayout, removeArt, removeAll, updateLayout, tidy, undo, undoStep, exportBoard } = useBoard(viewportRatio);
+  const { toast, showToast, hideToast } = useToast();
+  // a warning the user has to act on: without it the board would be lost on reload without them knowing
+  const warnSaveFailed = useCallback(() => showToast("This board can't be saved in this browser. Export a backup to keep it.", WARNING_MS), [showToast]);
+  const { arts, tree, addArts, changesLayout, removeArt, removeAll, updateLayout, tidy, undo, undoStep, exportBoard, shownCoverage, refitLost } = useBoard(viewportRatio, warnSaveFailed);
+  const tracked = useMemo(() => pickTracked(arts), [arts]);   // the arts whose changes can be shown
   const [isPanelOpen, setIsPanelOpen] = useState(false);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [imported, setImported] = useState(null);       // a backup whose arts are being picked: { arts, layout, ratio }
@@ -41,7 +47,6 @@ export default function BoardPage() {
   const [isShowingChanges, setIsShowingChanges] = useState(false);
   const [highlightedArtId, setHighlightedArtId] = useState(null);
   const [undoNote, setUndoNote] = useState(null);        // the name of the art just deleted, while it can still be brought back
-  const [toast, setToast] = useState(null);              // { n, text }: what the last undo did
   const [asked, setAsked] = useState(null);              // the change Undo is asking about
   const [mode, setMode] = useState(loadMode);
   const [sortBy, setSortBy] = useState(loadSort);
@@ -51,6 +56,33 @@ export default function BoardPage() {
   // keeps the one-week storage deadline moving for as long as the page stays open
   useEffect(() => keepAlive(), []);
 
+  // Explain a storage deadline that was reached while the page was closed or asleep, instead of
+  // letting a board quietly disappear.
+  useEffect(() => {
+    const notice = takeSessionNotice();
+    if (notice?.kind === "cleared") {
+      showToast("Your saved board was cleared after 7 days without a visit. Export a backup to keep one.", WARNING_MS);
+    } else if (notice?.kind === "expiring") {
+      const hours = `${notice.hours} hour${notice.hours === 1 ? "" : "s"}`;
+      showToast(`Your saved board had ${hours} left before being cleared. It is now kept for another week; export a backup to be safe.`, WARNING_MS);
+    }
+  }, [showToast]);
+
+  // A saved layout can fill much less of the screen after a phone turns or a window gets another
+  // shape. The saved arrangement is deliberately kept (see useBoard), so this says so once and the
+  // Tidy chip beside the dock offers the one-click, undoable fix.
+  const fitNoticed = useRef(false);
+  const fitPercent = Math.round(shownCoverage * 100);
+  useEffect(() => {
+    if (!refitLost || mode !== "free" || !arts.length) { fitNoticed.current = false; return; }
+    if (fitNoticed.current || toast) return;   // don't talk over another message
+    const timer = setTimeout(() => {
+      fitNoticed.current = true;
+      showToast(`This layout fills ${fitPercent}% of this screen's shape. Fit repacks it; Undo brings the old layout back.`, WARNING_MS);
+    }, 700);
+    return () => clearTimeout(timer);
+  }, [refitLost, mode, arts.length, fitPercent, toast, showToast]);
+
   // the Back button of a phone or browser folds away what is open, newest first (the zoomed-in view is
   // another layer, see Board.jsx), instead of leaving the page
   useBackLayer(isDockOpen, () => setIsDockOpen(false));
@@ -58,25 +90,17 @@ export default function BoardPage() {
 
   const highlightTimer = useRef(0);
   const undoTimer = useRef(0);
-  const toastTimer = useRef(0);
-  useEffect(() => () => { clearTimeout(highlightTimer.current); clearTimeout(undoTimer.current); clearTimeout(toastTimer.current); }, []);
-
-  const showToast = (text) => {
-    setToast((t) => ({ n: (t?.n ?? 0) + 1, text }));
-    clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToast(null), TOAST_MS);
-  };
+  useEffect(() => () => { clearTimeout(highlightTimer.current); clearTimeout(undoTimer.current); }, []);
   const openUpload = useCallback(() => setIsUploadOpen(true), []);   // steady, so the board isn't redrawn for it
 
   // While the dock is open, a press on the board closes it. The board is told, so that press doesn't
   // also open an art. (No sheet over the board: that blocked dragging and let a pinch zoom the page.)
-  const dockOpenRef = useRef(isDockOpen);
-  useLayoutEffect(() => { dockOpenRef.current = isDockOpen; });
+  const dockOpenRef = useLatest(isDockOpen);
   const closeDockOnPress = useCallback(() => {
     if (!dockOpenRef.current) return false;
     setIsDockOpen(false);
     return true;
-  }, []);
+  }, [dockOpenRef]);
 
   // Only the latest selection may switch the highlight off, so an older timer can't cut it short.
   const selectArt = useCallback((id) => {
@@ -147,7 +171,7 @@ export default function BoardPage() {
   function undoLast() {
     if (!undoStep) return;
     if (undoStep.restores || (undoStep.freeOnly && mode !== "free")) {
-      setToast(null);   // it would sit under the question on a narrow screen
+      hideToast();   // it would sit under the question on a narrow screen
       setAsked(undoStep);
     }
     else applyUndo();
@@ -173,8 +197,8 @@ export default function BoardPage() {
   }
 
   // A backup never goes straight onto the board: its arts are listed first, like any other add.
-  function handleImport(text) {
-    setImported(parseBoardFile(text));   // throws if the file can't be used
+  function handleImport(backup) {
+    setImported(backup);
     setIsUploadOpen(true);
   }
   function closeUpload() {
@@ -194,19 +218,20 @@ export default function BoardPage() {
 
   // say what the red marks mean at the moment they are switched on
   function toggleChanges() {
-    if (!isShowingChanges) showToast("Red shows pixels changed since you opened this page");
+    if (!isShowingChanges) {
+      const skipped = arts.length - tracked.size;
+      showToast(`Red shows pixels changed since you switched this on${skipped ? ` (not for ${skipped} art${skipped > 1 ? "s" : ""} too large to track)` : ""}`);
+    }
     setIsShowingChanges(!isShowingChanges);
   }
 
   // ---- keyboard: the whole app can be driven without the dock
   //   N add art   M next arrangement   1-4 pick one   T tidy   C recent changes   L my arts   Ctrl+Z undo
-  const keys = useRef(null);
-  useLayoutEffect(() => { keys.current = { toggleChanges, chooseMode, nextMode, mode, tidy, undoLast, isPanelOpen, isAsking: !!prompt }; });
+  const keys = useLatest({ toggleChanges, chooseMode, nextMode, mode, tidy, undoLast });
   useEffect(() => {
     const onKey = (e) => {
+      if (!e.key) return;   // some autofill events have no key
       const k = keys.current;
-      if (e.key === "Escape" && k.isAsking && !document.querySelector(".modal-backdrop")) { setAsked(null); return; }
-      if (e.key === "Escape" && k.isPanelOpen && !document.querySelector(".modal-backdrop")) { setIsPanelOpen(false); return; }
       if (e.target.closest?.("input, textarea, select, [contenteditable]") || document.querySelector(".modal-backdrop")) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey) { e.preventDefault(); k.undoLast(); return; }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -220,7 +245,7 @@ export default function BoardPage() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [keys]);
 
   return (
     <>
@@ -232,6 +257,7 @@ export default function BoardPage() {
         ratio={viewportRatio}
         seed={seed}
         highlightedId={highlightedArtId}
+        tracked={tracked}
         showChanges={isShowingChanges}
         focus={focus}
         onSelect={selectArt}
@@ -262,11 +288,13 @@ export default function BoardPage() {
           {mode === "free" && (
             <button
               className="side-chip tidy-chip"
-              data-tip="T"
-              aria-label="Tidy up: pack every art tightly"
+              data-tip={refitLost ? `${fitPercent}% fits · T` : "T"}
+              aria-label={refitLost
+                ? `Fit to this screen: the layout fills ${fitPercent}% now. Pack every art tightly`
+                : "Tidy up: pack every art tightly"}
               disabled={arts.length < 2}
               onClick={tidyFromChip}
-            ><TidyIcon /><span>Tidy</span></button>
+            ><TidyIcon /><span>{refitLost ? `Fit ${fitPercent}%` : "Tidy"}</span></button>
           )}
           <nav className="dock" aria-label="Board tools" onClick={onDockClick}>
             <button

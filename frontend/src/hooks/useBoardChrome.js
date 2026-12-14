@@ -1,0 +1,117 @@
+import { useCallback, useEffect, useRef } from "react";
+import { openLayer } from "../utils/backStack.js";
+import { WHOLE_BOARD, fitView } from "../utils/viewMath.js";
+import { useLatest } from "./useLatest.js";
+
+// The single-art view and the hints that go with it: the dimming ("focus") state, the Back-button
+// layer while zoomed in, the zoom badge that fades away, and the art name flashed at the top.
+// Everything is written straight to the DOM, so zooming and panning still never re-render React.
+export function useBoardChrome({
+  boardRef, els, sizeRef, targetsRef, view,
+  screenRect, eachHandle, hideHoverChrome, getHoverId, glideTo, artName,
+}) {
+  const focusRef = useRef({ id: null, on: false, hold: false, shownId: null });
+  const backLayer = useRef(null);      // while zoomed in: removes the Back-button layer again
+  const leaving = useRef(null);        // while Back is zooming out: { z } of the latest frame
+  const badgeRef = useRef(null);
+  const badgeTimer = useRef(0);
+  const flashRef = useRef(null);
+  const flashTimer = useRef(0);
+  const latest = useLatest({
+    boardRef, els, sizeRef, targetsRef, view,
+    screenRect, eachHandle, hideHoverChrome, getHoverId, glideTo, artName, flashName,
+  });
+
+  // "Single art view": zoomed in on one art so that it fills most of the window. The other arts
+  // are dimmed (CSS, from the data-focus flag and the is-focus class: two cheap writes, however many
+  // arts there are). Nothing else is drawn.
+  function syncFocus(v = view.get()) {
+    const a = latest.current;
+    const f = focusRef.current, board = a.boardRef.current;
+    if (!board) return;
+    // back at the whole board: forget the art, so zooming by hand later can't switch this view on again
+    if (v.z <= 1.001 && !f.hold) f.id = null;
+    let on = false;
+    if (f.id && v.z > 1.001) {
+      if (f.hold && a.view.isAnimating()) on = true;    // on the way to that art
+      else {
+        f.hold = false;
+        const r = a.screenRect(f.id, v), { w, h } = a.sizeRef.current;
+        on = !!r && (r.w >= w * 0.55 || r.h >= h * 0.55) && r.x + r.w / 2 > 0 && r.x + r.w / 2 < w && r.y + r.h / 2 > 0 && r.y + r.h / 2 < h;
+      }
+    }
+    if (on === f.on && (!on || f.id === f.shownId)) return;
+    if (f.shownId && f.shownId !== f.id) a.els.current.get(f.shownId)?.classList.remove("is-focus");
+    a.els.current.get(f.id)?.classList.toggle("is-focus", on);
+    f.shownId = on ? f.id : null;
+    f.on = on;
+    board.toggleAttribute("data-focus", on);
+    if (on) {
+      a.eachHandle((el) => el.classList.remove("on"));
+      if (a.getHoverId() !== f.id) a.hideHoverChrome();   // the outline of an art that is now dimmed
+    }
+  }
+
+  // Zoomed in, the Back button (a phone's or the browser's) zooms out instead of leaving the page.
+  function syncBackLayer(v = view.get()) {
+    const zoomed = v.z > 1.001;
+    const out = leaving.current;
+    if (!zoomed || (out && v.z > out.z)) leaving.current = null;   // arrived, or zooming in again
+    else if (out) out.z = v.z;
+    if (zoomed && !backLayer.current && !leaving.current) {
+      backLayer.current = openLayer(() => {
+        backLayer.current = null;   // Back has used up this layer: the next zoom needs a new one
+        leaving.current = { z: latest.current.view.get().z };   // but not while still gliding out
+        latest.current.glideTo(WHOLE_BOARD);
+      });
+    } else if (!zoomed && backLayer.current) { backLayer.current(); backLayer.current = null; }
+  }
+
+  // The zoom level shows for a moment whenever it changes, then fades away on its own so nothing is
+  // left sitting on the board. Clicking it (while it shows) zooms back out.
+  function syncBadge(v = view.get()) {
+    const badge = badgeRef.current, board = latest.current.boardRef.current;
+    if (!badge || !board) return;
+    const zoomed = v.z > 1.001;
+    board.toggleAttribute("data-zoomed", zoomed);
+    const text = `${Math.round(v.z * 100)}%`;
+    if (zoomed && badge.textContent !== text) {
+      badge.textContent = text;
+      badge.classList.add("on");
+      clearTimeout(badgeTimer.current);
+      badgeTimer.current = setTimeout(() => badge.classList.remove("on"), 1600);
+    }
+    if (!zoomed) { clearTimeout(badgeTimer.current); badge.classList.remove("on"); badge.textContent = ""; }
+  }
+
+  // An art's name, shown for a moment at the top (keyboard moves, list picks, zooming in). It fades by itself.
+  function flashName(id) {
+    const el = flashRef.current, name = latest.current.artName(id);
+    if (!el || !name) return;
+    el.textContent = name;
+    el.classList.add("on");
+    clearTimeout(flashTimer.current);
+    flashTimer.current = setTimeout(() => el.classList.remove("on"), 1500);
+  }
+
+  // ---- zooming to an art
+  const zoomToArt = useCallback((id) => {
+    const a = latest.current;
+    const t = a.targetsRef.current.get(id);
+    if (!t) return;
+    const { w, h } = a.sizeRef.current;
+    leaving.current = null;
+    a.glideTo(fitView(t, w, h));
+    focusRef.current.id = id;       // dim the others from the moment the zoom starts
+    focusRef.current.hold = true;
+    latest.current.flashName(id);
+  }, [latest]);
+
+  useEffect(() => () => {
+    clearTimeout(badgeTimer.current);
+    clearTimeout(flashTimer.current);
+    backLayer.current?.();
+  }, []);
+
+  return { focusRef, leaving, badgeRef, flashRef, syncFocus, syncBackLayer, syncBadge, flashName, zoomToArt };
+}

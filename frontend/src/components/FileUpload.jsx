@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { locateArt } from "../utils/artLocation.js";
 import { planAdditions } from "../utils/artDuplicates.js";
 import { drawThumb } from "../utils/tileDrawing.js";
-import { MAX_BOARD_ARTS } from "../utils/artValidation.js";
+import { MAX_BOARD_ARTS, MAX_BOARD_PIXELS, splitByRoom } from "../utils/artValidation.js";
 import { CheckIcon, CloseIcon, TrashIcon, UploadIcon } from "./Icons.jsx";
 
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -80,11 +80,11 @@ export default function FileUpload({ existing, imported, onPreview, onUpload }) 
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [existing, items]);
 
-    // only as many as the board has room for; taking one off the list lets the next one in
+    // only what the board has room for (arts and pixels); taking one off the list lets the next one in
     const candidates = withArt.filter((item) => !plan.get(item.key).duplicateOf);
-    const room = Math.max(0, MAX_BOARD_ARTS - existing.length);
-    const toAdd = candidates.slice(0, room);
-    const overflow = new Set(candidates.slice(room).map((item) => item.key));
+    const { fits, overflow: tooMany } = splitByRoom(existing, candidates.map((item) => item.art));
+    const toAdd = fits.map((i) => candidates[i]);
+    const overflow = new Set(tooMany.map((i) => candidates[i].key));
     const duplicates = withArt.length - candidates.length;
     const unreadable = items.length - withArt.length;
     const unnamed = toAdd.some((item) => !item.name.trim());
@@ -137,12 +137,12 @@ export default function FileUpload({ existing, imported, onPreview, onUpload }) 
         `${toAdd.length} new`,
         duplicates && `${duplicates} already here`,
         unreadable && `${unreadable} unreadable`,
-        overflow.size && `${overflow.size} over the ${MAX_BOARD_ARTS}-art limit`,
+        overflow.size && `${overflow.size} won't fit (board limit: ${MAX_BOARD_ARTS} arts or ${MAX_BOARD_PIXELS / 1e6}M pixels)`,
     ].filter(Boolean).join(" · ");
 
     return (
         <div>
-            <input ref={inputRef} type="file" accept=".wplace" multiple onChange={handleChange} style={{ display: "none" }} />
+            <input ref={inputRef} type="file" accept=".wplace" multiple onChange={handleChange} hidden />
 
             <div
                 className={dragOver ? "dropzone is-over" : "dropzone"}

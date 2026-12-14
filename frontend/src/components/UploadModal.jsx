@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { useDismiss } from "../hooks/useBackLayer.js";
+import { useDialog } from "../hooks/useBackLayer.js";
 import FileUpload from "./FileUpload.jsx";
 import ArtPreview from "./ArtPreview.jsx";
 import ConfirmDialog from "./ConfirmDialog.jsx";
@@ -11,7 +11,7 @@ export default function UploadModal({ arts, imported, changesLayout, onClose, on
   const [isAsking, setIsAsking] = useState(false);
   const answer = useRef(null);   // settles the upload that is waiting for the question
 
-  useDismiss(onClose);
+  const dialogRef = useDialog(onClose);
 
   // Resolves to false when the user backs out, so the list stays as it was.
   async function handleUpload(list) {
@@ -29,7 +29,7 @@ export default function UploadModal({ arts, imported, changesLayout, onClose, on
   return (
     <>
       <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-        <div className="modal" role="dialog" aria-modal="true" aria-label="Add art">
+        <div ref={dialogRef} tabIndex={-1} className="modal" role="dialog" aria-modal="true" aria-label={imported ? "Restore backup" : "Add art"}>
           <button className="icon-btn modal-close" aria-label="Close" onClick={onClose}><CloseIcon /></button>
           <h2 className="modal-title">{imported ? "Restore backup" : "Add art"}</h2>
           <FileUpload existing={arts} imported={imported} onPreview={setArt} onUpload={handleUpload} />

@@ -1,42 +1,70 @@
 import { useSyncExternalStore } from "react";
 
-// How often every art asks the wplace canvas for fresh tiles. All arts share one clock, so a tile
-// that several arts sit on is downloaded once per refresh, and every art on the board is kept live,
-// on screen or not, so any art you zoom into is already current.
-const REFRESH_MS = 30 * 1000;
+// How often every art asks the wplace canvas for fresh tiles. Arts are spread over a handful of
+// refresh slots instead of all refreshing on the same tick: with 30+ arts, one synchronised wave
+// meant dozens of image requests and a repaint spike every interval. Six slots keep most of the
+// tile sharing (arts on the same tile often fall in the same slot) while smoothing the rest.
+const REFRESH_MS = 60 * 1000;
 const CHECK_MS = 5 * 1000;
-const currentVersion = () => Math.floor(Date.now() / REFRESH_MS);
+const SLOTS = 6;
 
-let version = currentVersion();
-const listeners = new Set();
-let timer = 0;
-
-// A hidden tab doesn't refresh; it catches up the moment you come back.
-function update() {
-  if (document.hidden) return;
-  const next = currentVersion();
-  if (next === version) return;
-  version = next;
-  listeners.forEach((listener) => listener());
+// A stable slot per art id. The offset shifts that art's 60 s boundary, so only about a sixth of the
+// board refreshes at any one moment.
+function slotFor(id) {
+  let hash = 2166136261;
+  for (let i = 0; i < id.length; i++) hash = Math.imul(hash ^ id.charCodeAt(i), 16777619);
+  return (hash >>> 0) % SLOTS;
 }
 
-function subscribe(listener) {
-  listeners.add(listener);
+const versionFor = (id, now = Date.now()) => Math.floor((now - (slotFor(id) * REFRESH_MS) / SLOTS) / REFRESH_MS);
+
+const listeners = new Map();    // id -> Set<callback>
+const versions = new Map();     // id -> the version last announced
+let timer = 0;
+
+// A hidden tab doesn't refresh; it catches up the moment it becomes visible again.
+function update() {
+  if (document.hidden) return;
+  const now = Date.now();
+  for (const id of listeners.keys()) {
+    const next = versionFor(id, now);
+    if (next === versions.get(id)) continue;
+    versions.set(id, next);
+    listeners.get(id).forEach((listener) => listener());
+  }
+}
+
+function subscribe(id, listener) {
+  let set = listeners.get(id);
+  if (!set) {
+    set = new Set();
+    listeners.set(id, set);
+    versions.set(id, versionFor(id));   // don't fire for a version this art was just rendered with
+  }
+  set.add(listener);
   if (listeners.size === 1) {
-    update();   // the tab may have been idle while nothing was listening
     timer = setInterval(update, CHECK_MS);
     document.addEventListener("visibilitychange", update);
   }
   return () => {
-    listeners.delete(listener);
-    if (listeners.size === 0) {
+    const current = listeners.get(id);
+    current?.delete(listener);
+    if (!current?.size) {
+      listeners.delete(id);
+      versions.delete(id);
+    }
+    if (!listeners.size) {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", update);
     }
   };
 }
 
-// A number that changes every REFRESH_MS. It comes from the clock, so every art gets the same one.
-export function useTileVersion() {
-  return useSyncExternalStore(subscribe, () => version);
+// A number for one art that changes once per refresh interval, at that art's own slot.
+export function useTileVersion(id) {
+  return useSyncExternalStore(
+    (listener) => subscribe(id, listener),
+    () => versionFor(id),
+    () => versionFor(id),
+  );
 }

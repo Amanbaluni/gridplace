@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 class Store { getItem(k){return Object.hasOwn(this,k)?this[k]:null} setItem(k,v){this[k]=String(v)} removeItem(k){delete this[k]} }
 const listeners=[]; let reloads=0;
-globalThis.window={localStorage:new Store(),sessionStorage:new Store(),location:{reload(){reloads++}}};
+const storageListeners=[];
+globalThis.window={localStorage:new Store(),sessionStorage:new Store(),location:{reload(){reloads++}},addEventListener:(e,f)=>e==="storage"&&storageListeners.push(f),removeEventListener:(e,f)=>{const i=storageListeners.indexOf(f);if(i>=0)storageListeners.splice(i,1)}};
 globalThis.document={hidden:false,addEventListener:(e,f)=>listeners.push([e,f]),removeEventListener(){}};
 globalThis.localStorage=window.localStorage; globalThis.sessionStorage=window.sessionStorage;
 const S=await import("../src/services/boardStorage.js");
@@ -20,4 +21,12 @@ t("a device that slept past the deadline wipes and reloads instead of reviving o
 t("garbage in storage does not crash",()=>{localStorage.setItem("gridplace-board","{not json"); assert.equal(S.loadBoard().arts.length,0); localStorage.setItem("gridplace-expires","abc"); assert.equal(S.isExpired(),false)});
 t("old sessionStorage board is adopted once",()=>{S.wipeSaved(); sessionStorage.setItem("gridplace-board",JSON.stringify({arts:[art],layout:null,ratio:2})); S.startSession(); assert.equal(S.loadBoard().arts.length,1); assert.equal(sessionStorage.getItem("gridplace-board"),null)});
 t("only this app's keys are wiped",()=>{localStorage.setItem("other-app","keep"); S.wipeSaved(); assert.equal(localStorage.getItem("other-app"),"keep"); assert.equal(localStorage.getItem("gridplace-board"),null)});
+t("saveBoard says whether the browser accepted it",()=>{assert.equal(S.saveBoard({arts:[art],layout:null,ratio:null}),true); const set=localStorage.setItem; localStorage.setItem=()=>{throw new Error("quota")}; const log=console.error; console.error=()=>{}; assert.equal(S.saveBoard({arts:[art],layout:null,ratio:null}),false); console.error=log; localStorage.setItem=set});
+t("a board saved by another tab is reported, other keys and this tab's own area are not",()=>{S.wipeSaved(); const seen=[]; const stop=S.watchBoard((b)=>seen.push(b.arts.length)); const fire=(e)=>storageListeners.forEach((f)=>f(e));
+  S.saveBoard({arts:[art],layout:null,ratio:null}); fire({storageArea:localStorage,key:"gridplace-board"}); fire({storageArea:localStorage,key:"gridplace-mode"}); fire({storageArea:sessionStorage,key:"gridplace-board"}); assert.deepEqual(seen,[1]);
+  S.wipeSaved(); fire({storageArea:localStorage,key:null}); assert.deepEqual(seen,[1,0]); stop(); assert.equal(storageListeners.length,0)});
+t("a stored art with a long name or extra fields is cleaned on load",()=>{S.wipeSaved(); localStorage.setItem("gridplace-board",JSON.stringify({arts:[{...art,name:"n".repeat(300),extra:1}],layout:null,ratio:null})); const loaded=S.loadBoard().arts[0]; assert.equal(loaded.name.length,100); assert.ok(!("extra" in loaded))});
+t("an expired visit reports that the board was cleared",()=>{S.wipeSaved(); S.takeSessionNotice(); S.saveBoard({arts:[art],layout:null,ratio:null}); now+=7*DAY+1000; assert.deepEqual(S.startSession(),{kind:"cleared"}); assert.deepEqual(S.takeSessionNotice(),{kind:"cleared"}); assert.equal(S.takeSessionNotice(),null)});
+t("a visit in the last day says the board nearly expired, even though it is renewed",()=>{S.wipeSaved(); S.takeSessionNotice(); S.saveBoard({arts:[art],layout:null,ratio:null}); now+=6.5*DAY; const n=S.startSession(); assert.equal(n.kind,"expiring"); assert.ok(n.hours>=1&&n.hours<=12); assert.equal(Number(localStorage.getItem("gridplace-expires")),now+7*DAY)});
+t("a wake-up that clears the board leaves a note for the reloaded page",()=>{S.wipeSaved(); S.takeSessionNotice(); S.saveBoard({arts:[art],layout:null,ratio:null}); const stop=S.keepAlive(); now+=8*DAY; listeners.filter(l=>l[0]==="visibilitychange").at(-1)[1](); assert.equal(reloads,2); assert.equal(sessionStorage.getItem("gridplace-cleared"),"1"); stop(); assert.equal(S.startSession().kind,"cleared"); assert.equal(sessionStorage.getItem("gridplace-cleared"),null)});
 console.log(ok,"storage tests passed");

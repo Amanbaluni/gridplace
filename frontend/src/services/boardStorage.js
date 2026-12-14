@@ -1,4 +1,4 @@
-import { isValidArt } from "../utils/artValidation.js";
+import { sanitizeArt } from "../utils/artValidation.js";
 import { MODE_IDS, SORT_KEYS } from "../utils/arrangements.js";
 
 // Everything is kept in localStorage, so the board is still there when the browser is closed and
@@ -20,8 +20,15 @@ const emptyBoard = () => ({ arts: [], layout: null, ratio: null });
 function read(key) {
   try { return store().getItem(key); } catch { return null; }
 }
+// Returns false when the browser refused (storage full, or blocked in private browsing).
 function write(key, value) {
-  try { store().setItem(key, value); } catch (error) { console.error("Could not save:", error); }
+  try {
+    store().setItem(key, value);
+    return true;
+  } catch (error) {
+    console.error("Could not save:", error);
+    return false;
+  }
 }
 
 // ---- the one-week deadline
@@ -50,6 +57,8 @@ export function wipeSaved() {
 }
 
 // Boards saved by the older version lived in sessionStorage; adopt one once so nothing is lost.
+// (Temporary migration: delete this function and its call in startSession() once no old tab can still
+// be open, i.e. from January 2027.)
 function adoptOldSession() {
   try {
     const old = window.sessionStorage.getItem("gridplace-board");
@@ -64,20 +73,63 @@ function adoptOldSession() {
   }
 }
 
+// A notice about the one-week deadline, waiting to be shown by the page: { kind: "cleared" } when a
+// saved board was wiped, or { kind: "expiring", hours } when it was nearly cleared. Keeping the
+// policy is important, but the user should never lose a board without being told why.
+let sessionNotice = null;
+const CLEARED_NOTE_KEY = `${PREFIX}cleared`;   // survives the reload that keepAlive() starts
+const WARN_BEFORE_MS = 24 * 60 * 60 * 1000;    // a visit this close to the deadline gets a warning
+
+function readClearedNote() {
+  try { return window.sessionStorage.getItem(CLEARED_NOTE_KEY) === "1"; } catch { return false; }
+}
+function clearClearedNote() {
+  try { window.sessionStorage.removeItem(CLEARED_NOTE_KEY); } catch { /* no sessionStorage */ }
+}
+function noteCleared() {
+  try { window.sessionStorage.setItem(CLEARED_NOTE_KEY, "1"); } catch { /* no sessionStorage */ }
+}
+
 // Called once when the page starts, before anything is read: wipes an expired board, then renews the
-// deadline because someone is here again.
+// deadline because someone is here again. Returns (and remembers) a notice for the page to show.
 export function startSession() {
-  if (isExpired()) wipeSaved();
+  const hadBoard = read(BOARD_KEY) !== null;
+  const at = expiry();
+  const expired = at !== null && at <= Date.now();
+  const cleared = readClearedNote();
+
+  if (expired) wipeSaved();
   adoptOldSession();
+  clearClearedNote();
   renewExpiry();
+
+  if (expired && hadBoard) sessionNotice = { kind: "cleared" };
+  else if (cleared) sessionNotice = { kind: "cleared" };
+  else if (at !== null && !expired && at - Date.now() <= WARN_BEFORE_MS) {
+    sessionNotice = { kind: "expiring", hours: Math.max(1, Math.ceil((at - Date.now()) / 3_600_000)) };
+  } else sessionNotice = null;
+  return sessionNotice;
+}
+
+// Returns the notice once, so a re-render (or React's development double-mount) can't show it twice.
+export function takeSessionNotice() {
+  const notice = sessionNotice;
+  sessionNotice = null;
+  return notice;
 }
 
 // Keeps the deadline moving while the page is open or comes back to the front. If the device slept past
 // the deadline in the meantime, the data is wiped and the page restarts empty instead of silently
-// reviving an expired board. Returns a function that stops it.
+// reviving an expired board; the note tells the reloaded page to explain what happened. Returns a
+// function that stops it.
 export function keepAlive() {
   const tick = () => {
-    if (isExpired()) { wipeSaved(); window.location.reload(); return; }
+    if (isExpired()) {
+      wipeSaved();
+      noteCleared();
+      window.location.reload();
+      return;
+    }
     renewExpiry();
   };
   const onVisible = () => { if (!document.hidden) tick(); };
@@ -94,11 +146,13 @@ export function loadBoard() {
     if (!saved || typeof saved !== "object") return emptyBoard();
     // keep only usable arts, so one damaged entry can't break the whole board
     const ids = new Set();
-    const arts = (Array.isArray(saved.arts) ? saved.arts : []).filter((art) => {
-      if (!isValidArt(art) || ids.has(art._id)) return false;
+    const arts = [];
+    for (const raw of Array.isArray(saved.arts) ? saved.arts : []) {
+      const art = sanitizeArt(raw);
+      if (!art || ids.has(art._id)) continue;
       ids.add(art._id);
-      return true;
-    });
+      arts.push(art);
+    }
     return {
       arts,
       layout: saved.layout ?? null,
@@ -110,10 +164,24 @@ export function loadBoard() {
   }
 }
 
-// Saves arts, layout and board shape together. Best effort: the screen already shows the new state.
+// Saves arts, layout and board shape together. The screen already shows the new state, so a failure
+// doesn't undo anything; it returns false so the page can tell the user the board won't survive a reload.
 export function saveBoard({ arts, layout, ratio }) {
-  write(BOARD_KEY, JSON.stringify({ arts, layout, ratio }));
+  const saved = write(BOARD_KEY, JSON.stringify({ arts, layout, ratio }));
   renewExpiry();
+  return saved;
+}
+
+// Another tab of this app saves to the same place, and each tab would overwrite what the other did.
+// `onChange(board)` is called with the board the other tab saved (an empty one if it was cleared), so
+// this tab can show it instead. Returns a function that stops listening.
+export function watchBoard(onChange) {
+  const onStorage = (event) => {
+    if (event.storageArea !== store() || (event.key !== null && event.key !== BOARD_KEY)) return;   // key === null: storage was cleared
+    onChange(loadBoard());
+  };
+  window.addEventListener("storage", onStorage);
+  return () => window.removeEventListener("storage", onStorage);
 }
 
 // ---- the chosen arrangement and sort order

@@ -4,9 +4,30 @@
 // - everything else, including the live wplace tiles from another site: not touched
 const CACHE = "gridplace-v1";
 const SHELL = ["/", "/manifest.webmanifest", "/favicon.svg", "/icon-192.png", "/icon-512.png"];
+const MAX_ASSETS = 12;   // hashed files kept; every deploy adds new ones, so the oldest are dropped
+
+// Stores a good response, never an error page: an outage must not replace the working copy.
+function remember(request, response) {
+  if (!response.ok) return;
+  const copy = response.clone();
+  caches.open(CACHE).then(async (cache) => {
+    await cache.put(request, copy);
+    const assets = (await cache.keys()).filter((key) => new URL(key.url).pathname.startsWith("/assets/"));
+    await Promise.all(assets.slice(0, -MAX_ASSETS).map((key) => cache.delete(key)));   // keys() is oldest first
+  }).catch(() => {});   // caching is best effort
+}
+
+// The page's own scripts and styles are requested before this worker controls the page, so they would
+// never be cached on a first visit. Reading them out of the page lets it open offline straight away.
+async function precache() {
+  const cache = await caches.open(CACHE);
+  const page = await (await fetch("/", { cache: "reload" })).text();
+  const assets = [...page.matchAll(/["'](\/assets\/[^"']+)["']/g)].map((match) => match[1]);
+  await cache.addAll([...SHELL, ...assets]);
+}
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));
+  event.waitUntil(precache().then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (event) => {
@@ -26,8 +47,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put("/", copy));
+          remember("/", response);
           return response;
         })
         .catch(() => caches.match("/")),
@@ -38,10 +58,7 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname.startsWith("/assets/") || SHELL.includes(url.pathname)) {
     event.respondWith(
       caches.match(request).then((hit) => hit || fetch(request).then((response) => {
-        if (response.ok) {
-          const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put(request, copy));
-        }
+        remember(request, response);
         return response;
       })),
     );

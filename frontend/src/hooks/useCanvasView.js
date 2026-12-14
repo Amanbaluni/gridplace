@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { MAX_ZOOM, WHOLE_BOARD, clamp, clampView, zoomAt } from "../utils/viewMath.js";
+import { useLatest } from "./useLatest.js";
 
 // The pan / zoom of the board. The view lives in a ref and is written straight onto the board's
 // style once per animation frame, so zooming or moving around never makes React re-render
@@ -8,12 +9,11 @@ import { MAX_ZOOM, WHOLE_BOARD, clamp, clampView, zoomAt } from "../utils/viewMa
 //
 // Mouse wheel zooms towards the pointer, dragging empty space pans, two fingers pinch and pan.
 export function useCanvasView({ boardRef, viewRef, sizeRef, onChange, onPinchStart }) {
-  const callbacks = useRef({ onChange, onPinchStart });
-  useLayoutEffect(() => { callbacks.current = { onChange, onPinchStart }; });   // always the latest ones
+  const callbacks = useLatest({ onChange, onPinchStart });   // always the latest ones
 
   // the view only reads these refs later, from events and animation frames, never while rendering
   const [refs] = useState(() => ({ boardRef, viewRef, sizeRef, callbacks }));
-  const [api] = useState(() => createView(() => refs.boardRef.current, () => refs.viewRef.current, () => refs.sizeRef.current, () => refs.callbacks.current));
+  const [api] = useState(() => createView(refs));
 
   useEffect(() => {
     const el = boardRef.current;
@@ -32,7 +32,11 @@ export function useCanvasView({ boardRef, viewRef, sizeRef, onChange, onPinchSta
   return api;
 }
 
-function createView(getBoard, getView, getSize, getCallbacks) {
+function createView({ boardRef, viewRef, sizeRef, callbacks }) {
+  const getBoard = () => boardRef.current;
+  const getView = () => viewRef.current;
+  const getSize = () => sizeRef.current;
+  const getCallbacks = () => callbacks.current;
   let view = WHOLE_BOARD;
   let frame = 0;          // pending write
   let animFrame = 0;      // running zoom animation

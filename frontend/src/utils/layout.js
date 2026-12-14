@@ -10,23 +10,21 @@
 import { EPS, carve, clamp, overlaps } from "./geometry.js";
 
 export const DEFAULT_BOARD_RATIO = 16 / 9;
-// width / height of the board. It follows the browser window, so call setBoardRatio when it changes.
-export let BOARD_RATIO = DEFAULT_BOARD_RATIO;
-let W = BOARD_RATIO;                 // work in units where the height is 1 and the width is W
+// All layout maths works in units where the board's height is 1 and its width is `ratio`. The ratio is
+// passed in by the caller (never kept in module state), so two boards can be laid out in the same
+// session and a window resize can never let a stale shape leak into a calculation.
 const H = 1;
-
-export function setBoardRatio(ratio) {
-  BOARD_RATIO = ratio;
-  W = ratio;
-}
 const SNAP = 0.02;                   // a dragged art sticks to edges this close (fraction of height)
 const MIN_OWN_SHRINK = 0.6;          // one art shrinks at most this far before everyone helps
 
 export const aspectMap = (arts) => new Map(arts.map((a) => [a._id, a.width / a.height]));
 
-export function fitRect(r, aspect) {
-  const w = Math.min(r.w, (r.h * aspect) / BOARD_RATIO);
-  const h = (w * BOARD_RATIO) / aspect;
+// The largest rectangle of the given shape (width / height) that fits centred in cell `r`. `ratio` is
+// the board's width / height as it is on screen right now; during a window resize that is ahead of the
+// saved layout's ratio, and using the old one would stretch the art.
+export function fitRect(r, aspect, ratio = DEFAULT_BOARD_RATIO) {
+  const w = Math.min(r.w, (r.h * aspect) / ratio);
+  const h = (w * ratio) / aspect;
   return { x: r.x + (r.w - w) / 2, y: r.y + (r.h - h) / 2, w, h };
 }
 
@@ -49,14 +47,14 @@ export const computeRects = (tree) =>
 
 // ---------- geometry (all in W x H units) ----------
 const area = (r) => r.w * r.h;
-const toBox = (l) => ({ x: l.r[0] * W, y: l.r[1], w: l.r[2] * W, h: l.r[3] });
-const toLeaf = (l, b) => ({ id: l.id, a: l.a, r: [b.x / W, b.y, b.w / W, b.h] });
-const inBoard = (x, y, w, h) => ({ x: clamp(x, 0, W - w), y: clamp(y, 0, H - h), w, h });
-const scaled = (b, k) => inBoard(b.x + (b.w * (1 - k)) / 2, b.y + (b.h * (1 - k)) / 2, b.w * k, b.h * k);
+const toBox = (l, W) => ({ x: l.r[0] * W, y: l.r[1], w: l.r[2] * W, h: l.r[3] });
+const toLeaf = (l, b, W) => ({ id: l.id, a: l.a, r: [b.x / W, b.y, b.w / W, b.h] });
+const inBoard = (x, y, w, h, W) => ({ x: clamp(x, 0, W - w), y: clamp(y, 0, H - h), w, h });
+const scaled = (b, k, W) => inBoard(b.x + (b.w * (1 - k)) / 2, b.y + (b.h * (1 - k)) / 2, b.w * k, b.h * k, W);
 
 // Positions worth trying: where it already is, the board edges, and flush against other arts.
 // Returns the cheapest allowed one. `cost` returns Infinity for "not allowed".
-function bestSpot(want, boxes, cost) {
+function bestSpot(want, boxes, cost, W) {
   const { w, h } = want;
   if (w > W + EPS || h > H + EPS) return null;
   const xs = new Set([clamp(want.x, 0, W - w), 0, W - w]);
@@ -88,7 +86,8 @@ function bestSpot(want, boxes, cost) {
 // cells it covers instead of at every art. This is what keeps dragging smooth with hundreds of arts.
 const GRID_COLS = 24, GRID_ROWS = 14;
 class Space {
-  constructor(entries = []) {
+  constructor(entries = [], W = DEFAULT_BOARD_RATIO) {
+    this.W = W;
     this.map = new Map();
     this.cells = new Map();
     this.cw = W / GRID_COLS;
@@ -155,14 +154,15 @@ class Space {
   }
 }
 
-const freeSpotIn = (want, space, boxes) =>
-  bestSpot(want, boxes, (s, d) => (space.anyOverlap(s) ? Infinity : d));
-const freeSpot = (want, obstacles) => freeSpotIn(want, new Space(obstacles.map((b, i) => [i, b])), obstacles);
+const freeSpotIn = (want, space, boxes, W) =>
+  bestSpot(want, boxes, (s, d) => (space.anyOverlap(s) ? Infinity : d), W);
+const freeSpot = (want, obstacles, W) =>
+  freeSpotIn(want, new Space(obstacles.map((b, i) => [i, b]), W), obstacles, W);
 
 // Find homes for the arts in `queue`. `settled` are arts that currently stay put.
 // `locked` ids may never be pushed. Returns Map(id -> box), or null if it can't be done.
-function settle(settled, queue, locked) {
-  const space = new Space(settled);
+function settle(settled, queue, locked, W) {
+  const space = new Space(settled, W);
   const waiting = [...queue];
   while (waiting.length) {
     waiting.sort((p, q) => area(q[1]) - area(p[1]));
@@ -170,7 +170,7 @@ function settle(settled, queue, locked) {
     const others = [...space.map.values()];
 
     // same size, free space
-    let spot = freeSpotIn(want, space, others);
+    let spot = freeSpotIn(want, space, others, W);
 
     // same size, pushing smaller arts (fewest and nearest wins)
     if (!spot) {
@@ -186,14 +186,14 @@ function settle(settled, queue, locked) {
         blocked = false;
         space.forEachOverlap(s, visit);
         return blocked ? Infinity : pushed * 10 + dist;
-      });
+      }, W);
       if (spot) {
         for (const [other, o] of space.overlapping(spot)) { space.delete(other); waiting.push([other, o]); }
       }
     }
 
     // shrink just this one
-    for (let k = 0.95; !spot && k >= MIN_OWN_SHRINK; k -= 0.05) spot = freeSpotIn(scaled(want, k), space, others);
+    for (let k = 0.95; !spot && k >= MIN_OWN_SHRINK; k -= 0.05) spot = freeSpotIn(scaled(want, k, W), space, others, W);
 
     if (!spot) return null;
     space.set(id, spot);
@@ -203,24 +203,24 @@ function settle(settled, queue, locked) {
 }
 
 // Put `fixed` (the art the user is handling) where asked and move only what it hits.
-function makeRoom(boxes, id, target) {
+function makeRoom(boxes, id, target, W) {
   for (let round = 0, k = 1; round < 40; round++, k *= 0.95) {
     const settled = new Map(), queue = [];
     for (const [other, box] of boxes) {
       if (other === id) continue;
-      const b = k === 1 ? box : scaled(box, k);
+      const b = k === 1 ? box : scaled(box, k, W);
       if (overlaps(b, target)) queue.push([other, b]);
       else settled.set(other, b);
     }
     settled.set(id, target);
-    const result = settle(settled, queue, new Set([id]));
+    const result = settle(settled, queue, new Set([id]), W);
     if (result) return result;
   }
   return null;
 }
 
 // Add one new art without disturbing the others unless there is no room.
-function insert(boxes, id, aspect) {
+function insert(boxes, id, aspect, W) {
   const areas = [...boxes.values()].map(area).sort((p, q) => p - q);
   const typical = areas.length ? areas[Math.floor(areas.length / 2)] : (W * H) / 4;
   const sized = (s) => {
@@ -229,21 +229,21 @@ function insert(boxes, id, aspect) {
   };
 
   for (let round = 0, k = 1; round < 60; round++, k *= 0.93) {
-    const current = new Map([...boxes].map(([i, b]) => [i, k === 1 ? b : scaled(b, k)]));
+    const current = new Map([...boxes].map(([i, b]) => [i, k === 1 ? b : scaled(b, k, W)]));
     // an existing gap: only the newcomer adapts to it
     for (let s = 1; s >= 0.6; s -= 0.1) {
-      const spot = freeSpot(sized(typical * k * k * s), [...current.values()]);
+      const spot = freeSpot(sized(typical * k * k * s), [...current.values()], W);
       if (spot) return current.set(id, spot);
     }
     // shuffle a few smaller arts to open a gap
-    const result = settle(current, [[id, sized(typical * k * k)]], new Set());
+    const result = settle(current, [[id, sized(typical * k * k)]], new Set(), W);
     if (result) return result;
   }
   return null;
 }
 
 // ---------- first-time packing (only used when there is no arrangement to preserve) ----------
-function tryPack(items, k) {
+function tryPack(items, k, W) {
   let free = [{ x: 0, y: 0, w: W, h: H }];
   const placed = new Map();
   for (const it of items) {
@@ -261,7 +261,7 @@ function tryPack(items, k) {
   return placed;
 }
 
-function grow(placed) {
+function grow(placed, W) {
   const all = [...placed.values()];
   for (const step of [1.12, 1.06, 1.03, 1.01, 1.003]) {
     let changed = true;
@@ -271,7 +271,7 @@ function grow(placed) {
         const w = r.w * step, h = r.h * step, dw = w - r.w, dh = h - r.h;
         if (w > W || h > H) continue;
         for (const [ox, oy] of [[0.5, 0.5], [0, 0], [1, 0], [0, 1], [1, 1]]) {
-          const n = inBoard(r.x - dw * ox, r.y - dh * oy, w, h);
+          const n = inBoard(r.x - dw * ox, r.y - dh * oy, w, h, W);
           if (all.some((q) => q !== r && overlaps(n, q))) continue;
           Object.assign(r, n);
           changed = true;
@@ -282,22 +282,23 @@ function grow(placed) {
   }
 }
 
-function pack(list) {
+function pack(list, W) {
   let lo = 0, hi = W * H, best = null;
   for (let i = 0; i < 20; i++) {
     const k = (lo + hi) / 2;
-    const result = tryPack(list, k);
+    const result = tryPack(list, k, W);
     if (result) { lo = k; best = result; } else hi = k;
   }
-  if (best) grow(best);
+  if (best) grow(best, W);
   return best;
 }
 
 // ---------- public operations ----------
-const build = (list, boxes) => chain(list.map((l) => toLeaf(l, boxes.get(l.id))));
-const boxMap = (list) => new Map(list.map((l) => [l.id, toBox(l)]));
+const build = (list, boxes, W) => chain(list.map((l) => toLeaf(l, boxes.get(l.id), W)));
+const boxMap = (list, W) => new Map(list.map((l) => [l.id, toBox(l, W)]));
 
-export function reconcile(tree, arts) {
+export function reconcile(tree, arts, ratio = DEFAULT_BOARD_RATIO) {
+  const W = ratio;
   const aspects = aspectMap(arts);
   const old = leaves(tree);
   const list = old.filter((l) => l.r && aspects.has(l.id));
@@ -305,31 +306,31 @@ export function reconcile(tree, arts) {
   const fresh = arts.filter((a) => !present.has(a._id)).map((a) => ({ id: a._id, a: aspects.get(a._id) }));
   if (!fresh.length && list.length === old.length) return tree;
   if (!list.length) {
-    const packed = fresh.length ? pack(fresh) : null;
-    return packed ? build(fresh, packed) : null;
+    const packed = fresh.length ? pack(fresh, W) : null;
+    return packed ? build(fresh, packed, W) : null;
   }
 
   // deleted arts just leave their space free; new ones are added one at a time
-  let boxes = boxMap(list);
+  let boxes = boxMap(list, W);
   const all = [...list];
   for (const leaf of fresh) {
-    const next = insert(boxes, leaf.id, leaf.a);
+    const next = insert(boxes, leaf.id, leaf.a, W);
     if (!next) {
       // no room even after shrinking: lay everything out again rather than leave the art invisible
       const everyone = arts.map((a) => ({ id: a._id, a: aspects.get(a._id) }));
-      const packed = pack(everyone);
-      return packed ? build(everyone, packed) : tree;
+      const packed = pack(everyone, W);
+      return packed ? build(everyone, packed, W) : tree;
     }
     boxes = next;
     all.push(leaf);
   }
-  return build(all, boxes);
+  return build(all, boxes, W);
 }
 
 // ---------- smart snapping ----------
 // Lines an art can line up with on one axis: the board's edges and middle, and the left / right /
 // middle of every other art. `lo`..`hi` is how far the line reaches along the other axis.
-function targetsOf(others, axis) {
+function targetsOf(others, axis, W) {
   const out = axis === "x"
     ? [{ p: 0, lo: 0, hi: H }, { p: W / 2, lo: 0, hi: H }, { p: W, lo: 0, hi: H }]
     : [{ p: 0, lo: 0, hi: W }, { p: H / 2, lo: 0, hi: W }, { p: H, lo: 0, hi: W }];
@@ -381,26 +382,28 @@ function guidesFor(box, xHits, yHits) {
 // `snap` is how close (in board heights) an edge or middle has to be to stick. Returns the new
 // tree and the guide lines to show. The art itself ends up exactly where the guides say; the
 // arts it lands on are pushed out of the way.
-export function moveLeafSmart(tree, id, point, snap = SNAP) {
+export function moveLeafSmart(tree, id, point, snap = SNAP, ratio = DEFAULT_BOARD_RATIO) {
+  const W = ratio;
   if (!Number.isFinite(point.u) || !Number.isFinite(point.v)) return { tree, guides: [] };
   const list = leaves(tree);
-  const boxes = boxMap(list);
+  const boxes = boxMap(list, W);
   const me = boxes.get(id);
   if (!me) return { tree, guides: [] };
   const others = [...boxes].filter(([i]) => i !== id).map(([, b]) => b);
-  const sx = snapAxis(clamp(point.u * W - me.w / 2, 0, W - me.w), me.w, targetsOf(others, "x"), snap);
-  const sy = snapAxis(clamp(point.v * H - me.h / 2, 0, H - me.h), me.h, targetsOf(others, "y"), snap);
-  const target = inBoard(sx.pos, sy.pos, me.w, me.h);
-  const result = makeRoom(boxes, id, target);
+  const sx = snapAxis(clamp(point.u * W - me.w / 2, 0, W - me.w), me.w, targetsOf(others, "x", W), snap);
+  const sy = snapAxis(clamp(point.v * H - me.h / 2, 0, H - me.h), me.h, targetsOf(others, "y", W), snap);
+  const target = inBoard(sx.pos, sy.pos, me.w, me.h, W);
+  const result = makeRoom(boxes, id, target, W);
   if (!result) return { tree, guides: [] };
-  return { tree: build(list, result), guides: guidesFor(target, sx.hits, sy.hits) };
+  return { tree: build(list, result, W), guides: guidesFor(target, sx.hits, sy.hits) };
 }
 
 // `corner` is the corner being dragged ("tl", "tr", "bl" or "br"); the opposite corner stays put when
 // possible. The edges being moved stick to nearby lines the same way a dragged art does.
-export function resizeLeafSmart(tree, id, wantW, wantH, snap = SNAP, corner = "br") {
+export function resizeLeafSmart(tree, id, wantW, wantH, snap = SNAP, corner = "br", ratio = DEFAULT_BOARD_RATIO) {
+  const W = ratio;
   const list = leaves(tree);
-  const boxes = boxMap(list);
+  const boxes = boxMap(list, W);
   const me = boxes.get(id);
   if (!me || !(wantW > 0) || !(wantH > 0)) return { tree, guides: [] };
   const wanted = Math.sqrt((wantW * W * wantH) / area(me));
@@ -415,24 +418,24 @@ export function resizeLeafSmart(tree, id, wantW, wantH, snap = SNAP, corner = "b
 
   const others = [...boxes].filter(([i]) => i !== id).map(([, b]) => b);
   let best = null;
-  for (const t of targetsOf(others, "x")) {
+  for (const t of targetsOf(others, "x", W)) {
     const d = Math.abs(t.p - movingX(k));
     if (d <= snap && (!best || d < best.d)) best = { d, k: (left ? anchorX - t.p : t.p - anchorX) / me.w };
   }
-  for (const t of targetsOf(others, "y")) {
+  for (const t of targetsOf(others, "y", W)) {
     const d = Math.abs(t.p - movingY(k));
     if (d <= snap && (!best || d < best.d)) best = { d, k: (top ? anchorY - t.p : t.p - anchorY) / me.h };
   }
   if (best) k = clamp(best.k, kMin, kMax);
 
   const w = me.w * k, h = me.h * k;
-  const target = inBoard(left ? anchorX - w : anchorX, top ? anchorY - h : anchorY, w, h);
-  const result = makeRoom(boxes, id, target);
+  const target = inBoard(left ? anchorX - w : anchorX, top ? anchorY - h : anchorY, w, h, W);
+  const result = makeRoom(boxes, id, target, W);
   if (!result) return { tree, guides: [] };
   const edgeX = left ? target.x : target.x + target.w, edgeY = top ? target.y : target.y + target.h;
-  const hitsX = targetsOf(others, "x").filter((t) => Math.abs(t.p - edgeX) < 1e-6);
-  const hitsY = targetsOf(others, "y").filter((t) => Math.abs(t.p - edgeY) < 1e-6);
-  return { tree: build(list, result), guides: guidesFor(target, hitsX, hitsY) };
+  const hitsX = targetsOf(others, "x", W).filter((t) => Math.abs(t.p - edgeX) < 1e-6);
+  const hitsY = targetsOf(others, "y", W).filter((t) => Math.abs(t.p - edgeY) < 1e-6);
+  return { tree: build(list, result, W), guides: guidesFor(target, hitsX, hitsY) };
 }
 
 // Shows a layout made for a board of `oldRatio` on a board of `newRatio`, keeping every art's
@@ -450,11 +453,12 @@ export function refitTree(tree, oldRatio, newRatio) {
 }
 
 // Packs every art tightly onto the board from scratch (the "tidy" action).
-export function tidyTree(arts) {
+export function tidyTree(arts, ratio = DEFAULT_BOARD_RATIO) {
+  const W = ratio;
   const aspects = aspectMap(arts);
   const list = arts.map((a) => ({ id: a._id, a: aspects.get(a._id) }));
-  const packed = list.length ? pack(list) : null;
-  return packed ? build(list, packed) : null;
+  const packed = list.length ? pack(list, W) : null;
+  return packed ? build(list, packed, W) : null;
 }
 
 // Rebuilds a layout from whatever was saved in storage, dropping anything malformed.

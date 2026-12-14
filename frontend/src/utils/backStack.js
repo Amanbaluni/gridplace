@@ -6,8 +6,12 @@
 // last layer is closed by the app itself (a button, Esc) the guard is removed again with history.back().
 
 const GUARD = { gridplace: "back-guard" };
-const layers = [];       // open layers, oldest first
+const layers = [];       // open layers, oldest first: { close, remove }
 let waiting = false;     // a history.back() we asked for has not arrived yet; its popstate is ours, not the user's
+
+// A reload can leave the guard of a layer that is now gone in the history. Turn that entry back into
+// an ordinary one, so Back leaves the page instead of being swallowed by a layer that no longer exists.
+if (history.state?.gridplace === GUARD.gridplace) history.replaceState(null, "");
 
 window.addEventListener("popstate", () => {
   if (waiting) {
@@ -17,20 +21,34 @@ window.addEventListener("popstate", () => {
   }
   const layer = layers.pop();
   if (!layer) return;
-  layer();
+  layer.close();
   if (layers.length) history.pushState(GUARD, "");
 });
+
+// Esc closes exactly the newest layer and nothing else. This runs in the capture phase, before the
+// board's and dialogs' own key handlers, so a prompt or panel can never also zoom the board out.
+window.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+  const layer = layers[layers.length - 1];
+  if (!layer) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  layer.close();
+  layer.remove();   // behave like Back: the guard entry goes away too
+}, true);
 
 // Registers a layer; `close` runs when Back is pressed. Returns a function that removes the layer
 // again, for when the app closes it by itself.
 export function openLayer(close) {
-  layers.push(close);
-  if (layers.length === 1 && !waiting) history.pushState(GUARD, "");
-  return () => {
-    const i = layers.indexOf(close);
-    if (i < 0) return;   // Back already closed it
+  const entry = { close };
+  entry.remove = () => {
+    const i = layers.indexOf(entry);
+    if (i < 0) return;   // Back or Esc already closed it
     layers.splice(i, 1);
     // never a second back() while one is on its way: that one would leave the page
     if (!layers.length && !waiting) { waiting = true; history.back(); }
   };
+  layers.push(entry);
+  if (layers.length === 1 && !waiting) history.pushState(GUARD, "");
+  return entry.remove;
 }
