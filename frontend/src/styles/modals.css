@@ -1,0 +1,133 @@
+/* ---------- modals ---------- */
+/* a dialog takes keyboard focus when it opens (see useDialog), but the controls inside show the focus ring, not the dialog */
+.modal:focus, .confirm-card:focus { outline: none; }
+.modal-backdrop {
+  position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 12px;
+  background: color-mix(in srgb, var(--bg) 78%, transparent); animation: fade var(--m-dialog) var(--ease);
+}
+/* One frame for every dialog: a 10px corner, one hairline, one shadow. No blur, no second border. */
+.modal {
+  position: relative; box-sizing: border-box; width: min(100%, 460px); max-height: 90vh; max-height: 90dvh; overflow: auto; padding: 16px;
+  background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-card); box-shadow: var(--shadow);
+  animation: pop var(--m-dialog) var(--ease);
+}
+.modal-small { width: min(100%, 380px); }
+.modal-title { margin: 0 0 12px; padding: 0 34px 11px 0; border-bottom: 1px solid var(--border); font: 700 14px/1.2 var(--font); letter-spacing: -0.005em; }
+.modal-close { position: absolute; top: 10px; right: 10px; width: 28px; height: 28px; }
+.modal-close .ic { width: 16px; height: 16px; }
+.modal-note { margin: 0 0 12px; color: var(--muted); font-size: 11.5px; line-height: 1.5; }
+.data-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.tile-btn {
+  display: grid; justify-items: center; gap: 8px; padding: 16px 12px; border: 1px solid var(--border); border-radius: var(--r-ctl); background: var(--surface-2);
+  color: var(--text); cursor: pointer; font-size: 11.5px; font-weight: 600; transition: background var(--m-hover), border-color var(--m-hover);
+}
+.tile-btn:hover { background: var(--surface-3); border-color: var(--border-strong); }
+.tile-btn .ic { width: 20px; height: 20px; color: var(--muted); }
+.tile-btn:hover .ic { color: var(--text); }
+@keyframes fade { from { opacity: 0; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes pop { from { opacity: 0; transform: translateY(6px) scale(0.99); } }
+/* the one loading spinner: a thin ring with an accent arc */
+.spinner {
+  flex: none; width: 18px; height: 18px; box-sizing: border-box; border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--text) 16%, transparent); border-top-color: var(--accent);
+  animation: spin 0.7s linear infinite;
+}
+.btn.primary .spinner { border-color: color-mix(in srgb, var(--accent-ink) 30%, transparent); border-top-color: var(--accent-ink); }
+.dropzone .spinner { width: 26px; height: 26px; }
+.preview .spinner { position: absolute; }
+
+/* Four roles and no more: primary (the accent as a fill), secondary, quiet, and danger. */
+.btn {
+  min-height: 32px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px;
+  border: 1px solid var(--border-strong); border-radius: var(--r-ctl); background: var(--surface-2); color: var(--text);
+  cursor: pointer; font-size: 12px; font-weight: 600; white-space: nowrap;
+  transition: background var(--m-hover), border-color var(--m-hover), color var(--m-hover);
+}
+.btn:hover:not(:disabled) { background: var(--surface-3); border-color: var(--muted); }
+.btn:active:not(:disabled) { transform: translateY(1px); transition-duration: var(--m-press); }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.16); }
+.btn.primary:hover:not(:disabled) { background: var(--accent-line); border-color: var(--accent-line); }
+/* A disabled primary is not a dimmed accent. It steps back to a neutral button, so the accent only
+   ever marks an action that can be taken now. */
+.btn.primary:disabled { background: var(--surface-2); border-color: var(--border-strong); color: var(--faint); opacity: 1; box-shadow: none; }
+.btn.quiet { padding: 0 10px; border-color: transparent; background: none; color: var(--muted); }
+.btn.quiet:hover:not(:disabled) { background: var(--surface-2); color: var(--text); border-color: transparent; }
+.btn.danger { border-color: var(--danger); background: none; color: var(--danger); }
+.btn.danger:hover:not(:disabled) { background: var(--danger-soft); border-color: var(--danger); }
+.btn.danger.quiet { border-color: transparent; background: none; color: var(--danger); }
+.btn.danger.quiet:hover:not(:disabled) { background: var(--danger-soft); color: var(--danger); }
+.btn .ic { width: 15px; height: 15px; }
+
+.dropzone {
+  display: grid; justify-items: center; gap: 8px; margin-top: 2px; padding: 26px 20px; box-sizing: border-box;
+  border: 1px dashed var(--border-strong); border-radius: var(--r-ctl); background: var(--surface-2);
+  text-align: center; cursor: pointer; color: var(--muted);
+  transition: border-color var(--m-hover), background var(--m-hover), color var(--m-hover);
+}
+.dropzone:hover, .dropzone.is-over { border-color: var(--accent); color: var(--text); }
+.dropzone .ic { width: 22px; height: 22px; color: var(--muted); }
+.dropzone strong { color: var(--text); font-size: 12.5px; font-weight: 600; }
+.field { width: 100%; box-sizing: border-box; min-height: 34px; padding: 6px 9px; border: 1px solid var(--border); border-radius: var(--r-ctl); background: var(--surface-2); color: var(--text); font: inherit; font-size: 16px; }   /* 16px stops iOS zooming into the field */
+.field:focus { outline: 2px solid var(--accent-line); outline-offset: -1px; border-color: transparent; }
+.preview { position: relative; margin-top: 12px; padding: 12px; display: grid; place-items: center; border-radius: var(--r-ctl); background: var(--surface-2); border: 1px solid var(--border); }
+.preview-canvas { display: block; image-rendering: pixelated; max-width: 100%; max-height: 280px; }
+.error { margin: 12px 0 0; padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent); border-radius: var(--r-ctl); background: var(--danger-soft); color: var(--danger); font-size: 11.5px; }
+
+/* ---------- list of files being added ---------- */
+.upload-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; max-height: min(40vh, 340px); overflow: auto; border-top: 1px solid var(--border); }
+.upload-row { display: grid; grid-template-columns: 40px minmax(0, 1fr) 30px; align-items: start; gap: 10px; padding: 8px 6px 8px 4px; border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent); border-radius: var(--r-ctl); }
+.upload-row:hover { background: var(--surface-2); }
+.upload-row.is-skipped { opacity: 0.55; }
+.upload-row.is-skipped small { color: var(--danger); }
+.upload-thumb { width: 40px; height: 40px; box-sizing: border-box; object-fit: contain; image-rendering: pixelated; border-radius: var(--r-chip); border: 1px solid var(--border); background: var(--surface-2); }
+.upload-main { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.upload-main .field { margin: 0; }
+.upload-main small { color: var(--faint); font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.upload-name { font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.upload-row .icon-btn { width: 28px; height: 28px; margin-top: 3px; }
+.upload-row .icon-btn .ic { width: 15px; height: 15px; }
+/* the summary keeps its own line on a narrow dialog; the action stays at the right edge */
+.upload-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.upload-summary { flex: 1 1 140px; min-width: 0; margin: 0; color: var(--muted); font-size: 11px; }
+.upload-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+
+/* yes / no question: the same frame as a dialog, one question, two buttons */
+.confirm-card {
+  box-sizing: border-box; width: min(100%, 380px); padding: 16px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card);
+  box-shadow: var(--shadow); animation: pop var(--m-dialog) var(--ease);
+}
+.confirm-card strong { display: block; font: 700 15px/1.3 var(--font); }
+.confirm-card p { margin: 8px 0 16px; color: var(--muted); font-size: 11.5px; line-height: 1.5; }
+.confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+
+/* ---------- recovery, notices and the persistent save state ---------- */
+.recovery-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.recovery-actions .btn { flex: 1 1 120px; }
+.excluded-list { list-style: none; margin: 0; padding: 0; display: grid; max-height: min(40vh, 320px); overflow: auto; border-top: 1px solid var(--border); }
+.excluded-list li { display: grid; gap: 2px; padding: 8px 0; border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent); }
+.excluded-list strong { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.excluded-list small { color: var(--faint); font-size: 10.5px; }
+
+/* On a phone every dialog rises as a sheet from the bottom edge: full width, its own scroll, a grab bar.
+   The backdrop is the frame that keeps it 6px off the screen edges. */
+@media (max-width: 640px) {
+  .modal-backdrop { place-items: end center; padding: 6px; }
+  .modal { width: 100%; max-width: none; max-height: 84dvh; border-radius: 12px; padding: 14px 12px 12px; }
+  .modal-small { width: 100%; }
+  .modal::before {
+    content: ""; position: absolute; top: 7px; left: 50%; transform: translateX(-50%);
+    width: 36px; height: 4px; border-radius: 2px; background: var(--border-strong);
+  }
+  .modal-title { padding-top: 6px; }
+  .confirm-card { width: 100%; }
+  .upload-foot { flex-wrap: wrap; }
+}
+/* phones held sideways: little height, so everything gets tighter */
+@media (max-height: 480px) {
+  .modal { padding: 12px 14px; max-height: 94dvh; }
+  .dropzone { padding: 16px; }
+  .upload-list { max-height: 28vh; }
+}

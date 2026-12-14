@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useBoard } from "../hooks/useBoard.js";
 import { useViewportRatio } from "../hooks/useViewportRatio.js";
 import { useBackLayer } from "../hooks/useBackLayer.js";
@@ -6,16 +6,19 @@ import { useLatest } from "../hooks/useLatest.js";
 import { useToast } from "../hooks/useToast.js";
 import Board from "../components/Board.jsx";
 import MyArtsPanel from "../components/MyArtsPanel.jsx";
-import Toast from "../components/Toast.jsx";
-import UndoPrompt from "../components/UndoPrompt.jsx";
+import StatusRail from "../components/StatusRail.jsx";
 import UploadModal from "../components/UploadModal.jsx";
 import DataModal from "../components/DataModal.jsx";
 import ConfirmDialog from "../components/ConfirmDialog.jsx";
-import { keepAlive, loadMode, saveMode, loadSort, saveSort, takeSessionNotice } from "../services/boardStorage.js";
+import { keepAlive, loadMode, saveMode, loadSort, saveSort, takeSessionNotice, takeLoadReport,
+  getSaveState, subscribeSaveState, retrySave, restoreSavedBoard, discardQuarantine,
+  hasSeenHint, markHintSeen } from "../services/persistence.js";
+import { downloadJson } from "../services/boardFile.js";
+import QuarantineDialog from "../components/QuarantineDialog.jsx";
+import ExcludedArtsDialog from "../components/ExcludedArtsDialog.jsx";
 import { MODE_IDS, SORT_KEYS } from "../utils/arrangements.js";
 import { pickTracked } from "../utils/changeTracker.js";
-import { CollageIcon, DiffIcon, FreeIcon, GridIcon, LayersIcon, PlusIcon, SortedIcon, SwapIcon, TidyIcon, UndoIcon } from "../components/Icons.jsx";
-import "../styles/board.css";
+import { CollageIcon, DiffIcon, FolderIcon, FreeIcon, GripIcon, GridIcon, LayersIcon, PlusIcon, SortIcon, SortedIcon, TidyIcon, UndoIcon } from "../components/Icons.jsx";
 
 // the arrangements, in the order the dock button cycles through them (keys 1-4 jump straight to one)
 const MODE_INFO = {
@@ -36,7 +39,8 @@ export default function BoardPage() {
   const { toast, showToast, hideToast } = useToast();
   // a warning the user has to act on: without it the board would be lost on reload without them knowing
   const warnSaveFailed = useCallback(() => showToast("This board can't be saved in this browser. Export a backup to keep it.", WARNING_MS), [showToast]);
-  const { arts, tree, addArts, changesLayout, removeArt, removeAll, updateLayout, tidy, undo, undoStep, exportBoard, shownCoverage, refitLost } = useBoard(viewportRatio, warnSaveFailed);
+  const { arts, tree, addArts, changesLayout, removeArt, removeAll, updateLayout, tidy, undo, undoStep, exportBoard,
+    shownCoverage, refitLost, adoption, dismissAdoption } = useBoard(viewportRatio, warnSaveFailed);
   const tracked = useMemo(() => pickTracked(arts), [arts]);   // the arts whose changes can be shown
   const [isPanelOpen, setIsPanelOpen] = useState(false);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
@@ -45,6 +49,8 @@ export default function BoardPage() {
   const [isDataOpen, setIsDataOpen] = useState(false);
   const [isDockOpen, setIsDockOpen] = useState(false);   // only matters on touch screens; a mouse uses hover
   const [isShowingChanges, setIsShowingChanges] = useState(false);
+  const [firstRun, setFirstRun] = useState(() => !hasSeenHint());   // the dock and the empty state teach once
+  const [nameFlash, setNameFlash] = useState(null);      // { n, text }: the art the keyboard just moved to
   const [highlightedArtId, setHighlightedArtId] = useState(null);
   const [undoNote, setUndoNote] = useState(null);        // the name of the art just deleted, while it can still be brought back
   const [asked, setAsked] = useState(null);              // the change Undo is asking about
@@ -52,21 +58,49 @@ export default function BoardPage() {
   const [sortBy, setSortBy] = useState(loadSort);
   const [seed, setSeed] = useState(1);      // which random collage
   const [focus, setFocus] = useState(null);  // asks the board to zoom to an art: { id, n }
+  // The load report is produced while useBoard reads the saved board (before this render finishes).
+  const [loadReport] = useState(takeLoadReport);
+  const [excluded, setExcluded] = useState(() => (loadReport.excluded.length ? loadReport.excluded : null));
+  const [quarantine, setQuarantine] = useState(() => loadReport.quarantine);
+  const [recoveryError, setRecoveryError] = useState("");
+  const [expiryNotice, setExpiryNotice] = useState(null);
+  const saveState = useSyncExternalStore(subscribeSaveState, getSaveState, getSaveState);
 
-  // keeps the one-week storage deadline moving for as long as the page stays open
+  // keeps the 30-day storage deadline moving for as long as the page stays open
   useEffect(() => keepAlive(), []);
 
   // Explain a storage deadline that was reached while the page was closed or asleep, instead of
-  // letting a board quietly disappear.
+  // letting a board quietly disappear. The warning itself offers Export.
   useEffect(() => {
     const notice = takeSessionNotice();
     if (notice?.kind === "cleared") {
-      showToast("Your saved board was cleared after 7 days without a visit. Export a backup to keep one.", WARNING_MS);
+      showToast("Your saved board was cleared after 30 days without a visit. Export a backup to keep one.", WARNING_MS);
     } else if (notice?.kind === "expiring") {
-      const hours = `${notice.hours} hour${notice.hours === 1 ? "" : "s"}`;
-      showToast(`Your saved board had ${hours} left before being cleared. It is now kept for another week; export a backup to be safe.`, WARNING_MS);
+      // eslint-disable-next-line react/set-state-in-effect -- a one-shot notice read from storage after mount
+      setExpiryNotice(notice);
     }
   }, [showToast]);
+
+  const exportBackup = useCallback(() => {
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, "0");
+    const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    downloadJson(exportBoard(), `gridplace-board-${today}.json`);
+  }, [exportBoard]);
+
+  function restoreQuarantined() {
+    const result = restoreSavedBoard();
+    if (result.ok) window.location.reload();
+    else setRecoveryError(result.message);
+  }
+  function discardQuarantined() {
+    // No reload: the page is already showing the empty board that the unreadable text could not
+    // produce. Reloading would mount an empty board and save it straight away, which would put a
+    // brand-new document in the very key the user just chose to empty.
+    discardQuarantine();
+    setQuarantine(null);
+    setRecoveryError("");
+  }
 
   // A saved layout can fill much less of the screen after a phone turns or a window gets another
   // shape. The saved arrangement is deliberately kept (see useBoard), so this says so once and the
@@ -90,8 +124,28 @@ export default function BoardPage() {
 
   const highlightTimer = useRef(0);
   const undoTimer = useRef(0);
-  useEffect(() => () => { clearTimeout(highlightTimer.current); clearTimeout(undoTimer.current); }, []);
-  const openUpload = useCallback(() => setIsUploadOpen(true), []);   // steady, so the board isn't redrawn for it
+  const nameTimer = useRef(0);
+  const nameCount = useRef(0);
+  const firstRunRef = useLatest(firstRun);
+  useEffect(() => () => { clearTimeout(highlightTimer.current); clearTimeout(undoTimer.current); clearTimeout(nameTimer.current); }, []);
+
+  // The first real use of a tool ends the teaching state for good. A hint flag that is prefixed, so
+  // `wipeSaved()` clears it along with the board.
+  const firstToolUse = useCallback(() => {
+    if (!firstRunRef.current) return;
+    firstRunRef.current = false;
+    markHintSeen();
+    setFirstRun(false);
+  }, [firstRunRef]);
+
+  // The rail owns the DOM and the timer; the board only says which art it moved to.
+  const flashArtName = useCallback((text) => {
+    setNameFlash({ n: ++nameCount.current, text });
+    clearTimeout(nameTimer.current);
+    nameTimer.current = setTimeout(() => setNameFlash(null), 2200);
+  }, []);
+
+  const openUpload = useCallback(() => { firstToolUse(); setIsUploadOpen(true); }, [firstToolUse]);   // steady, so the board isn't redrawn for it
 
   // While the dock is open, a press on the board closes it. The board is told, so that press doesn't
   // also open an art. (No sheet over the board: that blocked dragging and let a pinch zoom the page.)
@@ -118,6 +172,7 @@ export default function BoardPage() {
   // pick an arrangement; every visit to the collage is a fresh shuffle
   function chooseMode(next) {
     if (next === mode) return;
+    firstToolUse();
     setAsked(null);
     if (next === "collage") setSeed((s) => s + 1);
     setMode(next);
@@ -133,11 +188,13 @@ export default function BoardPage() {
   function onDockClick(e) {
     const button = e.target.closest("button");
     if (!button) return;
+    firstToolUse();
     if (!button.hasAttribute("data-keep-open")) setIsDockOpen(false);
     if (e.detail > 0) button.blur();
   }
 
-  // the sorted gallery's order chip: cycles name / newest / size
+  // the sorted gallery's order button: cycles A–Z / newest / size
+  const nextSort = SORT_LABELS[SORT_KEYS[(SORT_KEYS.indexOf(sortBy) + 1) % SORT_KEYS.length]];
   function cycleSort(e) {
     const next = SORT_KEYS[(SORT_KEYS.indexOf(sortBy) + 1) % SORT_KEYS.length];
     setSortBy(next);
@@ -146,12 +203,20 @@ export default function BoardPage() {
   }
   // the free arrangement's chip: packs every art tightly again
   function tidyFromChip(e) {
+    firstToolUse();
     tidy();
     if (e.detail > 0) e.currentTarget.blur();
   }
 
+  // The user finished dragging or resizing: this is a tool use too.
+  function commitLayout(shown, change) {
+    firstToolUse();
+    updateLayout(shown, change);
+  }
+
   // No question asked: the list offers to bring it back (and so does Ctrl+Z).
   function deleteArt(art) {
+    firstToolUse();
     removeArt(art._id, art.name);
     setUndoNote(art.name);
     clearTimeout(undoTimer.current);
@@ -159,6 +224,7 @@ export default function BoardPage() {
   }
 
   function applyUndo() {
+    firstToolUse();
     setAsked(null);
     setUndoNote(null);
     clearTimeout(undoTimer.current);
@@ -179,18 +245,23 @@ export default function BoardPage() {
   const undoHidden = !!undoStep?.freeOnly && mode !== "free";   // the next undo changes something this arrangement doesn't show
   // the question goes away by itself if the change it is about is no longer the next one to undo
   const prompt = asked && asked === undoStep && !(asked.freeOnly && mode === "free") ? asked : null;
-  const closePrompt = () => setAsked(null);
-  useBackLayer(!!prompt, closePrompt);
+  const closePrompt = () => { setAsked(null); if (adoption) dismissAdoption(); };
+  useBackLayer(!!prompt || !!adoption, closePrompt);
   let notice = null;
-  if (prompt?.restores) notice = { kind: "restore", title: "Restore art?", detail: "Last action: Deleted", bold: `“${prompt.name}”` };
+  if (adoption) {
+    notice = { kind: "replaced", title: `Board replaced by ${adoption.label}`, detail: "Undo brings back this tab's version.", bold: "" };
+  } else if (prompt?.restores) notice = { kind: "restore", title: "Restore art?", detail: "Deleted", bold: `“${prompt.name}”` };
   else if (prompt) {
     const name = arts.find((a) => a._id === prompt.id)?.name;
-    const last = name ? `${prompt.type === "resize" ? "Resized" : "Moved"} “${name}”` : "Tidied the layout";
-    notice = { kind: "layout", title: "Go to free layout?", detail: "free layout:", bold: last };
+    notice = name
+      ? { kind: "layout", title: "Go to free layout?", detail: prompt.type === "resize" ? "Resized" : "Moved", bold: `“${name}”` }
+      : { kind: "layout", title: "Go to free layout?", detail: "Tidied the layout", bold: "" };
   }
 
-  // "Go to Free" only switches the view; pressing Undo there is what undoes. "OK" restores the art.
+  // The arrow only switches the view to free; pressing Undo there is what undoes. On the other
+  // questions the same arrow restores the art (or this tab's board).
   function confirmPrompt() {
+    if (adoption) { applyUndo(); return; }
     if (!prompt) return;
     if (!prompt.restores) { closePrompt(); chooseMode("free"); }
     else applyUndo();
@@ -207,6 +278,7 @@ export default function BoardPage() {
   }
 
   function deleteAll() {
+    firstToolUse();
     const name = `all ${arts.length} arts`;
     removeAll(name);
     setIsClearing(false);
@@ -216,11 +288,15 @@ export default function BoardPage() {
     undoTimer.current = setTimeout(() => setUndoNote(null), UNDO_NOTE_MS);
   }
 
-  // say what the red marks mean at the moment they are switched on
+  // say what the cyan marks mean at the moment they are switched on
   function toggleChanges() {
+    firstToolUse();
     if (!isShowingChanges) {
-      const skipped = arts.length - tracked.size;
-      showToast(`Red shows pixels changed since you switched this on${skipped ? ` (not for ${skipped} art${skipped > 1 ? "s" : ""} too large to track)` : ""}`);
+      const { tooLarge, overBudget } = tracked;
+      const left = [];
+      if (tooLarge.length) left.push(`${tooLarge.length} over the 4-megapixel limit`);
+      if (overBudget.length) left.push(`${overBudget.length} over the memory limit for Compare`);
+      showToast(`Cyan shows pixels that changed since you turned Compare on${left.length ? ` (not tracked: ${left.join(", ")})` : ""}`);
     }
     setIsShowingChanges(!isShowingChanges);
   }
@@ -256,50 +332,83 @@ export default function BoardPage() {
         sortBy={sortBy}
         ratio={viewportRatio}
         seed={seed}
+        firstRun={firstRun}
         highlightedId={highlightedArtId}
-        tracked={tracked}
+        tracked={tracked.ids}
         showChanges={isShowingChanges}
         focus={focus}
         onSelect={selectArt}
-        onCommit={updateLayout}
+        onCommit={commitLayout}
         onAdd={openUpload}
+        onNameFlash={flashArtName}
         onBoardPress={closeDockOnPress}
       />
 
-      <Toast toast={toast} />
-      <UndoPrompt notice={notice} onConfirm={confirmPrompt} onClose={closePrompt} />
+      {/* One message at a time, in priority order: a lost board, a deadline, a question, a toast,
+          then the name of the art the keyboard moved to. */}
+      <StatusRail
+        save={quarantine ? null : saveState}
+        expiry={saveState.ok ? expiryNotice : null}
+        prompt={notice}
+        toast={toast}
+        nameFlash={nameFlash}
+        onExport={exportBackup}
+        onRetry={retrySave}
+        onDismissExpiry={() => setExpiryNotice(null)}
+        onConfirmPrompt={confirmPrompt}
+        onClosePrompt={closePrompt}
+      />
+
+      {quarantine && (
+        <QuarantineDialog
+          quarantine={quarantine}
+          error={recoveryError}
+          onRestore={restoreQuarantined}
+          onDiscard={discardQuarantined}
+        />
+      )}
+      {excluded && (
+        <ExcludedArtsDialog excluded={excluded} onClose={() => setExcluded(null)} />
+      )}
 
       {/* Hidden below the screen edge. A mouse reveals it by hovering the bottom edge; a finger taps the handle. */}
-      <div className={isDockOpen ? "dock-zone shown" : "dock-zone"}>
+      <div className={isDockOpen ? "dock-zone shown" : "dock-zone"} data-first-run={firstRun ? "" : undefined}>
         <button
           className="dock-handle"
           aria-label={isDockOpen ? "Hide tools" : "Show tools"}
           aria-expanded={isDockOpen}
           onClick={() => setIsDockOpen((open) => !open)}
-        ><span /></button>
+        ><span className="handle-bars"><GripIcon /></span></button>
         <div className="dock-shell">
-          {/* one chip per arrangement that has a setting of its own; it sits just outside the pill, so it
-              can come and go without changing the dock's size, and takes the colour of its arrangement */}
-          {mode === "sorted" && (
-            <button className="side-chip sort-chip" aria-label={`Sorted ${SORT_LABELS[sortBy]}. Change order`} onClick={cycleSort}>
-              {SORT_LABELS[sortBy]}
-            </button>
-          )}
-          {mode === "free" && (
-            <button
-              className="side-chip tidy-chip"
-              data-tip={refitLost ? `${fitPercent}% fits · T` : "T"}
-              aria-label={refitLost
-                ? `Fit to this screen: the layout fills ${fitPercent}% now. Pack every art tightly`
-                : "Tidy up: pack every art tightly"}
-              disabled={arts.length < 2}
-              onClick={tidyFromChip}
-            ><TidyIcon /><span>{refitLost ? `Fit ${fitPercent}%` : "Tidy"}</span></button>
-          )}
           <nav className="dock" aria-label="Board tools" onClick={onDockClick}>
+            {/* A mode with a setting of its own lends the row one extra cell at its left edge, after a
+                hairline: Tidy in the free layout, the sort order in Sorted. It sits inside the row, so
+                the six tools keep their width and the bar grows around them instead of squeezing them. */}
+            {mode === "sorted" && (
+              <button
+                className="dock-btn dock-context"
+                data-keep-open
+                data-tip={`Order: ${SORT_LABELS[sortBy]}`}
+                aria-label={`Sorted ${SORT_LABELS[sortBy]}. Change to ${nextSort}`}
+                onClick={cycleSort}
+              ><SortIcon /><small>{SORT_LABELS[sortBy]}</small></button>
+            )}
+            {mode === "free" && (
+              <button
+                className="dock-btn dock-context"
+                data-keep-open
+                data-tip={refitLost ? `Fit to screen · fills ${fitPercent}% now · T` : "Tidy up · T"}
+                aria-label={refitLost
+                  ? `Fit to this screen: the layout fills ${fitPercent}% now. Pack every art tightly`
+                  : "Tidy up: pack every art tightly"}
+                disabled={arts.length < 2}
+                onClick={tidyFromChip}
+              ><TidyIcon /><small>{refitLost ? "Fit" : "Tidy"}</small></button>
+            )}
+            {(mode === "sorted" || mode === "free") && <span className="dock-divider" aria-hidden="true" />}
+
             <button
               className="dock-btn mode-btn"
-              data-mode={mode}
               data-keep-open
               data-tip={`${modeLabel} · M`}
               aria-label={`Arrangement: ${modeLabel}. Switch to ${MODE_INFO[nextMode].label}`}
@@ -308,12 +417,12 @@ export default function BoardPage() {
 
             <button
               className={isShowingChanges ? "dock-btn is-on" : "dock-btn"}
-              data-tip="Changes · C"
-              aria-label="Highlight recent changes"
+              data-tip="Compare · C"
+              aria-label="Compare recent changes"
               aria-pressed={isShowingChanges}
               data-keep-open
               onClick={toggleChanges}
-            ><DiffIcon /><small>Changes</small></button>
+            ><DiffIcon /><small>Compare</small></button>
             <button
               className="dock-btn"
               data-tip={undoStep ? `Undo: ${undoStep.label} · Ctrl+Z` : "Nothing to undo"}
@@ -335,11 +444,10 @@ export default function BoardPage() {
               <LayersIcon /><small>My arts</small>
               {arts.length > 0 && <span className="badge">{arts.length}</span>}
             </button>
-            <button className="dock-btn" data-tip="Export / import" aria-label="Export or import board" onClick={() => setIsDataOpen(true)}>
-              <SwapIcon /><small>Backup</small>
+            <button className="dock-btn" data-tip="Files · export or import" aria-label="Export or import board" onClick={() => setIsDataOpen(true)}>
+              <FolderIcon /><small>Files</small>
             </button>
-            <span className="dock-sep" />
-            <button className="dock-add" data-tip="Add art · N" aria-label="Add art" onClick={openUpload}>
+            <button className="dock-btn is-add" data-tip="Add art · N" aria-label="Add art" onClick={openUpload}>
               <PlusIcon /><small>Add</small>
             </button>
           </nav>
@@ -349,6 +457,7 @@ export default function BoardPage() {
       <MyArtsPanel
         open={isPanelOpen}
         arts={arts}
+        selectedId={highlightedArtId}
         undoNote={undoStep?.name === undoNote ? undoNote : null}
         onUndo={applyUndo}
         onClose={() => setIsPanelOpen(false)}
@@ -363,7 +472,7 @@ export default function BoardPage() {
           imported={imported?.arts}
           changesLayout={changesLayout}
           onClose={closeUpload}
-          onSave={(list) => addArts(list, imported)}
+          onSave={(list) => { firstToolUse(); return addArts(list, imported); }}
         />
       )}
 

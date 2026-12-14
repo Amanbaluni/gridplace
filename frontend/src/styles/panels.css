@@ -1,0 +1,114 @@
+/* ---------- my arts drawer ---------- */
+/* A card that slides in from the right, inset from the edges so the board stays visible behind it:
+   one hairline, one 10px corner, one shadow. Inside it is a list, so it is drawn like a list: ruled
+   rows, a square copy of each art, and one line of metadata. */
+.panel {
+  position: fixed; top: 10px; right: 10px; bottom: 10px; z-index: 60; width: 330px;
+  display: flex; flex-direction: column; box-sizing: border-box;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card);
+  box-shadow: var(--shadow); overflow: hidden;
+  transform: translateX(calc(100% + 20px)); visibility: hidden;
+  transition: transform var(--m-panel) var(--ease), visibility 0s var(--m-panel);
+}
+.panel.open { transform: none; visibility: visible; transition: transform var(--m-panel) var(--ease); }
+
+.panel-head { display: flex; align-items: center; justify-content: space-between; flex: none; height: 50px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--border); }
+.panel-head h2 { margin: 0; display: inline-flex; align-items: center; gap: 7px; font: 700 13.5px var(--font); letter-spacing: -0.005em; }
+.panel-head h2 span {
+  padding: 1px 6px; border-radius: var(--r-chip); background: var(--accent-soft); color: var(--accent-on-soft);
+  font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.panel-empty { flex: 1; display: grid; place-items: center; color: var(--surface-3); }
+.panel-empty .ic { width: 34px; height: 34px; }
+
+.panel ul { margin: 0; padding: 0; list-style: none; overflow: auto; flex: 1; }
+/* 12px on the left gutter, 8px on the right: the thumb starts the row and the delete button ends it. */
+.panel li {
+  display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 8px 6px 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+}
+.panel li:hover { background: var(--surface-2); }
+.panel li.is-selected { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+.panel li.is-selected .panel-thumb { border-color: var(--accent-line); }
+
+.panel-name { flex: 1; min-width: 0; min-height: 40px; padding: 0; display: flex; align-items: center; border: 0; background: none; text-align: left; cursor: pointer; }
+/* the art itself stays on the board; the row carries a square copy of it, and the grid is only the
+   placeholder until that copy lands */
+.panel-thumb {
+  flex: none; position: relative; width: 34px; height: 34px; padding: 0; box-sizing: border-box;
+  display: block; overflow: hidden; cursor: pointer;
+  border: 1px solid var(--border); border-radius: var(--r-chip); background-color: var(--surface-2);
+  background-image: repeating-linear-gradient(0deg, color-mix(in srgb, var(--text) 8%, transparent) 0 1px, transparent 1px 6px),
+    repeating-linear-gradient(90deg, color-mix(in srgb, var(--text) 8%, transparent) 0 1px, transparent 1px 6px);
+  transition: border-color var(--m-hover);
+}
+/* while a fresh copy is being taken the placeholder lines warm up (accent, never cyan); an old
+   picture stays on top and simply dims until the new one is ready */
+.panel-thumb.is-loading {
+  background-image: repeating-linear-gradient(0deg, color-mix(in srgb, var(--accent) 30%, transparent) 0 1px, transparent 1px 6px),
+    repeating-linear-gradient(90deg, color-mix(in srgb, var(--accent) 30%, transparent) 0 1px, transparent 1px 6px);
+}
+.panel-thumb:hover { border-color: var(--border-strong); }
+.panel-thumb:focus-visible { outline-offset: 2px; }
+.panel-thumb.is-ready { background-image: none; }
+.panel-thumb-canvas { display: block; width: 100%; height: 100%; opacity: 0; transition: opacity var(--m-hover) var(--ease); }
+.panel-thumb.is-ready .panel-thumb-canvas { opacity: 1; }
+.panel-thumb.is-loading .panel-thumb-canvas { opacity: 0.5; }
+.panel-main { min-width: 0; display: grid; gap: 1px; }
+.panel-title { font-size: 12px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.panel-meta { font-size: 10px; color: var(--faint); font-variant-numeric: tabular-nums; }
+
+/* The foot ends the list: a hairline, then the undo line and the one destructive action. Without it the
+   rows would run into the delete button and read as if the list had no end. */
+.panel-foot {
+  flex: none; display: grid; gap: 6px; padding: 10px 12px 12px;
+  border-top: 1px solid var(--border);
+}
+.panel-undo {
+  display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 10px;
+  border: 1px solid var(--border); border-radius: var(--r-ctl); background: var(--surface-2);
+  color: var(--accent-line); font-size: 11.5px; font-weight: 600; cursor: pointer;
+}
+.panel-undo .ic { width: 15px; height: 15px; }
+.panel-undo span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: line-through; opacity: 0.8; }
+.panel-undo:hover { background: var(--surface-3); border-color: var(--border-strong); }
+
+/* the one centred line in the drawer: delete everything */
+.panel-clear {
+  display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 32px; padding: 0 10px;
+  border: 1px solid var(--border); border-radius: var(--r-ctl); background: none;
+  color: var(--danger); font-size: 11.5px; font-weight: 600; cursor: pointer;
+  transition: border-color var(--m-hover), background var(--m-hover);
+}
+.panel-clear .ic { width: 15px; height: 15px; }
+.panel-clear:hover { border-color: var(--danger); background: var(--danger-soft); }
+
+.icon-btn {
+  display: grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0;
+  border: 1px solid transparent; border-radius: var(--r-ctl); background: none; color: var(--muted); cursor: pointer;
+  transition: background var(--m-hover), color var(--m-hover), border-color var(--m-hover);
+}
+.icon-btn:hover { background: var(--surface-2); color: var(--text); }
+.icon-btn:disabled { opacity: 0.45; cursor: default; }
+.icon-btn.danger:hover { color: var(--danger); background: var(--danger-soft); }
+.panel-head .icon-btn { width: 30px; height: 30px; }
+.panel li .icon-btn { width: 28px; height: 28px; }
+.panel li .icon-btn .ic { width: 15px; height: 15px; }
+
+@media (pointer: coarse) {
+  .panel-head .icon-btn, .panel li .icon-btn { width: 44px; height: 44px; }
+}
+/* On a phone the drawer becomes a sheet: full width, anchored to the bottom edge, with a grab bar and
+   its own scroll. The board stays visible above it. */
+@media (max-width: 640px) {
+  .panel {
+    top: auto; left: 6px; right: 6px; bottom: 6px; width: auto; max-height: 76dvh;
+    border-radius: 12px;
+    transform: translateY(calc(100% + 20px));
+  }
+  .panel::before {
+    content: ""; position: absolute; top: 7px; left: 50%; transform: translateX(-50%);
+    width: 36px; height: 4px; border-radius: 2px; background: var(--border-strong);
+  }
+  .panel-head { height: 54px; padding-top: 8px; }
+}

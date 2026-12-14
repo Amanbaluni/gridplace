@@ -36,11 +36,11 @@ export default function DataModal({ onClose, onExport, onImport }) {
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div ref={dialogRef} tabIndex={-1} className="modal modal-small" role="dialog" aria-modal="true" aria-label="Export or import">
         <button className="icon-btn modal-close" aria-label="Close" onClick={onClose}><CloseIcon /></button>
-        <h2 className="modal-title">Backup</h2>
+        <h2 className="modal-title">Export / import</h2>
 
         <div className="data-actions">
           <button className="tile-btn" onClick={handleExport}><DownloadIcon /><span>Export</span></button>
-          <button className="tile-btn" onClick={() => fileInputRef.current?.click()}><UploadIcon size={20} /><span>Import</span></button>
+          <button className="tile-btn" onClick={() => fileInputRef.current?.click()}><UploadIcon /><span>Import</span></button>
         </div>
 
         <input
