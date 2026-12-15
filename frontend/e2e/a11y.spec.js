@@ -59,6 +59,10 @@ test("a delete and its undo are keyboard-only, and the prompt owns focus", async
   await page.keyboard.press("Control+z");   // deleting is a "restore" question
   const prompt = page.locator(".undo-prompt");
   await expect(prompt).toBeVisible();
+  // A question in the rail, not a dialog: it cannot trap focus, so it says what it is and is
+  // announced politely while the action button takes the keyboard.
+  await expect(prompt).toHaveAttribute("role", "group");
+  await expect(prompt).toHaveAttribute("aria-live", "polite");
   await expect(page.getByRole("button", { name: "Restore art" })).toBeFocused();
   await expect(prompt).toContainText("Restore art?");
 
@@ -116,10 +120,85 @@ test("the setting cell and the arrangement cell say what pressing them does", as
   await page.keyboard.press("2");
   await expect(page.locator(".board")).toHaveClass(/mode-sorted/);
 
+  // Using a tool ends the first-run state and the dock hides at rest (6.2); the names below are
+  // read while the cells are actually on screen.
+  await page.locator(".dock-handle").hover();
+
   // Sorted lends the row its own order cell: the name reads as a status plus the next choice.
   const sort = page.locator(".dock-context");
   await expect(sort).toHaveAccessibleName(/^Sorted (A–Z|Newest|Largest)\. Change to (A–Z|Newest|Largest)$/);
   await expect(sort).toHaveAccessibleName(/^Sorted A–Z\. Change to /);
   await expect(mode).toHaveAccessibleName("Arrangement: Sorted. Switch to Collage");
   expect(errors).toEqual([]);
+});
+
+test("the zoom badge is a button only while it shows", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openBoard(page);
+  const badge = page.locator(".zoom-reset");
+
+  // At rest it is not focusable and not in the accessibility tree.
+  await expect(badge).toBeDisabled();
+  await expect(badge).toHaveAttribute("tabindex", "-1");
+  await expect(badge).toHaveAttribute("aria-hidden", "true");
+  await expect(page.getByRole("button", { name: "Show whole board" })).toHaveCount(0);
+
+  await page.locator(".board").focus();
+  await page.keyboard.press("Tab");     // first art
+  await page.keyboard.press("Enter");   // zoom to it
+  await expect(badge).toBeEnabled();
+  await expect(badge).toHaveAttribute("aria-hidden", "false");
+  await expect(page.getByRole("button", { name: "Show whole board" })).toBeVisible();
+
+  // It fades by itself after 1.6 s, and leaves the tab order with the picture.
+  await expect(badge).toBeDisabled({ timeout: 5000 });
+  await expect(badge).toHaveAttribute("aria-hidden", "true");
+  expect(errors).toEqual([]);
+});
+
+test("Enter on the rail answers the question after an art was picked", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openBoard(page);
+  const count = await page.locator(".art-tile").count();
+
+  // Pick an art first: from then on, the board's Enter handler used to zoom it from anywhere.
+  await page.locator(".board").focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("l");
+  const remove = page.getByRole("button", { name: /^Delete / }).first();
+  await remove.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".art-tile")).toHaveCount(count - 1);
+
+  await page.locator(".board").focus();
+  await page.keyboard.press("Control+z");
+  await expect(page.getByRole("button", { name: "Restore art" })).toBeFocused();
+  await page.keyboard.press("Enter");     // the focused action, not a zoom on the old art
+  await expect(page.locator(".art-tile")).toHaveCount(count);
+  await expect(page.locator(".zoom-reset")).toHaveText("");
+  expect(errors).toEqual([]);
+});
+
+test("closing My arts puts the keyboard back on its dock cell", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openBoard(page);
+
+  await page.locator(".board").focus();
+  await page.keyboard.press("l");
+  await expect(page.locator(".panel")).toHaveClass(/open/);
+
+  await page.keyboard.press("Escape");   // the Back layer closes the drawer
+  await expect(page.locator(".panel")).not.toHaveClass(/open/);
+  await expect(page.getByRole("button", { name: "My arts" })).toBeFocused();
+  expect(errors).toEqual([]);
+});
+
+test("the page keeps pinch-zoom, the board does not", async ({ page }) => {
+  await openBoard(page);
+  const styles = await page.evaluate(() => ({
+    body: getComputedStyle(document.body).touchAction,
+    board: getComputedStyle(document.querySelector(".board")).touchAction,
+  }));
+  expect(styles.body, "the app around the board leaves the browser's touch gestures alone").toBe("auto");
+  expect(styles.board, "the board itself handles fingers").toBe("none");
 });

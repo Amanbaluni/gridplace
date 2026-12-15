@@ -10,6 +10,9 @@ import { FIXTURE, openSeededBoard, refreshTiles, watchErrors } from "./helpers.j
 import { reconcile } from "../src/utils/layout.js";
 import { planTiles } from "../src/utils/tileDrawing.js";
 import { slotFor } from "../src/services/tileRefresh.js";
+import { KEEP_MS } from "../src/services/persistence.js";
+import { TILE_HOST } from "../src/services/tileService.js";
+import { solidPng } from "./png.mjs";
 
 // The production build registers its service worker. Once it controls the page, WebKit sends the
 // page's image requests through it before the test's route stubs see them, so a refreshed tile would
@@ -141,5 +144,75 @@ test("a zoomed-in refresh only asks for the tiles that are near the screen", asy
   expect([...asked].filter((tile) => !wanted.has(tile)), "tiles of hidden arts").toEqual([]);
   expect(asked.size).toBeLessThan(everyTile.size);
   expect(new Set(log.urls).size, "no duplicate requests inside one wave").toBe(log.urls.length);
+  expect(errors).toEqual([]);
+});
+
+// A refresh supersedes the draw that is still loading. That old draw must neither paint its late tile
+// over the new picture nor enter the retry ladder: one request per version, and the newest picture wins.
+test("a superseded draw paints nothing late and does not retry", async ({ page }) => {
+  const errors = watchErrors(page);
+  const RED = solidPng(1000, 1000, [200, 30, 30]);
+  const GREEN = solidPng(1000, 1000, [30, 200, 30]);
+  const arts = [{ _id: "slow-0", name: "Slow art", tx: 700, ty: 700, px: 10, py: 10, width: 300, height: 200 }];
+  const board = {
+    type: "gridplace-board", version: 1, exportedAt: "2026-12-15T00:00:00.000Z",
+    arts, layout: reconcile(null, arts, RATIO), ratio: RATIO,
+  };
+
+  // The app's canvases are readable only when the tile URLs stay on this page's origin, and a solid
+  // colour per version is what makes "who painted last" visible.
+  await page.addInitScript(({ saved, at, host }) => {
+    const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src");
+    Object.defineProperty(HTMLImageElement.prototype, "src", {
+      configurable: true,
+      get: src.get,
+      set(value) {
+        src.set.call(this, String(value).replace(host, location.origin));
+      },
+    });
+    localStorage.clear();
+    localStorage.setItem("gridplace-board", JSON.stringify(saved));
+    localStorage.setItem("gridplace-expires", String(at));
+  }, { saved: board, at: Date.now() + KEEP_MS, host: TILE_HOST });
+
+  const urls = [];
+  let releaseFirst;
+  const firstAnswered = new Promise((resolve) => { releaseFirst = resolve; });
+  await page.route("**/files/s0/tiles/**", async (route) => {
+    urls.push(route.request().url());
+    if (urls.length === 1) {
+      // The first version's tile arrives only after the refresh has painted the second one.
+      await firstAnswered;
+      return route.fulfill({ status: 200, contentType: "image/png", body: RED });
+    }
+    return route.fulfill({ status: 200, contentType: "image/png", body: GREEN });
+  });
+  await page.goto("/");
+
+  // The first draw is waiting on its tile, so nothing has been painted yet.
+  await expect.poll(() => urls.length, { timeout: 15_000 }).toBe(1);
+  await expect(page.locator(".art-tile.loading")).toHaveCount(1);
+
+  // A refresh moves the version: the second draw asks for the same tile under the new version.
+  await refreshTiles(page);
+  await expect.poll(() => urls.length, { timeout: 15_000 }).toBe(2);
+  await expect(page.locator(".art-tile.loading")).toHaveCount(0, { timeout: 15_000 });
+  const pixel = () => page.evaluate(() => {
+    const data = document.querySelector(".art-canvas").getContext("2d").getImageData(20, 20, 1, 1).data;
+    return [data[0], data[1], data[2]];
+  });
+  expect(await pixel(), "the new version is what is on the canvas").toEqual([30, 200, 30]);
+
+  // Now let the superseded version's tile land. It must be thrown away, not drawn.
+  releaseFirst();
+  await page.waitForTimeout(500);
+  expect(await pixel(), "a late tile from the superseded draw must not repaint").toEqual([30, 200, 30]);
+
+  // Past the first retry delay: a cancelled draw is not a missing tile, so the superseded tile is
+  // never asked for a second time. A refresh slot can roll over to a new version while we wait —
+  // that is a fresh picture, not a retry — so only a repeated version would be a bug.
+  await page.waitForTimeout(5000);
+  expect(urls.filter((url) => url === urls[0]), "the superseded tile is not re-requested").toHaveLength(1);
+  expect(new Set(urls).size, "no version is requested twice").toBe(urls.length);
   expect(errors).toEqual([]);
 });

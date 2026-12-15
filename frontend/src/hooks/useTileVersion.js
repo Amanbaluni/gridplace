@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 import { CHECK_MS, versionFor } from "../services/tileRefresh.js";
 
 // The schedule itself (slots, versions, the 60 s interval) lives in services/tileRefresh.js; this file
@@ -70,8 +70,11 @@ const shared = createVersionStore();
 
 // A number for one art that changes once per refresh interval, at that art's own slot.
 export function useTileVersion(id) {
+  // A steady subscription: an inline one is torn down and rebuilt on every render, and the shared
+  // store stops its interval when the last subscriber leaves, resetting every art's slot.
+  const subscribe = useCallback((listener) => shared.subscribe(id, listener), [id]);
   return useSyncExternalStore(
-    (listener) => shared.subscribe(id, listener),
+    subscribe,
     () => versionFor(id),
     () => versionFor(id),
   );

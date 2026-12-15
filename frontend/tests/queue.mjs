@@ -28,10 +28,22 @@ function harness({ sliceMs = 6 } = {}) {
 }
 
 console.log("== work queue ==");
-let passed = 0;
-const check = (name, fn) => { fn(); passed++; console.log(`ok - ${name}`); };
+let passed = 0, failed = 0;
+// Every check is awaited: an async check that rejects used to print `ok` before it ran, and a check
+// whose promise never settled counted as a pass. The suite must fail on the first broken assertion.
+const check = async (name, fn) => {
+  try {
+    await fn();
+    passed++;
+    console.log(`ok - ${name}`);
+  } catch (error) {
+    failed++;
+    console.error(`FAIL - ${name}`);
+    console.error(`  ${error?.message ?? error}`);
+  }
+};
 
-check("jobs run in the order they were queued", () => {
+await check("jobs run in the order they were queued", () => {
   const { queue, advanceTo } = harness();
   const order = [];
   queue.enqueue(() => order.push("a"));
@@ -41,7 +53,7 @@ check("jobs run in the order they were queued", () => {
   assert.deepEqual(order, ["a", "b", "c"]);
 });
 
-check("a slice stops after its budget and the rest waits for the next turn", () => {
+await check("a slice stops after its budget and the rest waits for the next turn", () => {
   const { queue, advanceTo, tick } = harness({ sliceMs: 6 });
   const order = [];
   for (const name of ["a", "b", "c", "d"]) {
@@ -55,7 +67,7 @@ check("a slice stops after its budget and the rest waits for the next turn", () 
   assert.equal(queue.pendingWork(), 0);
 });
 
-check("a failing job is reported but the rest still run", () => {
+await check("a failing job is reported but the rest still run", () => {
   const { queue, advanceTo } = harness();
   const realError = console.error;
   const errors = [];
@@ -73,7 +85,7 @@ check("a failing job is reported but the rest still run", () => {
   }
 });
 
-check("holdWork keeps background jobs off the screen while something moves", () => {
+await check("holdWork keeps background jobs off the screen while something moves", () => {
   const { queue, advanceTo, now } = harness();
   const order = [];
   queue.holdWork(50);                    // a pan starts at t = 0
@@ -85,7 +97,7 @@ check("holdWork keeps background jobs off the screen while something moves", () 
   assert.equal(now(), 50);
 });
 
-check("a hold pushed forward while waiting waits for the later deadline", () => {
+await check("a hold pushed forward while waiting waits for the later deadline", () => {
   const { queue, advanceTo } = harness();
   const order = [];
   queue.enqueue(() => order.push("first"));
@@ -100,7 +112,24 @@ check("a hold pushed forward while waiting waits for the later deadline", () => 
   assert.deepEqual(order, ["first", "held"]);
 });
 
-check("waitForTurn resolves only when the caller's turn comes", async () => {
+await check("a hold requested mid-slice defers the remaining jobs", () => {
+  // Board.jsx asks for a hold from inside a job (a gesture started while the queue was busy), so the
+  // check has to happen between jobs, not only at the top of the slice.
+  const { queue, advanceTo, tick } = harness({ sliceMs: 6 });
+  const order = [];
+  queue.enqueue(() => { order.push("a"); tick(4); queue.holdWork(30); });   // hold until t = 34
+  queue.enqueue(() => order.push("b"));
+  advanceTo(0);
+  assert.deepEqual(order, ["a"], "the hold stopped the slice before the second job");
+  assert.equal(queue.pendingWork(), 1);
+  advanceTo(33);
+  assert.deepEqual(order, ["a"], "nothing runs while the hold lasts");
+  advanceTo(34);
+  assert.deepEqual(order, ["a", "b"]);
+  assert.equal(queue.pendingWork(), 0);
+});
+
+await check("waitForTurn resolves only when the caller's turn comes", async () => {
   const { queue, advanceTo } = harness();
   const order = [];
   const first = queue.waitForTurn().then(() => order.push("turn"));
@@ -110,7 +139,7 @@ check("waitForTurn resolves only when the caller's turn comes", async () => {
   assert.deepEqual(order, ["turn", "second"]);
 });
 
-check("an idle queue leaves no timer behind", () => {
+await check("an idle queue leaves no timer behind", () => {
   const { queue, advanceTo, timers } = harness();
   queue.enqueue(() => {});
   advanceTo(10);
@@ -120,4 +149,5 @@ check("an idle queue leaves no timer behind", () => {
   assert.equal(timers(), 0);
 });
 
-console.log(`\n${passed} queue checks passed`);
+console.log(`\n${passed} queue checks passed${failed ? `, ${failed} failed` : ""}`);
+if (failed) process.exitCode = 1;

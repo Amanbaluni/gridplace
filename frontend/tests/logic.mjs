@@ -76,7 +76,28 @@ console.log("== drag / resize fuzz ==");
     if(ov||cells.size!==arts.length) bad++;
   }
   console.log(`fuzz 300 ops: broken states=${bad}, no-op results=${nulls}, ops slower than 16ms=${slow}, worst=${worst.toFixed(1)}ms`);
-  ok(bad===0,"fuzz broken states"); }
+  ok(bad===0,"fuzz broken states"); ok(nulls===0,"fuzz has no no-op results"); }
+
+console.log("== make room keeps arts that are not in the way ==");
+{ const arts=mkArts(20,13); const W=16/9; const tree=L.reconcile(null,arts,W);
+  const before=L.computeRects(tree); const mover=arts[0]._id;
+  const onto=before.get(arts[1]._id);
+  const res=L.moveLeafSmart(tree,mover,{u:onto.x+onto.w/2,v:onto.y+onto.h/2},0,W);
+  const after=L.computeRects(res.tree); const drop=after.get(mover);
+  const box=(r)=>({x:r.x*W,y:r.y,w:r.w*W,h:r.h});
+  const dropBox=box(drop);
+  let untouched=0, resized=0;
+  for(const [id,r] of before){ if(id===mover) continue;
+    const now=after.get(id); if(!now) continue;
+    const b=box(now);
+    const inTheWay = dropBox.x < b.x+b.w+EPS && b.x < dropBox.x+dropBox.w+EPS && dropBox.y < b.y+b.h+EPS && b.y < dropBox.y+dropBox.h+EPS;
+    if(!inTheWay){ untouched++; if(Math.abs(r.w*r.h-now.w*now.h) > 1e-9) resized++; }
+  }
+  const start=before.get(mover);
+  console.log(`dropped art ${mover} on a neighbour: ${untouched} arts untouched, ${resized} wrongfully resized`);
+  ok(after.get(mover).x!==start.x || after.get(mover).y!==start.y, "the drag actually happened");
+  ok(untouched>0, "some arts were not in the way");
+  ok(resized===0, "arts not in the way keep their size"); }
 
 console.log("== drag perf with 150 arts ==");
 { const arts=mkArts(150,3); let tree=L.reconcile(null,arts,16/9); const r=rng(5); let worst=0,sum=0,N=60;

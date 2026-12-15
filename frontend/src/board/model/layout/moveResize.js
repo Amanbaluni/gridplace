@@ -34,7 +34,12 @@ export function resizeLeafSmart(tree, id, wantW, wantH, snap = SNAP, corner = "b
   const me = boxes.get(id);
   if (!me || !(wantW > 0) || !(wantH > 0)) return { tree, guides: [] };
   const wanted = Math.sqrt((wantW * W * wantH) / area(me));
-  const kMin = 0.05 / me.h, kMax = Math.min(W / me.w, H / me.h);
+  // The floor is 5% of the board's height, but an art already shorter than that cannot be held to
+  // it: clamping would push every shrink gesture *up* into a growth. Such an art keeps the same
+  // 5%-of-current-size floor the pointer path in Board.jsx applies.
+  const absolute = 0.05 / me.h;
+  const kMin = absolute > 1 ? 0.05 : Math.max(0.05, absolute);
+  const kMax = Math.min(W / me.w, H / me.h);
   let k = clamp(wanted, kMin, kMax);
 
   const left = corner.includes("l"), top = corner.includes("t");
@@ -44,12 +49,13 @@ export function resizeLeafSmart(tree, id, wantW, wantH, snap = SNAP, corner = "b
   const movingY = (kk) => (top ? anchorY - me.h * kk : anchorY + me.h * kk);
 
   const others = [...boxes].filter(([i]) => i !== id).map(([, b]) => b);
+  const xTargets = targetsOf(others, "x", W), yTargets = targetsOf(others, "y", W);
   let best = null;
-  for (const t of targetsOf(others, "x", W)) {
+  for (const t of xTargets) {
     const d = Math.abs(t.p - movingX(k));
     if (d <= snap && (!best || d < best.d)) best = { d, k: (left ? anchorX - t.p : t.p - anchorX) / me.w };
   }
-  for (const t of targetsOf(others, "y", W)) {
+  for (const t of yTargets) {
     const d = Math.abs(t.p - movingY(k));
     if (d <= snap && (!best || d < best.d)) best = { d, k: (top ? anchorY - t.p : t.p - anchorY) / me.h };
   }
@@ -60,7 +66,7 @@ export function resizeLeafSmart(tree, id, wantW, wantH, snap = SNAP, corner = "b
   const result = makeRoom(boxes, id, target, W);
   if (!result) return { tree, guides: [] };
   const edgeX = left ? target.x : target.x + target.w, edgeY = top ? target.y : target.y + target.h;
-  const hitsX = targetsOf(others, "x", W).filter((t) => Math.abs(t.p - edgeX) < 1e-6);
-  const hitsY = targetsOf(others, "y", W).filter((t) => Math.abs(t.p - edgeY) < 1e-6);
+  const hitsX = xTargets.filter((t) => Math.abs(t.p - edgeX) < 1e-6);
+  const hitsY = yTargets.filter((t) => Math.abs(t.p - edgeY) < 1e-6);
   return { tree: build(list, result, W), guides: guidesFor(target, hitsX, hitsY) };
 }

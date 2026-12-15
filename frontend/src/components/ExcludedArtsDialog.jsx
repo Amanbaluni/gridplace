@@ -9,8 +9,9 @@ const today = () => {
 };
 
 // Arts that were in the saved board but can't be shown (too large, or over the board's limits) are
-// listed once, with a one-off download of exactly those entries. Nothing is written to storage: the
-// file is the only copy, so an art over the limit can be kept without keeping it on the board.
+// listed once, with a one-off download of exactly those entries. The raw entries are already kept in
+// their own storage key, and the board is not saved (so they stay in the saved board) until this
+// list is dismissed: closing it is what allows the board to be written without them.
 export default function ExcludedArtsDialog({ excluded, onClose }) {
   const dialogRef = useDialog(onClose);
 
@@ -38,6 +39,7 @@ export default function ExcludedArtsDialog({ excluded, onClose }) {
         </ul>
         <div className="recovery-actions">
           <button className="btn primary" onClick={download}><DownloadIcon /><span>Download list</span></button>
+          <button className="btn" onClick={onClose}><span>Dismiss and save board</span></button>
         </div>
       </div>
     </div>

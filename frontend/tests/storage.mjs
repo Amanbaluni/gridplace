@@ -8,13 +8,16 @@ class Store {
   key(i) { return Object.keys(this.data)[i] ?? null; }
   getItem(k) { return Object.hasOwn(this.data, k) ? this.data[k] : null; }
   setItem(k, v) {
-    if (Store.fail && k === "gridplace-board") throw new Error("quota");
+    if (Store.fail && k === "gridplace-board") throw Store.error();
+    if (Store.failKeys.has(k)) throw Store.error();
     this.data[k] = String(v);
   }
   removeItem(k) { delete this.data[k]; }
   clear() { this.data = Object.create(null); }
 }
-Store.fail = false;
+Store.fail = false;                 // the board key refuses its write
+Store.failKeys = new Set();         // any other key that must refuse too
+Store.error = () => Object.assign(new Error("quota"), { name: "QuotaExceededError" });
 
 const listeners = { window: new Map(), document: new Map() };
 const add = (map) => (type, fn) => {
@@ -50,6 +53,7 @@ globalThis.localStorage = localStorage;
 globalThis.sessionStorage = sessionStorage;
 
 const S = await import("../src/services/persistence.js");
+const B = await import("../src/services/boardFile.js");
 delete globalThis.BroadcastChannel;   // exercise the storage-event fallback
 const Y = await import("../src/services/syncChannel.js");
 const { MAX_NAME_LENGTH } = await import("../src/board/model/limits.js");
@@ -96,6 +100,7 @@ t("saving a board renews the deadline and writes revision metadata", () => {
   assert.equal(doc.arts.length, 1);
   assert.equal(doc.rev, 2);
   assert.ok(doc.updatedAt >= now);
+  assert.equal(S.getSaveState().savedAt, doc.updatedAt, "the drawer's 'last saved' is the written time");
   assert.equal(S.loadBoard().arts.length, 1);
 });
 
@@ -275,6 +280,7 @@ t("a pagehide flush writes the pending document", () => {
 
 t("becoming visible or online retries the pending write", () => {
   seed();
+  const stop = S.keepAlive();   // `visibilitychange` is keepAlive's listener, not the flush hooks'
   Store.fail = true;
   assert.equal(silence(() => S.saveBoard({ arts: [art2], layout: null, ratio: null })), false);
   Store.fail = false;
@@ -287,6 +293,7 @@ t("becoming visible or online retries the pending write", () => {
   document.hidden = false;
   fire(listeners.document, "visibilitychange");
   assert.equal(saved().arts[0]._id, "a");
+  stop();
 });
 
 t("the next successful command replaces a failed pending one", () => {
@@ -301,31 +308,33 @@ t("the next successful command replaces a failed pending one", () => {
 
 t("another tab's newer board is adopted with its revision", () => {
   S.wipeSaved();
+  assert.equal(S.getSaveState().savedAt, null, "a wiped board has no save time");
   localStorage.setItem("gridplace-board", JSON.stringify({ arts: [art], layout: null, ratio: null, rev: 5 }));
   S.loadBoard();
   const seen = [];
   const sync = Y.startSync({ onRemote: (remote) => seen.push(remote) });
   assert.equal(sync.label, "Tab 1");
 
-  localStorage.setItem("gridplace-board", JSON.stringify({ arts: [art, art2], layout: null, ratio: null, rev: 9 }));
+  localStorage.setItem("gridplace-board", JSON.stringify({ arts: [art, art2], layout: null, ratio: null, rev: 9, updatedAt: now + 5 }));
   fire(listeners.window, "storage", { storageArea: localStorage, key: "gridplace-board" });
 
   assert.equal(seen.length, 1);
   assert.equal(seen[0].rev, 9);
   assert.equal(seen[0].board.arts.length, 2);
   assert.equal(S.getRev(), 9);
+  assert.equal(S.getSaveState().savedAt, now + 5, "the adopted save time follows the other tab's write");
   sync.stop();
 });
 
-t("a board saved by another tab through watchBoard is reported", () => {
+t("a board saved by another tab is reported through startSync", () => {
   S.wipeSaved();
   const seen = [];
-  const stop = S.watchBoard((loaded) => seen.push(loaded.arts.length));
+  const sync = Y.startSync({ onRemote: (remote) => seen.push(remote.board.arts.length) });
   S.saveBoard(board);
   fire(listeners.window, "storage", { storageArea: localStorage, key: "gridplace-board" });
   fire(listeners.window, "storage", { storageArea: localStorage, key: "gridplace-mode" });
   assert.deepEqual(seen, [1]);
-  stop();
+  sync.stop();
 });
 
 t("old sessionStorage board is adopted once", () => {
@@ -351,6 +360,185 @@ t("only this app's keys are wiped", () => {
   assert.equal(localStorage.getItem("other-app"), "keep");
   assert.equal(localStorage.getItem("gridplace-board"), null);
   assert.equal(localStorage.getItem("gridplace-quarantine"), null);
+});
+
+// ---- Phase 1: the cases the suite could not see before
+
+t("visibility is watched once, by keepAlive", () => {
+  S.wipeSaved();
+  const before = listeners.document.get("visibilitychange")?.length ?? 0;
+  S.startSession();
+  assert.equal(listeners.document.get("visibilitychange")?.length ?? 0, before, "startSession adds no listener");
+  const stop = S.keepAlive();
+  assert.equal(listeners.document.get("visibilitychange")?.length ?? 0, before + 1, "keepAlive adds exactly one");
+  stop();
+  assert.equal(listeners.document.get("visibilitychange")?.length ?? 0, before, "and takes it away again");
+});
+
+t("a deadline further away than the window is not trusted", () => {
+  S.wipeSaved();
+  localStorage.setItem("gridplace-board", JSON.stringify({ ...board, rev: 1 }));
+  localStorage.setItem("gridplace-expires", String(now + 400 * DAY));   // the clock moved, not the board
+  const notice = S.startSession();
+  assert.equal(notice, null, "an impossible deadline never warns");
+  assert.equal(Number(localStorage.getItem("gridplace-expires")), now + S.KEEP_MS, "and is renewed from now");
+  assert.equal(S.loadBoard().arts.length, 1);
+});
+
+t("a second unreadable board does not overwrite the kept quarantine", () => {
+  S.wipeSaved();
+  localStorage.setItem("gridplace-board", "{first");
+  localStorage.setItem("gridplace-expires", String(now + S.KEEP_MS));
+  S.startSession();
+  localStorage.setItem("gridplace-board", "{second");
+  S.startSession();
+  assert.equal(localStorage.getItem("gridplace-quarantine"), "{first");
+  S.discardQuarantine();
+});
+
+t("an expired board keeps the quarantine of a different, damaged board", () => {
+  S.wipeSaved();
+  localStorage.setItem("gridplace-quarantine", "{damaged");
+  localStorage.setItem("gridplace-board", JSON.stringify({ ...board, rev: 1 }));
+  localStorage.setItem("gridplace-expires", String(now - 1));
+  assert.deepEqual(S.startSession(), { kind: "cleared" });
+  assert.equal(localStorage.getItem("gridplace-board"), null);
+  assert.equal(localStorage.getItem("gridplace-quarantine"), "{damaged", "the quarantine is not the expired board");
+  S.discardQuarantine();
+});
+
+t("adopting another tab's board does not claim a blocked browser can save", () => {
+  seed();
+  Store.failKeys.add("gridplace-probe");
+  S.startSession();                      // the probe is refused: storage is blocked, not full
+  assert.equal(S.getSaveState().blocked, true);
+  assert.equal(S.getSaveState().reason, "unavailable");
+  S.cancelPending();
+  assert.equal(S.getSaveState().blocked, true, "still blocked");
+  assert.equal(S.getSaveState().reason, "unavailable", "still the same reason");
+  Store.failKeys.clear();
+  S.wipeSaved();                          // resets the state for the tests after this one
+});
+
+t("a retried save lands above a board another tab wrote meanwhile", () => {
+  seed();                                 // rev 1
+  Store.fail = true;
+  assert.equal(silence(() => S.saveBoard({ arts: [art2], layout: null, ratio: null })), false);
+  Store.fail = false;
+  localStorage.setItem("gridplace-board", JSON.stringify({ arts: [art], layout: null, ratio: null, rev: 7 }));
+  assert.equal(S.retrySave(), true);
+  assert.equal(saved().rev, 8, "the retry is above the newer board, not below it");
+  assert.equal(saved().arts[0]._id, "b");
+});
+
+t("a board removed in another tab is adopted as an empty board", () => {
+  seed();
+  const seen = [];
+  const sync = Y.startSync({ onRemote: (remote) => seen.push(remote) });
+  localStorage.removeItem("gridplace-board");
+  fire(listeners.window, "storage", { storageArea: localStorage, key: "gridplace-board", newValue: null });
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].board, null);
+  sync.stop();
+});
+
+t("an equal revision from another writer is adopted, this tab's own echo is not", () => {
+  S.wipeSaved();
+  const write = (arts, rev, writerId) => JSON.stringify({ arts, layout: null, ratio: null, rev, writerId });
+  localStorage.setItem("gridplace-board", write([art], 5, "other"));
+  S.loadBoard();
+  const seen = [];
+  const sync = Y.startSync({ onRemote: (remote) => seen.push(remote) });
+
+  localStorage.setItem("gridplace-board", write([art, art2], 5, "other-2"));
+  fire(listeners.window, "storage", { storageArea: localStorage, key: "gridplace-board", newValue: "x" });
+  assert.equal(seen.length, 1, "the conflict is adopted");
+  assert.equal(seen[0].board.arts.length, 2);
+
+  localStorage.setItem("gridplace-board", write([art], 5, sync.writerId));
+  fire(listeners.window, "storage", { storageArea: localStorage, key: "gridplace-board", newValue: "y" });
+  assert.equal(seen.length, 1, "this tab's own revision is ignored");
+  sync.stop();
+});
+
+t("a page restored from the bfcache gets its tab label back", () => {
+  S.wipeSaved();
+  localStorage.removeItem("gridplace-tab-labels");
+  const sync = Y.startSync({ onRemote: () => {} });
+  assert.equal(sync.label, "Tab 1");
+  assert.equal(JSON.parse(localStorage.getItem("gridplace-tab-labels")).length, 1);
+
+  // pagehide gives the number up; pageshow (a bfcache restore) has to take one again, or this tab is
+  // "another tab" in the other tabs' notices for the rest of the session.
+  fire(listeners.window, "pagehide", { persisted: true });
+  assert.equal(JSON.parse(localStorage.getItem("gridplace-tab-labels")).length, 0);
+  fire(listeners.window, "pageshow", { persisted: true });
+  assert.equal(JSON.parse(localStorage.getItem("gridplace-tab-labels")).length, 1);
+  assert.equal(sync.label, "Tab 1", "the exposed label follows the re-acquired number");
+  sync.stop();
+});
+
+t("arts the load could not show are kept and held until dismissed", () => {
+  S.releaseExcluded();
+  S.wipeSaved();
+  S.takeSessionNotice();
+  const huge = { _id: "big", name: "huge", tx: 1, ty: 1, px: 0, py: 0, width: 5000, height: 10 };
+  localStorage.setItem("gridplace-board", JSON.stringify({ arts: [art, huge], layout: null, ratio: null, rev: 3 }));
+  localStorage.setItem("gridplace-expires", String(now + S.KEEP_MS));
+
+  S.startSession();
+  assert.equal(S.takeLoadReport().excluded.length, 1);
+  assert.equal(S.isHoldingExcluded(), true, "the board is not saved while the list is unseen");
+  assert.deepEqual(JSON.parse(localStorage.getItem("gridplace-excluded")).map((entry) => entry._id), ["big"]);
+  assert.equal(saved().arts.length, 2, "nothing was saved over the arts that could not load");
+
+  // A board saved without the art (another tab, or after a dismissal) still has the kept copy, so the
+  // next visit shows the same list instead of pretending nothing is missing.
+  localStorage.setItem("gridplace-board", JSON.stringify({ arts: [art], layout: null, ratio: null, rev: 4 }));
+  S.startSession();
+  assert.equal(S.takeLoadReport().excluded.length, 1);
+
+  S.releaseExcluded();
+  assert.equal(S.isHoldingExcluded(), false);
+  assert.equal(localStorage.getItem("gridplace-excluded"), null);
+  S.wipeSaved();
+});
+
+t("an old sessionStorage key whose write was refused is not deleted", () => {
+  S.wipeSaved();
+  sessionStorage.setItem("gridplace-board", JSON.stringify({ arts: [art], layout: null, ratio: 2 }));
+  Store.failKeys.add("gridplace-board");
+  silence(() => S.startSession());
+  Store.failKeys.clear();
+  assert.notEqual(sessionStorage.getItem("gridplace-board"), null, "the only copy is still there");
+  S.startSession();
+  assert.equal(S.loadBoard().arts.length, 1);
+  assert.equal(sessionStorage.getItem("gridplace-board"), null, "adopted, so it may go");
+});
+
+t("a download puts its anchor in the document", () => {
+  const calls = [];
+  const realCreate = globalThis.document.createElement;
+  const realBody = globalThis.document.body;
+  globalThis.document.createElement = (tag) => ({
+    tagName: tag.toUpperCase(),
+    click() { calls.push("click"); },
+    remove() { calls.push("remove"); },
+  });
+  globalThis.document.body = { append(node) { calls.push(`append:${node.tagName}`); } };
+  const realBlob = globalThis.Blob;
+  globalThis.Blob = class { constructor() {} };
+  globalThis.URL.createObjectURL = () => "blob:test";
+  globalThis.URL.revokeObjectURL = () => {};
+  try {
+    B.downloadJson("{}", "board.json");
+  } finally {
+    globalThis.document.createElement = realCreate;
+    globalThis.document.body = realBody;
+    globalThis.Blob = realBlob;
+    // `revokeObjectURL` stays stubbed: the download revokes its URL on a timer, after this test ends.
+  }
+  assert.deepEqual(calls, ["append:A", "click", "remove"]);
 });
 
 console.log(ok, "storage tests passed");

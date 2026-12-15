@@ -9,10 +9,12 @@
 
 /* ---------- design tokens ---------- */
 /* Harbor: deep navy surfaces, one hairline, one blue accent. Chrome is flat — solid fills and 1px lines,
-   no gradients, no glows, no decorative shadows (only dialogs and the dock carry one). The accent is a
-   fill that means "main action / focus / selected"; changed pixels are cyan; red is danger and failed
-   saves; amber is the expiry warning and nothing else. Radii are a small scale: cards 10, controls 6,
-   chips 4 — never one radius on everything. */
+   no glows, no decorative shadows. A surface that floats over the board carries one shadow: dialogs,
+   the dock, the status rail and a name tag; the primary button carries a 2px bevel. The one gradient
+   is the loading sweep, which tells you a tile is still arriving and then stops. The accent is a fill
+   that means "main action / focus / selected"; changed pixels are cyan; red is danger and failed
+   saves; amber is the expiry warning and nothing else. Radii are a small scale: cards 10, phone sheets
+   12, controls 6, chips 4 — never one radius on everything. */
 :root {
   --bg: #0a111c; --surface: #0f1826; --surface-2: #162133; --surface-3: #1d2a3e;
   --border: #27374f; --border-strong: #3a4f6d;
@@ -24,8 +26,12 @@
   --danger: #ff6b6b; --danger-soft: rgba(255, 107, 107, 0.12);
   --warn: #ffc145; --warn-soft: rgba(255, 193, 69, 0.12);
   --change: rgb(46, 216, 255); --change-soft: rgba(46, 216, 255, 0.14);
-  --r-card: 10px; --r-ctl: 6px; --r-chip: 4px;
+  --r-card: 10px; --r-card-lg: 12px; --r-ctl: 6px; --r-chip: 4px;
   --shadow: 0 16px 32px rgba(2, 6, 14, 0.5);
+  --bevel: inset 0 -2px 0 rgba(0, 0, 0, 0.16);   /* the primary button's 2px foot */
+  --shadow-inset-light: inset 0 0 0 1px color-mix(in srgb, var(--text) 55%, transparent);   /* hover outline */
+  --shadow-drag: 0 calc(8px / var(--z, 1)) calc(24px / var(--z, 1)) rgba(2, 6, 14, 0.55);
+  --grid-line: rgba(255, 255, 255, 0.035);
   --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-pixel: "Pixelify Sans", var(--font);
   --m-press: 80ms; --m-hover: 120ms; --m-dock: 180ms; --m-panel: 200ms; --m-dialog: 160ms;
@@ -39,8 +45,8 @@ html, body {
   background: var(--bg); color: var(--text); font-family: var(--font); -webkit-font-smoothing: antialiased;
 }
 button { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent; }
-/* the board does its own zooming; the page itself never zooms. Lists still scroll. */
-html, body { touch-action: pan-x pan-y; }
+/* The board does its own touch handling (`.board { touch-action: none }`); the page around it keeps
+   the browser's normal pinch-zoom. */
 :focus-visible { outline: 2px solid var(--accent-line); outline-offset: 3px; }
 
 /* Pixelify is the wordmark and the empty-state headline only; everything else is UI sans. */
@@ -55,7 +61,11 @@ html, body { touch-action: pan-x pan-y; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
-  /* loading is information, not decoration: the spinner and the tile sweep keep moving */
+  /* Loading is information, not decoration: the spinner keeps turning and a loading tile keeps a
+     still tint, but the full-tile sweep (a repeating gradient across every loading art) is not run. */
   .spinner { animation-duration: 0.7s !important; animation-iteration-count: infinite !important; }
-  .art-tile.loading::after { animation-duration: 1.4s !important; animation-iteration-count: infinite !important; }
+  .art-tile.loading::after {
+    animation: none !important;
+    background: color-mix(in srgb, var(--text) 7%, transparent);
+  }
 }

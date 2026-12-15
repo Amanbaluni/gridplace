@@ -3,10 +3,10 @@
 // action group. The rail decides which message is showing; this decides what a message looks like.
 export default function StatusPlate({
   tone = "accent", icon = null, title = null, single = false,
-  actions = null, role = "status", label, className = "", children,
+  actions = null, role = "status", live, label, className = "", children,
 }) {
   return (
-    <div className={`status-plate ${className}`.trim()} role={role} aria-label={label}>
+    <div className={`status-plate ${className}`.trim()} role={role} aria-live={live} aria-label={label}>
       {icon && <div className={`status-icon is-${tone}`} aria-hidden="true">{icon}</div>}
       {single ? (
         <div className="status-text is-single">{children}</div>

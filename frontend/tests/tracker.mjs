@@ -5,7 +5,7 @@
 //   node tests/tracker.mjs        (also part of `npm test`)
 
 import assert from "node:assert/strict";
-import { CHANGE_TINT, pickTracked, trackingBudget } from "../src/utils/changeTracker.js";
+import { CHANGE_TINT_FALLBACK, createPendingFrames, pickTracked, trackingBudget } from "../src/utils/changeTracker.js";
 
 let pass = 0;
 const ok = (condition, label) => { assert.ok(condition, label); pass++; };
@@ -36,9 +36,16 @@ eq(none.ids.size, 0, "no arts, nothing tracked");
 eq(none.usedBytes, 0, "and no bytes used");
 
 // The default budget is a positive number and smaller on a small device; the tint is cyan.
-ok(Number.isFinite(trackingBudget()) && trackingBudget() > 0, "a board gets a real byte budget");
-ok(trackingBudget() >= 16 * 1024 * 1024, "even a small device keeps a useful budget");
-ok(/^rgb\(46, 216, 255\)$/.test(CHANGE_TINT), "changed pixels are cyan");
+const deskBudget = trackingBudget();
+ok(Number.isFinite(deskBudget.budgetBytes) && deskBudget.budgetBytes > 0, "a board gets a real byte budget");
+ok(deskBudget.budgetBytes >= 16 * 1024 * 1024, "even a small device keeps a useful budget");
+ok(/^rgb\(46, 216, 255\)$/.test(CHANGE_TINT_FALLBACK), "the tint fallback is cyan");
+
+// The budget is an upper bound the board must respect, and the transient canvases of a comparison
+// are accounted for next to it rather than inside it.
+ok(deskBudget.budgetBytes <= 96 * 1024 * 1024, "the steady budget never exceeds the desktop cap");
+eq(deskBudget.transientBytes, 4_000_000 * 3 * 4, "one comparison adds three canvases, at the per-art cap");
+ok(deskBudget.budgetBytes + deskBudget.transientBytes <= 144 * 1024 * 1024, "budget plus transient stays bounded");
 
 // A board with a lot of art stays under the budget on a device that reports little memory.
 const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
@@ -46,6 +53,22 @@ Object.defineProperty(globalThis, "navigator", { value: { deviceMemory: 2, hardw
 const smallBudget = trackingBudget();
 if (originalNavigator) Object.defineProperty(globalThis, "navigator", originalNavigator);
 else delete globalThis.navigator;
-ok(smallBudget < trackingBudget(), "a 2 GB device gets a smaller tracking budget than a desktop");
+ok(smallBudget.budgetBytes < trackingBudget().budgetBytes, "a 2 GB device gets a smaller tracking budget than a desktop");
+
+// One pending comparison per tracker: a new frame replaces the one that is still waiting, and the
+// replaced picture is released before the caller allocates the next one.
+const released = [];
+const slot = createPendingFrames({ release: (canvas) => released.push(canvas) });
+eq(slot.count, 0, "nothing waits at first");
+slot.push("first", { loaded: [], missing: [] });
+eq(slot.count, 1, "a frame waits for its comparison");
+slot.drop();
+eq(released, ["first"], "the superseded frame is released");
+eq(slot.count, 0, "and no longer waits");
+slot.push("second", { loaded: [], missing: [] });
+slot.push("third", { loaded: [], missing: [] });
+eq(slot.count, 1, "only the newest frame waits");
+eq(slot.take(), { frame: "third", loaded: [], missing: [] }, "taking the frame hands out the newest one");
+eq(slot.count, 0, "and empties the slot");
 
 console.log(`${pass} tracker checks passed`);

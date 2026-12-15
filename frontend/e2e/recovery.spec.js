@@ -96,6 +96,38 @@ test("excluded arts are listed and download as exactly those entries", async ({ 
   expect(errors).toEqual([]);
 });
 
+// The arts that could not load stay in the saved board while the list is open, so a reload without
+// dismissing brings the list back. Dismissing is what allows the board to be written without them,
+// and the copy of their raw entries goes away with it.
+test("a reload without dismissing keeps the arts that could not load", async ({ page }) => {
+  const errors = watchErrors(page);
+  const huge = { _id: "huge", name: "Huge art", tx: 4, ty: 4, px: 0, py: 0, width: 5000, height: 5000 };
+  await openSeededBoard(page, { board: { ...FIXTURE, arts: [...FIXTURE.arts, huge] } });
+
+  const dialog = page.getByRole("dialog", { name: "Arts not loaded" });
+  await expect(dialog).toBeVisible();
+  const savedArts = () => page.evaluate(() => JSON.parse(localStorage.getItem("gridplace-board")).arts.length);
+  const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem("gridplace-excluded") ?? "null")?.length ?? null);
+
+  // nothing is saved over the arts while their list is unseen
+  await expect.poll(kept).toBe(1);
+  expect(await savedArts()).toBe(FIXTURE.arts.length + 1);
+
+  await page.reload();
+  await expect(dialog).toBeVisible();
+  expect(await savedArts()).toBe(FIXTURE.arts.length + 1);
+
+  await dialog.getByRole("button", { name: "Dismiss and save board" }).click();
+  await expect(dialog).toBeHidden();
+  await expect.poll(savedArts).toBe(FIXTURE.arts.length);
+  await expect.poll(kept).toBeNull();
+
+  await page.reload();
+  await expect(page.locator(".art-tile")).toHaveCount(FIXTURE.arts.length);
+  await expect(dialog).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
 // When the browser refuses to store the board the page says so and keeps saying so, instead of showing
 // a toast once; Retry writes the pending document as soon as storage works again.
 test("a refused save leaves a persistent banner and Retry clears it", async ({ page }) => {

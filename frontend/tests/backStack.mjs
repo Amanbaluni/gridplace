@@ -3,11 +3,12 @@ import assert from "node:assert/strict";
 // The back stack is a browser singleton (history has one popstate stream), so the test builds a small
 // fake window/history around it and imports the module after the globals exist.
 
-const windowListeners = { popstate: [], keydown: [] };
+const windowListeners = { popstate: [], keydown: [], pageshow: [] };
 const stack = [{ state: null }];
 let index = 0;
 let backCalls = 0;
 let pendingPops = 0;
+let silentBack = false;   // a back() that produces no popstate at all
 
 function popNow() {
   if (index <= 0) return;
@@ -22,10 +23,15 @@ globalThis.history = {
   get state() { return stack[index].state; },
   pushState(state) { stack.length = index + 1; stack.push({ state }); index += 1; },
   replaceState(state) { stack[index] = { state }; },
-  back() { backCalls += 1; pendingPops += 1; },
+  back() {
+    backCalls += 1;
+    if (silentBack) { index = Math.max(0, index - 1); return; }   // the entry is popped but no popstate is sent
+    pendingPops += 1;
+  },
 };
 const flushBack = () => { while (pendingPops > 0) { pendingPops -= 1; popNow(); } };
 const pressBack = () => { globalThis.history.back(); flushBack(); };
+const showPage = () => { for (const fn of windowListeners.pageshow) fn({ persisted: true }); };
 
 function escapeEvent(extra = {}) {
   return {
@@ -147,6 +153,27 @@ check("Esc with no open layers and modified Esc do nothing", () => {
   flushBack();
   assert.equal(guards(), 0);
   remove();
+});
+
+check("a back() that never answers cannot latch the mechanism for the session", () => {
+  // An app-closed layer asks history.back(), but the browser produces no popstate (no previous entry,
+  // or the guard was replaced). `waiting` used to stay set: the next Back press was taken for the
+  // missing answer, and no new guard was ever pushed.
+  silentBack = true;
+  openLayer(() => {})();          // the layer removes itself; its back() is never answered
+  assert.equal(pendingPops, 0, "no popstate is on its way");
+  silentBack = false;
+
+  showPage();                     // the page is shown again (a bfcache restore, or a reload)
+
+  let closed = 0;
+  const remove = openLayer(() => { closed += 1; });
+  assert.equal(guards(), 1, "a new layer gets its guard again");
+  pressBack();
+  assert.equal(closed, 1, "Back closes the layer instead of being swallowed");
+  assert.equal(guards(), 0);
+  remove();
+  assert.equal(guards(), 0);
 });
 
 console.log(`\n${passed} back-stack checks passed`);

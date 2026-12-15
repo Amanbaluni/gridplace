@@ -7,7 +7,7 @@
 
 export const REFRESH_MS = 60 * 1000;
 export const CHECK_MS = 5 * 1000;
-export const SLOTS = 6;
+const SLOTS = 6;
 
 // A stable slot per art id. The offset shifts that art's 60 s boundary, so only about a sixth of the
 // board refreshes at any one moment.

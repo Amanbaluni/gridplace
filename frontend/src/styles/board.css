@@ -3,21 +3,20 @@
 .board {
   position: relative; width: 100%; height: 100%; overflow: hidden; outline: none;   /* the arts show the selection, not the board */
   background-color: var(--bg);
-  background-image: linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+  background-image: linear-gradient(var(--grid-line) 1px, transparent 1px), linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
   background-size: 22px 22px;
   touch-action: none;                       /* fingers pan and pinch the board, never the page */
   -webkit-touch-callout: none; user-select: none;
 }
-.board[data-zoomed] { cursor: grab; }
+.board[data-zoomed], .board.pan-mode { cursor: grab; }
 .board[data-panning] { cursor: grabbing; }
 .board-view { position: absolute; inset: 0; transform-origin: 0 0; }
-.board.pan-mode, .board.pan-mode .art-tile { cursor: grab; }
 
 /* ---- drawn on screen, above the zoomed board (see Board.jsx). All of it appears only on hover, on a
    pick, or while dragging, and goes away by itself: nothing sits on the board at rest. ---- */
 .outline, .resize-handle, .name-tag, .guide { position: absolute; left: 0; top: 0; pointer-events: none; opacity: 0; }
 .outline { box-sizing: border-box; transform-origin: 0 0; will-change: transform; }
-.outline.hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 55%, transparent); transition: opacity var(--m-hover); }
+.outline.hover { box-shadow: var(--shadow-inset-light); transition: opacity var(--m-hover); }
 .outline.hover.on { opacity: 1; }
 .outline.hover.on.busy { opacity: 0; }
 
@@ -113,11 +112,10 @@
 }
 .status-icon {
   flex: none; width: 26px; height: 26px; display: grid; place-items: center; border-radius: var(--r-ctl);
-  background: var(--accent-soft); color: var(--accent-line);
 }
+.status-icon.is-accent { background: var(--accent-soft); color: var(--accent-line); }
 .status-icon.is-danger { background: var(--danger-soft); color: var(--danger); }
 .status-icon.is-warn { background: var(--warn-soft); color: var(--warn); }
-.status-icon.is-change { background: var(--change-soft); color: var(--change); }
 .status-icon .ic { width: 16px; height: 16px; }
 /* The text block owns the slack and may shrink; `min-width: 0` and `anywhere` keep a long unbroken name
    inside the plate instead of letting it run under the buttons. */
@@ -132,6 +130,9 @@
 .status-actions { display: flex; align-items: center; flex: none; flex-wrap: wrap; gap: 6px; margin-left: auto; }
 .status-actions .btn { min-height: 28px; height: 28px; padding: 0 10px; font-size: 11.5px; }
 .status-actions .btn.quiet { padding: 0 8px; }
+/* A notice waits until it is answered (a failed save, a deadline): it keeps the full width of the
+   rail and its text takes the slack, so its Export / Retry buttons stay at the right edge. */
+.notice-bar .status-text.is-single { flex: 1 1 200px; }
 /* A confirmed action can be its arrow alone: same square as the icon column, the name lives in the
    accessible label and the hover title. */
 .status-actions .btn.compact { width: 28px; padding: 0; }
@@ -305,7 +306,6 @@
   .dock { padding: 3px; gap: 2px; }
   .dock-btn { gap: 0; }
   .dock small { display: none; }
-  .dock-btn .ic { width: 19px; height: 19px; }
   .dock-btn.dock-context .ic { width: 20px; height: 20px; }
   .dock-btn.mode-btn::before, .dock-btn.is-on::before { left: 6px; right: 6px; bottom: 2px; }
   .dock-btn .badge { top: 3px; right: 3px; min-width: 11px; height: 11px; padding: 0 2px; border-radius: 2px; font-size: 7.5px; line-height: 11px; }

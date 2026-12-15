@@ -67,19 +67,32 @@ export function useBoardChrome({
 
   // The zoom level shows for a moment whenever it changes, then fades away on its own so nothing is
   // left sitting on the board. Clicking it (while it shows) zooms back out.
+  // The badge is a button only while it is on screen. When it fades it also stops being focusable,
+  // so Tab never lands on an invisible control and a screen reader is not told about a hidden one.
+  function paintBadge(badge, on) {
+    badge.classList.toggle("on", on);
+    badge.disabled = !on;
+    badge.tabIndex = on ? 0 : -1;
+    badge.setAttribute("aria-hidden", on ? "false" : "true");
+  }
+
   function syncBadge(v = view.get()) {
     const badge = badgeRef.current, board = latest.current.boardRef.current;
     if (!badge || !board) return;
     const zoomed = v.z > 1.001;
     board.toggleAttribute("data-zoomed", zoomed);
     const text = `${Math.round(v.z * 100)}%`;
-    if (zoomed && badge.textContent !== text) {
+    if (zoomed && (!badge.classList.contains("on") || badge.textContent !== text)) {
       badge.textContent = text;
-      badge.classList.add("on");
+      paintBadge(badge, true);
       clearTimeout(badgeTimer.current);
-      badgeTimer.current = setTimeout(() => badge.classList.remove("on"), 1600);
+      badgeTimer.current = setTimeout(() => paintBadge(badge, false), 1600);
     }
-    if (!zoomed) { clearTimeout(badgeTimer.current); badge.classList.remove("on"); badge.textContent = ""; }
+    if (!zoomed) {
+      clearTimeout(badgeTimer.current);
+      badge.textContent = "";
+      paintBadge(badge, false);
+    }
   }
 
   // An art's name, shown for a moment in the status rail (keyboard moves, list picks, zooming in).

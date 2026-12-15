@@ -23,6 +23,13 @@ export function markThumbSourceReady(id, canvas) {
   if (entry?.canvas === canvas) entry.ready = true;
 }
 
+// The canvas is about to be resized (which clears it) or cleared: until the next complete draw there
+// is nothing safe to copy, so the drawer keeps its placeholder instead of snapshotting a blank.
+export function markThumbSourceStale(id, canvas) {
+  const entry = sources.get(id);
+  if (entry?.canvas === canvas) entry.ready = false;
+}
+
 // The entry for an art, or null when its tile is not mounted. Callers check `ready` before an
 // automatic snapshot and only check the canvas size when the user asks for a fresh one.
 export function getThumbSource(id) {

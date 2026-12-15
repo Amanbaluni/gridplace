@@ -43,18 +43,21 @@ function Board({ arts, tracked, tree, mode, ratio, seed, firstRun, highlightedId
   const touchStart = useRef(null);     // where and when a finger went down, to tell a swipe from a slow drag
   const press = useRef(null);          // a press on an art that may turn out to be a click
   const renders = useRef(0);           // proves a gesture paints without re-rendering React (read by e2e)
-  renders.current++;
   const frame = useRef(0);
   const hover = useRef({ id: null });
-  const overlay = useRef({});          // outline / handle / name tag elements
+  const overlay = useRef({ handles: {} });   // outline / handle / name tag elements, filled by OverlayLayer
   const refocus = useRef(null);        // after the window changes shape: { id, until } the art to keep in view
   const grips = useRef(null);          // touch screens: the art whose resize grips are showing
   const longPress = useRef(0);
   const liveRef = useRef(null);        // { tree, dragId, resizeId, guides } while a gesture is in progress
   const artsRef = useRef(arts);
-  artsRef.current = arts;
   const ghostRef = useRef(null);       // where the dragged art will land
   const guideRefs = useRef([]);        // the snap-guide elements (a small pool, reused)
+
+  // Both counters are committed state, not render-body writes: under StrictMode a render may be
+  // replayed or discarded, and then `data-renders` would not measure commits any more.
+  useLayoutEffect(() => { renders.current++; });
+  useLayoutEffect(() => { artsRef.current = arts; });
 
   const artById = useMemo(() => new Map(arts.map((a) => [a._id, a])), [arts]);
   const aspects = useMemo(() => aspectMap(arts), [arts]);
@@ -536,8 +539,24 @@ function Board({ arts, tracked, tree, mode, ratio, seed, firstRun, highlightedId
   const classes = ["board", `mode-${mode}`];
   if (ctrlHeld) classes.push("pan-mode");
 
-  const setOverlay = (key) => (el) => { overlay.current[key] = el; };
-  const setHandle = (corner) => (el) => { overlay.current.handles = { ...overlay.current.handles, [corner]: el }; };
+  // The overlay and grip refs are filled once and reused: `OverlayLayer` puts one callback on each
+  // element, so a re-render must not hand it a new function (React would detach and re-attach every
+  // ref, and a guide sync landing in that window would find an empty slot).
+  const setOverlay = useMemo(() => ({
+    hover: (el) => { overlay.current.hover = el; },
+    select: (el) => { overlay.current.select = el; },
+    tag: (el) => { overlay.current.tag = el; },
+  }), []);
+  const setHandle = useMemo(() => ({
+    tl: (el) => { overlay.current.handles.tl = el; },
+    tr: (el) => { overlay.current.handles.tr = el; },
+    bl: (el) => { overlay.current.handles.bl = el; },
+    br: (el) => { overlay.current.handles.br = el; },
+  }), []);
+  const setGuide = useMemo(
+    () => Array.from({ length: GUIDE_POOL }, (_, i) => (el) => { guideRefs.current[i] = el; }),
+    [],
+  );
 
   return (
     <div className="board-wrap">
@@ -572,12 +591,21 @@ function Board({ arts, tracked, tree, mode, ratio, seed, firstRun, highlightedId
           />
         </div>
 
-        <OverlayLayer setOverlay={setOverlay} setHandle={setHandle} guides={guideRefs} guideCount={GUIDE_POOL} />
+        <OverlayLayer setOverlay={setOverlay} setHandle={setHandle} setGuide={setGuide} guideCount={GUIDE_POOL} />
 
-        {arts.length === 0 && <EmptyState onAdd={onAdd} hints={firstRun} />}
       </div>
 
-      <button ref={badgeRef} className="zoom-reset" aria-label="Show whole board" onClick={() => glideTo(WHOLE_BOARD)} />
+      {arts.length === 0 && <EmptyState onAdd={onAdd} hints={firstRun} />}
+
+      <button
+        ref={badgeRef}
+        className="zoom-reset"
+        aria-label="Show whole board"
+        onClick={() => glideTo(WHOLE_BOARD)}
+        disabled
+        tabIndex={-1}
+        aria-hidden="true"
+      />
 
     </div>
   );

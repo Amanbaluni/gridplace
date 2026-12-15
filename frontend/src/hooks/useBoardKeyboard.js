@@ -78,8 +78,10 @@ export function useBoardKeyboard({
         return;
       }
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
-      // leave typing, dialogs, and the buttons / list around the board to the browser
-      if (e.target.closest?.("input, textarea, select, [contenteditable], .modal, .dock-zone, .panel")) return;
+      // Leave typing, dialogs and every control around the board to the browser. `button, a` matter
+      // most: once an art has been picked, Enter used to be swallowed by the zoom and the question in
+      // the status rail (or a failing save's Export/Retry) could not be answered from the keyboard.
+      if (e.target.closest?.("input, textarea, select, [contenteditable], button, a, [role='button'], .modal, .status-rail, .dock-zone, .panel")) return;
       if (document.querySelector(".modal-backdrop")) return;
       if (e.key === "Tab") {
         // Tab steps through the arts only while the board itself has the keyboard; at the first or last

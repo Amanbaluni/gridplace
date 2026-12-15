@@ -94,11 +94,25 @@ function PanelThumb({ id, name, open }) {
   );
 }
 
+// "Last saved 14:32" — with a date when the save was not today. This is the only place the app
+// reads the document's `updatedAt`, so the field says whether this browser really has the board.
+function savedLabel(at) {
+  if (!Number.isFinite(at)) return null;
+  const date = new Date(at);
+  if (Number.isNaN(date.getTime())) return null;
+  const pad = (n) => String(n).padStart(2, "0");
+  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  const sameDay = date.toDateString() === new Date().toDateString();
+  return sameDay ? `Last saved ${time}` : `Last saved ${date.toLocaleDateString([], { day: "numeric", month: "short" })}, ${time}`;
+}
+
 // One ruled row per art: a thumbnail, the name, one line of metadata, and the delete button. The
 // selection is a fill on the row plus an accent edge on the thumbnail — no coloured stripe down the
 // side. The thumbnail updates itself from the board, so it is a button of its own beside the name
 // (never nested): clicking the name selects the art, clicking the picture refreshes it.
-export default function MyArtsPanel({ open, arts, selectedId, undoNote, onUndo, onSelect, onDelete, onDeleteAll, onClose }) {
+export default function MyArtsPanel({ open, arts, selectedId, savedAt, undoNote, onUndo, onSelect, onDelete, onDeleteAll, onClose }) {
+  const saved = savedLabel(savedAt);
+  const hasFoot = undoNote || arts.length > 0 || saved;
   return (
     <aside className={open ? "panel open" : "panel"} aria-hidden={!open} aria-label="My arts">
       <div className="panel-head">
@@ -123,7 +137,7 @@ export default function MyArtsPanel({ open, arts, selectedId, undoNote, onUndo, 
           ))}
         </ul>
       )}
-      {(undoNote || arts.length > 0) && (
+      {hasFoot && (
         <div className="panel-foot">
           {undoNote && (
             <button className="panel-undo" onClick={onUndo}>
@@ -135,6 +149,7 @@ export default function MyArtsPanel({ open, arts, selectedId, undoNote, onUndo, 
               <TrashIcon /><span>Delete all arts</span>
             </button>
           )}
+          {saved && <p className="panel-saved" title={new Date(savedAt).toLocaleString()}>{saved}</p>}
         </div>
       )}
     </aside>

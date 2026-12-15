@@ -3,20 +3,21 @@
 // the snap guides.
 //
 // Like the ghost, the guides are always mounted (hidden) and positioned by DragSession, so a drag
-// never has to re-render React for them.
+// never has to re-render React for them. The ref maps are stable (see Board.jsx), so a re-render
+// never detaches the elements.
 const CORNERS = ["tl", "tr", "bl", "br"];   // top-left, top-right, bottom-left, bottom-right: each can resize the art
 
-export default function OverlayLayer({ setOverlay, setHandle, guides, guideCount }) {
+export default function OverlayLayer({ setOverlay, setHandle, setGuide, guideCount }) {
   return (
     <>
-      <div className="outline hover" ref={setOverlay("hover")} />
-      <div className="outline select" ref={setOverlay("select")} />
+      <div className="outline hover" ref={setOverlay.hover} />
+      <div className="outline select" ref={setOverlay.select} />
       {CORNERS.map((corner) => (
-        <div key={corner} className="resize-handle" data-corner={corner} ref={setHandle(corner)} aria-hidden="true" />
+        <div key={corner} className="resize-handle" data-corner={corner} ref={setHandle[corner]} aria-hidden="true" />
       ))}
-      <div className="name-tag" ref={setOverlay("tag")} />
+      <div className="name-tag" ref={setOverlay.tag} />
       {Array.from({ length: guideCount }, (_, i) => (
-        <div key={i} className="guide" hidden ref={(el) => { guides.current[i] = el; }} />
+        <div key={i} className="guide" hidden ref={setGuide[i]} />
       ))}
     </>
   );

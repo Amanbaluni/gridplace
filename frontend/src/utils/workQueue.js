@@ -26,6 +26,9 @@ export function createWorkQueue({
     const start = now();
     while (jobs.length && now() - start < sliceMs) {
       try { jobs.shift()(); } catch (error) { console.error(error); }
+      // A job can start a gesture (`holdWork`) halfway through a slice; the rest of the slice must
+      // wait for it rather than land in the middle of a pan or zoom.
+      if (holdUntil > now()) break;
     }
     if (jobs.length) kick();
   }

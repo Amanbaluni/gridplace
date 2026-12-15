@@ -323,6 +323,70 @@ test("a missing tile that loads later is a baseline, not a change", async ({ pag
   expect(errors).toEqual([]);
 });
 
+// A burst of repaints is coalesced: one frame waits for its comparison and a newer one replaces it,
+// so a refresh wave can never line up a picture per repaint. Nothing is lost by dropping the waiting
+// frame, because the newest picture is compared against the same old baseline.
+test("a burst of frames is coalesced into one comparison", async ({ page }) => {
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto(origin);
+
+  const result = await page.evaluate(async () => {
+    const { createChangeTracker } = await import("/changeTracker.js");
+    const { pendingWork } = await import("/workQueue.js");
+    const idle = async () => {
+      const deadline = performance.now() + 20_000;
+      while (pendingWork() > 0) {
+        if (performance.now() > deadline) throw new Error("work queue did not drain");
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    };
+
+    const W = 200, H = 100;
+    const art = document.createElement("canvas");
+    art.width = W;
+    art.height = H;
+    const ctx = art.getContext("2d");
+    const area = { x: 0, y: 0, w: W, h: H };
+    const background = "rgb(40, 80, 120)";
+
+    ctx.fillStyle = background;
+    ctx.fillRect(0, 0, W, H);
+    const tracker = createChangeTracker();
+    tracker.recordFrame(art, 1, [area], []);   // the baseline
+    await idle();
+
+    // A square that appears and disappears again before the comparison gets its turn.
+    ctx.fillStyle = "rgb(255, 255, 255)";
+    ctx.fillRect(20, 20, 30, 30);
+    tracker.recordFrame(art, 2, [area], []);
+    const afterSecond = tracker.stats();
+    ctx.fillStyle = background;
+    ctx.fillRect(20, 20, 30, 30);
+    tracker.recordFrame(art, 3, [area], []);
+    const afterThird = tracker.stats();
+    await idle();
+
+    const overlay = tracker.overlay;
+    const { data } = overlay.getContext("2d").getImageData(0, 0, overlay.width, overlay.height);
+    let marked = 0;
+    for (let p = 0; p < data.length; p += 4) {
+      if (data[p + 1] > 150 && data[p + 2] > 150) marked++;
+    }
+    const atEnd = tracker.stats();
+    tracker.dispose();
+
+    return { afterSecond, afterThird, atEnd, marked, queueLeft: pendingWork() };
+  });
+
+  expect(result.afterSecond.pending, "one frame waits, never a queue of them").toBe(1);
+  expect(result.afterThird.pending, "the newer frame replaced it").toBe(1);
+  expect(result.atEnd).toEqual({ pending: 0, running: false, baseline: 1 });
+  expect(result.marked, "the dropped frame is not compared, so nothing is marked").toBe(0);
+  expect(result.queueLeft).toBe(0);
+  expect(errors).toEqual([]);
+});
+
 test.describe("mobile profile", () => {
   // High-DPR phone rendering; the tracker is resolution-independent, so the same answers must hold.
   test.use({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true });

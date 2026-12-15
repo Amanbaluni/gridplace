@@ -5,9 +5,9 @@
 //
 // Install is best effort per file: one unreachable icon or asset must not stop the worker from
 // installing, or a flaky network would leave the app with no offline support at all.
-const CACHE = "gridplace-v5";
+const CACHE = "gridplace-v6";
 const SHELL = [
-  "/", "/offline.html", "/manifest.webmanifest", "/favicon.svg",
+  "/", "/offline.html", "/offline.css", "/manifest.webmanifest", "/favicon.svg",
   "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png",
   "/fonts/pixelify-sans-600.woff2",
 ];
@@ -15,7 +15,7 @@ const MAX_ASSETS = 12;   // hashed files kept; every deploy adds new ones, so th
 
 const OFFLINE_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Gridplace is offline</title>
-<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0a111c;color:#f0f5ff;font:16px/1.5 system-ui,sans-serif;text-align:center;padding:24px}p{color:#a3b3cc;max-width:36ch}</style>
+<link rel="stylesheet" href="/offline.css">
 </head><body><main><h1>Gridplace is offline</h1><p>Your saved board is still in this browser. Open the app again when the connection is back.</p></main></body></html>`;
 const offlineResponse = () => new Response(OFFLINE_HTML, { headers: { "Content-Type": "text/html; charset=utf-8" } });
 
@@ -96,7 +96,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith((async () => {
       try {
         const response = await fetch(request);
-        remember("/", response);
+        event.waitUntil(remember("/", response));
         return response;
       } catch {
         return (await caches.match("/")) || (await caches.match("/offline.html")) || offlineResponse();
@@ -111,7 +111,7 @@ self.addEventListener("fetch", (event) => {
       if (hit) return hit;
       try {
         const response = await fetch(request);
-        remember(request, response);
+        event.waitUntil(remember(request, response));
         return response;
       } catch {
         return Response.error();   // an uncached shell file offline: let the browser show the miss

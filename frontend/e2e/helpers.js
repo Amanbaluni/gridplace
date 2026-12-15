@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect } from "@playwright/test";
 import { KEEP_MS } from "../src/services/persistence.js";
+import { TILE_HOST } from "../src/services/tileService.js";
 import { solidPng } from "./png.mjs";
 
 // The real board (32 arts, ratio 1.9607…), kept as a permanent fixture. Tests import it or seed it
@@ -14,7 +15,7 @@ const TILE = solidPng(1000, 1000, [93, 163, 102]);   // an opaque tile the canva
 // between refreshes, the way a real edit on wplace changes a tile. `onRequest` sees every URL the page
 // asks for, which is how e2e/tiles.spec.js counts and orders requests.
 export async function stubTiles(page, tile = () => TILE, onRequest = null) {
-  await page.route("https://backend.wplace.live/files/**", (route) => {
+  await page.route(`${TILE_HOST}/files/**`, (route) => {
     onRequest?.(route.request().url());
     return route.fulfill({ status: 200, contentType: "image/png", body: tile() });
   });
@@ -62,13 +63,13 @@ export async function openSecondTab(page) {
 // The art canvas and the change overlay are then not cross-origin, so a test can read their pixels;
 // the pixels drawn are the same either way.
 export async function openBoardReadable(page, board, tileFor) {
-  await page.addInitScript(({ saved, at }) => {
+  await page.addInitScript(({ saved, at, host }) => {
     const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src");
     Object.defineProperty(HTMLImageElement.prototype, "src", {
       configurable: true,
       get: src.get,
       set(value) {
-        src.set.call(this, String(value).replace("https://backend.wplace.live", location.origin));
+        src.set.call(this, String(value).replace(host, location.origin));
       },
     });
     if (sessionStorage.getItem("gridplace-e2e-seeded") === "1") return;
@@ -76,7 +77,7 @@ export async function openBoardReadable(page, board, tileFor) {
     localStorage.setItem("gridplace-board", JSON.stringify(saved));
     localStorage.setItem("gridplace-expires", String(at));
     sessionStorage.setItem("gridplace-e2e-seeded", "1");
-  }, { saved: board, at: Date.now() + KEEP_MS });
+  }, { saved: board, at: Date.now() + KEEP_MS, host: TILE_HOST });
   await page.route("**/files/s0/tiles/**", (route) =>
     route.fulfill({ status: 200, contentType: "image/png", body: tileFor(new URL(route.request().url()).pathname) }));
   await page.goto("/");

@@ -15,7 +15,7 @@ const GUIDE_POOL = 4;         // one move or resize never asks for more than two
 
 // The rectangle every art gets from a layout tree, in board pixels: the same maths Board uses for a
 // settled layout, so a dropped art stays exactly where the drag left it.
-export function tileTargets(tree, arts, size) {
+function tileTargets(tree, arts, size) {
   const out = new Map();
   if (!tree) return out;
   const cells = computeRects(tree);
@@ -68,16 +68,14 @@ function placeGuides(elements, guides, view, size, ratio) {
 export function createDragSession({ els, liveRef, targets, view, sizeRef, artsRef, reducedRef, ghost, guides, applyGeometry, syncOverlays }) {
   let active = null;   // { id, kind, base } for the gesture in progress
 
-  function begin(id, kind) {
-    if (active) return;
-    active = { id, kind, base: targets.current };
-    els.current.get(id)?.classList.toggle("dragging", kind === "move");
-  }
-
   // Paint the tree the layout engine found for this frame: everything except the dragged art glides
-  // to its new place, the ghost shows where it lands, the guides show the edges it snapped to.
+  // to its new place, the ghost shows where it lands, the guides show the edges it snapped to. The
+  // first paint of a gesture also starts it and lifts the art, so there is no separate begin step.
   function paint(tree, { id, kind, guides: bands = [], ratio }) {
-    if (!active) begin(id, kind);
+    if (!active) {
+      active = { id, kind, base: targets.current };
+      els.current.get(id)?.classList.toggle("dragging", kind === "move");
+    }
     liveRef.current = {
       tree,
       dragId: kind === "move" ? id : null,
@@ -111,7 +109,7 @@ export function createDragSession({ els, liveRef, targets, view, sizeRef, artsRe
     syncOverlays();
   }
 
-  return { begin, paint, end, tree: () => liveRef.current?.tree ?? null };
+  return { paint, end };
 }
 
 export { GUIDE_POOL };

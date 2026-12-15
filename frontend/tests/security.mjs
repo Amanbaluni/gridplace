@@ -1,6 +1,8 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { join } from "node:path";
+import { join, sep } from "node:path";
+import { CHANGE_TINT_FALLBACK } from "../src/utils/changeTracker.js";
+import { TILE_HOST } from "../src/services/tileService.js";
 
 // Phase 7 — the parts of the security posture that can be checked without a Vercel deployment:
 // the headers file, the self-hosted font, no third-party font link, no React inline styles (so
@@ -26,7 +28,10 @@ ok(csp.includes("default-src 'self'"), "CSP defaults to self");
 ok(csp.includes("script-src 'self'"), "CSP scripts are same-origin only");
 ok(csp.includes("style-src 'self'") && !csp.includes("'unsafe-inline'"), "CSP styles are same-origin, without unsafe-inline");
 ok(csp.includes("font-src 'self'") && !csp.includes("fonts.gstatic.com"), "fonts are self-hosted");
-ok(/img-src 'self' data: https:\/\/backend\.wplace\.live(;|$)/.test(csp) && !csp.includes("blob:"), "images: self, data: and wplace only");
+// The CSP's image allowance and the tile host are one fact kept in two files: the host is imported
+// here so a change to either side fails the suite instead of silently tainting every tile.
+const imgSrc = (csp.match(/img-src ([^;]*)/) || [])[1]?.trim() || "";
+ok(imgSrc === `'self' data: ${TILE_HOST}`, `images: self, data: and ${TILE_HOST} only (found "${imgSrc}")`);
 ok(csp.includes("connect-src 'self'"), "connections stay on this origin");
 ok(csp.includes("object-src 'none'") && csp.includes("base-uri 'none'") && csp.includes("form-action 'none'") && csp.includes("frame-ancestors 'none'"), "CSP blocks plugins, base changes, forms and framing");
 ok(header("Cross-Origin-Opener-Policy") === "same-origin", "COOP is same-origin");
@@ -46,8 +51,44 @@ const tokens = read("src/styles/tokens.css");
 ok(/@font-face[\s\S]*font-family:\s*"Pixelify Sans"[\s\S]*font-display:\s*swap/.test(tokens), "tokens.css defines the self-hosted face with font-display: swap");
 ok(!/local\(/.test(tokens), "the face does not trust a local font");
 
+// Touch and motion are browser settings, not app decoration: the board alone claims `touch-action`
+// (so the page can still be pinch-zoomed), and reduced motion stills the loading sweep instead of
+// running it for ever.
+const boardCss = read("src/styles/board.css");
+ok(!/html\s*,\s*body\s*\{[^}]*touch-action/.test(tokens), "no global touch-action: the page keeps pinch-zoom");
+ok(/\.board\s*\{[^}]*touch-action:\s*none/.test(boardCss), "the board itself still claims touch input");
+const reduce = (tokens.match(/@media \(prefers-reduced-motion: reduce\) \{([\s\S]*?)\n\}/) || [])[1] || "";
+ok(/\.spinner[^{]*\{[^}]*infinite/.test(reduce), "reduced motion keeps the spinner turning");
+ok(/\.art-tile\.loading::after[^{]*\{[^}]*animation:\s*none/.test(reduce), "and stills the loading sweep");
+
+// The tracker tints changed pixels from `--change`; the fallback it uses where there is no document
+// has to be the same colour, or the board would show one tint and the tests another.
+const asRgb = (value) => {
+  const text = value.trim();
+  const hex = text.match(/^#([0-9a-f]{6})$/i);
+  if (!hex) return text;
+  const n = parseInt(hex[1], 16);
+  return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
+};
+const changeToken = (tokens.match(/--change:\s*([^;]+);/) || [])[1] || "";
+ok(asRgb(changeToken) === CHANGE_TINT_FALLBACK, `tokens.css --change is the tracker's tint (found "${changeToken.trim()}")`);
+
 // CSP `style-src 'self'` covers <style> and style attributes. React's `style={{}}` would be the one
 // construct that needs 'unsafe-inline'; everything must go through a class or the CSSOM instead.
+// The same walk rejects the other ways to build markup or run text as code, which the CSP only
+// partly covers: one of them appearing is a review decision, not an accident of a regex.
+const HTML_SINKS = [
+  [/style=\{\{/, "React inline style"],
+  [/dangerouslySetInnerHTML/, "dangerouslySetInnerHTML"],
+  [/\.innerHTML\s*=/, "innerHTML assignment"],
+  [/\.outerHTML\s*=/, "outerHTML assignment"],
+  [/\.insertAdjacentHTML\s*\(/, "insertAdjacentHTML"],
+  [/\beval\s*\(/, "eval"],
+  [/new\s+Function\s*\(/, "new Function"],
+  [/javascript:/, "javascript: URL"],
+  [/document\.write\s*\(/, "document.write"],
+];
+
 function walk(dir) {
   const out = [];
   for (const name of readdirSync(dir)) {
@@ -57,11 +98,38 @@ function walk(dir) {
   }
   return out;
 }
-const offenders = walk(join(root, "src")).filter((path) => /style=\{\{/.test(readFileSync(path, "utf8")));
-ok(offenders.length === 0, `no React inline styles (${offenders.map((p) => p.slice(root.length)).join(", ") || "none"})`);
+
+const sources = walk(join(root, "src"));
+const offenders = [];
+for (const path of sources) {
+  const text = readFileSync(path, "utf8");
+  for (const [pattern, label] of HTML_SINKS) {
+    if (pattern.test(text)) offenders.push(`${path.slice(root.length)} (${label})`);
+  }
+}
+ok(offenders.length === 0, `no markup or code-injection sinks (${offenders.join(", ") || "none"})`);
+
+// Every persistent key lives under the app's prefix, so `wipeSaved()` clears this app's data and
+// nothing else that shares the origin.
+const services = sources.filter((path) => path.includes(`${sep}services${sep}`));
+const keys = [];
+for (const path of services) {
+  const text = readFileSync(path, "utf8");
+  for (const match of text.matchAll(/(?:local|session)Storage\.(?:getItem|setItem|removeItem)\(\s*["'`]([^"'`]+)/g)) {
+    if (!match[1].startsWith("gridplace-")) keys.push(`${path.slice(root.length)}: ${match[1]}`);
+  }
+}
+ok(keys.length === 0, `every storage key in src/services is prefixed (${keys.join(", ") || "all prefixed"})`);
 
 const sw = read("public/sw.js");
+ok((sw.match(/event\.waitUntil\(remember\(/g) || []).length === 2, "both cache writes are inside event.waitUntil");
+ok(!/^\s+remember\(/m.test(sw), "no fire-and-forget cache write");
 ok(sw.includes("/offline.html"), "the service worker caches the offline page");
+ok(sw.includes("/offline.css"), "and the stylesheet it needs (style-src 'self')");
+const offline = read("public/offline.html");
+ok(/<link rel="stylesheet" href="\/offline\.css"/.test(offline), "the offline page loads /offline.css");
+ok(!/<style[\s>]/i.test(offline), "the offline page carries no inline styles under the CSP");
+ok(!/<style[\s>]/i.test(sw), "the offline fallback carries no inline styles either");
 ok(sw.includes("/fonts/pixelify-sans-600.woff2"), "the service worker caches the font");
 ok(/url\.origin !== self\.location\.origin/.test(sw), "the service worker leaves other origins (wplace tiles) alone");
 ok(/Promise\.allSettled/.test(sw), "install tolerates an unreachable file");

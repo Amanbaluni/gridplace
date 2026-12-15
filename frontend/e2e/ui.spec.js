@@ -369,7 +369,7 @@ test("delete all is one centred line at 390px", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test("my arts thumbnails copy the board canvases and never ask for a tile", async ({ page }) => {
+test("my arts thumbnails copy the board canvases and never ask for a tile", async ({ page, context }) => {
   const errors = watchErrors(page);
   const requests = [];
   await openSeededBoard(page, { board: FIXTURE, onTileRequest: (url) => requests.push(url) });
@@ -377,10 +377,17 @@ test("my arts thumbnails copy the board canvases and never ask for a tile", asyn
   await expect.poll(() => page.evaluate(() =>
     [...document.querySelectorAll(".art-tile")].filter((tile) => !tile.hidden && tile.classList.contains("loading")).length,
   ), { timeout: 30_000 }).toBe(0);
+  // The background refresh wave is not what this test measures, and it can fire while the drawer is
+  // open. Going offline pauses it, so the count below only moves if a thumbnail asks for a tile.
+  await context.setOffline(true);
+  await page.waitForTimeout(250);   // let a wave that had already started finish
   const painted = requests.length;
 
   await page.locator(".dock-handle").hover();
   await page.getByRole("button", { name: "My arts" }).click();
+
+  // The drawer names when this browser last saved the board (the document's updatedAt).
+  await expect(page.locator(".panel-saved")).toHaveText(/^Last saved \d{2}:\d{2}/);
 
   // Every row takes its picture from the board canvas already on screen.
   await expect(page.locator(".panel-thumb.is-ready")).toHaveCount(FIXTURE.arts.length);
@@ -391,9 +398,21 @@ test("my arts thumbnails copy the board canvases and never ask for a tile", asyn
   const size = await thumb.locator("canvas").evaluate((canvas) => [canvas.width, canvas.height]);
   expect(size).toEqual([88, 88]);
 
-  // A click recaptures the current canvas, with the loading state visible in between.
+  // A click recaptures the current canvas, with the loading state visible in between. The state is
+  // only 180 ms long, so it is observed rather than raced from a second round trip.
+  const sawLoading = page.evaluate(() => new Promise((resolve) => {
+    const el = document.querySelector(".panel-thumb");
+    if (el.classList.contains("is-loading")) { resolve(true); return; }
+    const observer = new MutationObserver(() => {
+      if (!el.classList.contains("is-loading")) return;
+      observer.disconnect();
+      resolve(true);
+    });
+    observer.observe(el, { attributes: true, attributeFilter: ["class"] });
+    setTimeout(() => { observer.disconnect(); resolve(false); }, 5000);
+  }));
   await thumb.click();
-  await expect(thumb).toHaveClass(/is-loading/);
+  expect(await sawLoading, "the row says it is copying the canvas").toBe(true);
   await expect(thumb).not.toHaveClass(/is-loading/);
   expect(requests.length, "refreshing a thumbnail asks wplace for nothing").toBe(painted);
   expect(errors).toEqual([]);

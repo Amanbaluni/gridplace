@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { locateArt } from "../utils/artLocation.js";
 import { planAdditions } from "../utils/artDuplicates.js";
 import { drawThumb } from "../utils/tileDrawing.js";
+import { versionFor } from "../services/tileRefresh.js";
 import { MAX_BOARD_ARTS, MAX_BOARD_PIXELS, MAX_FILE_ARTS, MAX_NAME_LENGTH } from "../board/model/limits.js";
 import { splitByRoom } from "../utils/artValidation.js";
 import { CloseIcon, UploadIcon } from "./Icons.jsx";
@@ -56,7 +57,9 @@ const importedRow = (art) => ({ key: nextKey++, fileName: art.name, size: null, 
 function Thumb({ art }) {
     const ref = useRef(null);
     useEffect(() => {
-        if (ref.current) drawThumb(ref.current, art);
+        // An art from a backup already has an id, so its slot is known: the list then shows the same
+        // picture as the board instead of a second, unversioned copy of the same tile.
+        if (ref.current) drawThumb(ref.current, art, art._id ? versionFor(art._id) : "");
     }, [art]);
     return <canvas ref={ref} className="upload-thumb" />;
 }

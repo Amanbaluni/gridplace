@@ -2,12 +2,12 @@
 // cells it covers instead of at every art. This is what keeps dragging smooth with hundreds of arts.
 
 import { clamp, overlaps } from "../../../utils/geometry.js";
-import { H } from "./trees.js";
+import { DEFAULT_BOARD_RATIO, H } from "./trees.js";
 
 const GRID_COLS = 24, GRID_ROWS = 14;
 
 export class Space {
-  constructor(entries = [], W = 16 / 9) {
+  constructor(entries = [], W = DEFAULT_BOARD_RATIO) {
     this.W = W;
     this.map = new Map();
     this.cells = new Map();

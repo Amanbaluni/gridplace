@@ -25,7 +25,10 @@ const FILE_MESSAGES = {
 // Checks the text of an exported file and returns { arts, layout, ratio }. Throws an Error with a
 // message the user can read if the file can't be used, so nothing is changed by a bad file.
 export function parseBoardFile(text) {
-  if (typeof text !== "string" || text.length > MAX_FILE_BYTES) throw new Error("This file is too large.");
+  if (typeof text !== "string") throw new Error("This file is too large.");
+  // MAX_FILE_BYTES is a byte cap, so the string is measured as UTF-8: a string of multi-byte
+  // characters can look short in code units and still be three times that in bytes.
+  if (new TextEncoder().encode(text).length > MAX_FILE_BYTES) throw new Error("This file is too large.");
   let data;
   try {
     data = JSON.parse(text);
@@ -56,12 +59,17 @@ export async function readBoardFile(file) {
   return parseBoardFile(await file.text());
 }
 
-// Hands `text` to the browser as a downloaded JSON file called `fileName`.
+// Hands `text` to the browser as a downloaded JSON file called `fileName`. The anchor has to be in
+// the document for the click to count in every browser (Safari ignores a detached one), and it is
+// removed again so a page full of exports leaves no nodes behind.
 export function downloadJson(text, fileName) {
   const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
   const link = document.createElement("a");
   link.href = url;
   link.download = fileName;
+  link.rel = "noopener";
+  document.body.append(link);
   link.click();
+  link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

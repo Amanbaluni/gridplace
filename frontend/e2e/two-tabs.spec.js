@@ -19,8 +19,11 @@ test("a newer board from another tab is adopted with the tab's name and can be u
   await expect(tab2.locator(".art-tile")).toHaveCount(0);
 
   await expect(page.locator(".art-tile")).toHaveCount(0);
-  const notice = page.getByRole("alertdialog", { name: "Board replaced by Tab 2" });
+  // A notice in the rail, not a dialog (5.4): it announces the replacement politely and offers the
+  // undo without claiming focus it does not keep.
+  const notice = page.getByRole("group", { name: "Board replaced by Tab 2" });
   await expect(notice).toBeVisible();
+  await expect(notice).toHaveAttribute("aria-live", "polite");
   await expect(notice).toContainText("Undo brings back this tab's version");
 
   // Undo is memory only and re-saves this tab's version, so the board comes back and stays saved.

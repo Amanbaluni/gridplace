@@ -17,7 +17,7 @@ export const DiffIcon = () => <svg {...base}><rect x="4.5" y="7.5" width="12" he
 // Files: the folder a board goes out of or comes into
 export const FolderIcon = () => <svg {...base}><path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h3.8a1.5 1.5 0 0 1 1.06.44L11.4 8h7.6a1.5 1.5 0 0 1 1.5 1.5V18a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18z" /></svg>;
 
-// Import / export: a tray with an arrow leaving or arriving it
+// Delete: a bin with its lid
 export const TrashIcon = () => <svg {...base}><path d="M4 7h16M10 11v6M14 11v6" /><path d="M6.5 7 7.4 19a1 1 0 0 0 1 1h7.2a1 1 0 0 0 1-1L17.5 7" /><path d="M9 7V4.5h6V7" /></svg>;
 export const CloseIcon = () => <svg {...base}><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg>;
 export const UploadIcon = () => <svg {...base}><path d="M12 16V4M12 4 7.5 8.5M12 4l4.5 4.5" /><path d="M4 16v3.5h16V16" /></svg>;

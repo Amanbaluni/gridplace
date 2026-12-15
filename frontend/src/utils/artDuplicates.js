@@ -3,7 +3,7 @@ const SPOT_FIELDS = ["tx", "ty", "px", "py", "width", "height"];
 export const sameSpot = (a, b) => SPOT_FIELDS.every((field) => a[field] === b[field]);
 
 // `name` if nobody has it yet, otherwise "name (2)", "name (3)", ... (names compare ignoring case)
-export function uniqueName(name, taken) {
+function uniqueName(name, taken) {
   const used = new Set([...taken].map((n) => n.toLowerCase()));
   if (!used.has(name.toLowerCase())) return name;
   for (let n = 2; ; n++) {

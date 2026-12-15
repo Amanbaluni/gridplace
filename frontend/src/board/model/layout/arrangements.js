@@ -6,7 +6,9 @@
 // exactly like computeRects. The box of every art has the art's own shape, so nothing is stretched
 // and nothing is cropped. All of this is pure maths: no DOM, so it can be tested in node.
 
-import { EPS, carve, clamp, overlaps } from "../../../utils/geometry.js";
+import { EPS, carve, clamp } from "../../../utils/geometry.js";
+import { Space } from "./spatialIndex.js";
+import { H } from "./trees.js";
 
 // every arrangement the board knows, in the order the dock cycles through them
 export const MODE_IDS = ["grid", "sorted", "collage", "free"];
@@ -43,7 +45,7 @@ export function gridLayout(items, W) {
   for (let cols = 1; cols <= n; cols++) {
     const rows = Math.ceil(n / cols);
     const cw = (W - 2 * M - (cols - 1) * G) / cols;
-    const ch = (1 - 2 * M - (rows - 1) * G) / rows;
+    const ch = (H - 2 * M - (rows - 1) * G) / rows;
     if (cw <= 0 || ch <= 0) continue;
     let score = 0;
     for (const it of items) {
@@ -52,6 +54,10 @@ export function gridLayout(items, W) {
     }
     if (!best || score > best.score + EPS) best = { cols, rows, cw, ch, score };
   }
+
+  // A board narrower than its own margins has no grid that fits; nothing is better than a throw
+  // during render.
+  if (!best) return out;
 
   const { cols, rows, cw, ch } = best;
   items.forEach((it, i) => {
@@ -86,7 +92,7 @@ export function sortedLayout(items, W, key = "name") {
   const n = items.length;
   if (!n) return new Map();
   const G = 0.014, SIDE = 0.035, TOP = 0.085, BOTTOM = 0.035;   // TOP leaves room for the sort chip
-  const availW = W - 2 * SIDE, availH = 1 - TOP - BOTTOM;
+  const availW = W - 2 * SIDE, availH = H - TOP - BOTTOM;
   const list = [...items].sort(COMPARE[key] ?? COMPARE.name);
 
   // Lays the arts out with a target row height; every row is then scaled to span the full width.
@@ -141,8 +147,8 @@ export function sortedLayout(items, W, key = "name") {
 
 // Tries to place every item with total size `k`; null if they don't all fit.
 function tryPack(items, k, W, jitter) {
-  const cx = W / 2, cy = 0.5;
-  let free = [{ x: 0, y: 0, w: W, h: 1 }];
+  const cx = W / 2, cy = H / 2;
+  let free = [{ x: 0, y: 0, w: W, h: H }];
   const placed = new Map();
   for (const it of items) {
     const w = Math.sqrt(k * it.m * it.a), h = Math.sqrt((k * it.m) / it.a);
@@ -210,17 +216,24 @@ function gravity(boxes, W, passes) {
 // Lets every box grow into free space around it (keeping its shape).
 function grow(boxes, W) {
   const list = [...boxes.values()];
-  const clampIn = (x, y, w, h) => ({ x: clamp(x, 0, W - w), y: clamp(y, 0, 1 - h), w, h });
+  const index = new Map(list.map((r, i) => [r, i]));
+  // One spatial index for the whole grow, kept in step with the boxes as they change: the
+  // all-pairs sweep here was O(n²) per corner, the same trap the free layout's grow already fixed.
+  const space = new Space(list.map((r, i) => [i, r]), W);
+  const clampIn = (x, y, w, h) => ({ x: clamp(x, 0, W - w), y: clamp(y, 0, H - h), w, h });
   for (const step of [1.08, 1.04, 1.02, 1.008]) {
     for (let round = 0, changed = true; changed && round < 5; round++) {
       changed = false;
       for (const r of [...list].sort((p, q) => p.w * p.h - q.w * q.h)) {
         const w = r.w * step, h = r.h * step;
-        if (w > W || h > 1) continue;
+        if (w > W || h > H) continue;
         for (const [ox, oy] of [[0.5, 0.5], [0, 0], [1, 0], [0, 1], [1, 1]]) {
           const n = clampIn(r.x - (w - r.w) * ox, r.y - (h - r.h) * oy, w, h);
-          if (list.some((q) => q !== r && overlaps(n, q))) continue;
+          const at = index.get(r);
+          space.delete(at);
+          if (space.anyOverlap(n)) { space.set(at, r); continue; }
           Object.assign(r, n);
+          space.set(at, r);
           changed = true;
           break;
         }
@@ -249,6 +262,8 @@ export function collageLayout(items, W, seed = 1) {
     if (r) { lo = k; best = r; } else hi = k;
   }
   if (!best) best = tryPack(list, 1e-6, W, jitter);
+  // A board too small to pack even that has no collage to show; an empty board beats a throw.
+  if (!best) return new Map();
 
   const boxes = new Map(best);
   const passes = n > 150 ? 8 : 24;
@@ -264,8 +279,8 @@ export function collageLayout(items, W, seed = 1) {
     x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h);
   }
   const M = 0.02;
-  const s = Math.min((W - 2 * M) / (x1 - x0), (1 - 2 * M) / (y1 - y0));
-  const ox = W / 2 - ((x0 + x1) / 2) * s, oy = 0.5 - ((y0 + y1) / 2) * s;
+  const s = Math.min((W - 2 * M) / (x1 - x0), (H - 2 * M) / (y1 - y0));
+  const ox = W / 2 - ((x0 + x1) / 2) * s, oy = H / 2 - ((y0 + y1) / 2) * s;
   const out = new Map();
   for (const [id, b] of boxes) {
     // shrink each art a hair around its centre: that is the visible gap between neighbours

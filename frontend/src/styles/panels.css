@@ -18,7 +18,7 @@
   padding: 1px 6px; border-radius: var(--r-chip); background: var(--accent-soft); color: var(--accent-on-soft);
   font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums;
 }
-.panel-empty { flex: 1; display: grid; place-items: center; color: var(--surface-3); }
+.panel-empty { flex: 1; display: grid; place-items: center; color: var(--faint); }
 .panel-empty .ic { width: 34px; height: 34px; }
 
 .panel ul { margin: 0; padding: 0; list-style: none; overflow: auto; flex: 1; }
@@ -83,6 +83,8 @@
 }
 .panel-clear .ic { width: 15px; height: 15px; }
 .panel-clear:hover { background: var(--danger-soft); color: var(--danger); }
+/* A quiet line under the foot's actions: evidence this browser has the board. */
+.panel-saved { margin: 0; padding-top: 2px; color: var(--faint); font-size: 10px; text-align: center; font-variant-numeric: tabular-nums; }
 
 .icon-btn {
   display: grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0;
@@ -110,7 +112,7 @@
     left: max(6px, env(safe-area-inset-left)); right: max(6px, env(safe-area-inset-right));
     bottom: auto; width: auto;
     max-height: calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--kb-inset, 0px));
-    border-radius: 12px;
+    border-radius: var(--r-card-lg);
     opacity: 0;
     transform: translateY(calc(-50% + 24px));
     transition: transform var(--m-panel) var(--ease), opacity var(--m-panel) linear, visibility 0s var(--m-panel);

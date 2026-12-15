@@ -4,8 +4,8 @@
 //   node tests/tiles.mjs        (also part of `npm test`)
 
 import assert from "node:assert/strict";
-import { TILE_SIZE, createTileService } from "../src/services/tileService.js";
-import { planTiles, tooBigToDraw } from "../src/utils/tileDrawing.js";
+import { TILE_SIZE, TILE_URL, createTileService } from "../src/services/tileService.js";
+import { planTiles, tooBigToDraw, covers } from "../src/utils/tileDrawing.js";
 import { MAX_ART_SIDE } from "../src/board/model/limits.js";
 
 let pass = 0;
@@ -83,14 +83,14 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
   const onScreen = service.tile(1, 1, "", 0);
   const near = service.tile(5, 5, "", 1);
   eq(calls.length, 1, "only one request starts with a cap of one");
-  eq(calls[0].url.includes("/9/9.png"), true, "the first request is the one that was already running");
+  eq(calls[0].url, TILE_URL(9, 9, ""), "the first request is the one that was already running");
   finish(0);
   await tick();
   eq(calls.length, 2, "the next request starts as soon as one finishes");
-  ok(calls[1].url.includes("/1/1.png"), "the on-screen tile goes before the near one");
+  eq(calls[1].url, TILE_URL(1, 1, ""), "the on-screen tile goes before the near one");
   finish(1);
   await tick();
-  ok(calls[2].url.includes("/5/5.png"), "then the near tile, then the far one");
+  eq(calls[2].url, TILE_URL(5, 5, ""), "then the near tile, then the far one");
   finish(2);
   await Promise.all([far, onScreen, near]);
 }
@@ -105,7 +105,7 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
   service.tile(8, 8, "", 0);                    // the same tile is now on screen
   finish(0);
   await tick();
-  ok(calls[1].url.includes("/8/8.png"), "the tile that came on screen jumps the queue");
+  eq(calls[1].url, TILE_URL(8, 8, ""), "the tile that came on screen jumps the queue");
   finish(1);
   await tick();
   finish(2);
@@ -180,6 +180,94 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
   eq(service.stats().cached, 0, "and is not cached");
   service.tile(4, 4);
   eq(calls.length, 2, "asking again starts a new request");
+}
+
+{
+  // a request that never settles must not keep a slot for ever
+  const calls = [];
+  const service = createTileService({
+    concurrency: 1,
+    loadImage: (url) => new Promise((resolve) => calls.push({ url, resolve })),   // never resolved by itself
+  });
+  const stuck = service.tile(1, 1, "", 0);
+  await tick();
+  const queued = service.tile(2, 2, "", 0);
+  eq(calls.length, 1, "the one slot is busy with a request that never answers");
+  eq(service.stats().active, 1);
+  service.abortAll();
+  eq(service.stats().active, 0, "cancelling frees the slot although the load is still out");
+  eq(await stuck, null, "the cancelled caller is answered");
+  eq(await queued, null, "so is the one that was waiting behind it");
+  const next = service.tile(3, 3, "", 0);
+  await tick();
+  eq(calls.length, 2, "the queue works again");
+  calls[1].resolve({ naturalWidth: TILE_SIZE, naturalHeight: TILE_SIZE });
+  await next;
+  eq(service.stats().active, 0, "and the count goes back to zero");
+}
+
+{
+  // an image that loads with no pixels is not a picture: it must not take space in the cache
+  const { calls, loader } = fakeLoader();
+  const service = createTileService({ concurrency: 1, loadImage: loader });
+  const empty = service.tile(3, 3, "", 0);
+  calls[0].resolve({ naturalWidth: 0, naturalHeight: 0, width: 0, height: 0 });
+  await empty;
+  eq(service.stats().cached, 0, "a 0x0 image is not cached");
+  eq(service.stats().bytes, 0, "and takes no space");
+}
+
+{
+  // reset() is the test seam for a shared service: it drops the queue, the cache and the pins
+  const { loader, finish } = fakeLoader();
+  const service = createTileService({ concurrency: 2, loadImage: loader });
+  const one = service.tile(4, 4, "v1");
+  finish(0);
+  await one;
+  service.hold("4/4:v1");
+  service.tile(5, 5, "v1");             // in flight, never finished
+  eq(service.stats().cached, 1, "one tile is cached");
+  eq(service.stats().held, 1, "and one is pinned by a draw");
+  eq(service.stats().active, 1, "the second request holds the only live slot");
+
+  service.reset();
+  eq(service.stats(), { cached: 0, bytes: 0, active: 0, waiting: 0, paused: [], held: 0 },
+    "the cache, the pins, the queue and the in-flight load are all dropped");
+  service.reset();
+  eq(service.stats().active, 0, "a second reset is harmless");
+}
+
+{
+  // a tile a draw is holding cannot be evicted by the next one
+  const { calls, loader, finish } = fakeLoader();
+  const tileBytes = TILE_SIZE * TILE_SIZE * 4;
+  const service = createTileService({ concurrency: 4, maxBytes: tileBytes, loadImage: loader });
+  service.hold("1/1");
+  const held = service.tile(1, 1);
+  finish(0);
+  await held;
+  const other = service.tile(2, 2);              // would push the first one out
+  finish(1);
+  await other;
+  const kept = service.tile(1, 1);               // still warm, even over budget
+  eq(calls.length, 2, "the pinned tile was not dropped");
+  ok(await kept, "and is served from the cache");
+  service.release("1/1");
+  const after = service.tile(3, 3);
+  finish(2);
+  await after;
+  ok(service.stats().bytes <= tileBytes, "releasing the pin lets the budget win again");
+  eq(service.stats().held, 0, "no held keys are left");
+}
+
+{
+  // a short tile does not cover the slice it was asked for
+  const job = { tx: 0, ty: 0, srcX: 900, srcY: 0, w: 100, h: 50 };
+  ok(covers({ naturalWidth: 1000, naturalHeight: 1000 }, job), "a full tile covers the slice");
+  ok(!covers({ naturalWidth: 800, naturalHeight: 1000 }, job), "a tile cut off on the right does not");
+  ok(!covers({ naturalWidth: 1000, naturalHeight: 40 }, job), "a tile cut off at the bottom does not");
+  ok(!covers(null, job), "a failed tile does not");
+  ok(covers({ width: 1000, height: 1000 }, job), "an image that reports width/height instead of natural ones works too");
 }
 
 console.log(`${pass} tile checks passed`);

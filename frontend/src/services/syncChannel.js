@@ -1,4 +1,4 @@
-import { BOARD_KEY, adoptRevision, getRev, peekBoard, setWriterId } from "./persistence.js";
+import { BOARD_KEY, adoptRevision, getRev, getWriterId, peekBoard, setWriterId } from "./persistence.js";
 
 // Two tabs of the app share one saved board. Last write wins, but the tab that loses its version is
 // told which tab replaced it and can Undo (memory only). BroadcastChannel names the writer; the
@@ -59,8 +59,8 @@ function releaseLabel(id) {
 // Returns { writerId, label, publish(rev), stop() }.
 export function startSync({ onRemote }) {
   const writerId = createId();
-  const labelNumber = allocateLabel(writerId);
-  const label = `Tab ${labelNumber}`;
+  let labelNumber = allocateLabel(writerId);
+  let label = `Tab ${labelNumber}`;
   setWriterId(writerId);
 
   let seenRev = getRev();          // the highest revision this tab has seen (its own or adopted)
@@ -69,10 +69,24 @@ export function startSync({ onRemote }) {
 
   const handle = (document, rev, from) => {
     if (stopped || !document) return;
-    if (!Number.isInteger(rev) || rev <= seenRev) return;   // older or duplicate: nothing to do
-    seenRev = rev;
-    adoptRevision(rev);
+    if (!Number.isInteger(rev) || rev < seenRev) return;
+    // A revision equal to the one already seen used to be thrown away as a duplicate. Two tabs can
+    // derive the same number (one writes while the other is mid-save), and then the screens would
+    // disagree until the next change; only this tab's own echo is skipped, and anything else is
+    // adopted — the caller compares the boards and keeps the current one when they match.
+    if (rev === seenRev && document.writerId === getWriterId()) return;
+    seenRev = Math.max(seenRev, rev);
+    adoptRevision(rev, document.updatedAt);
     onRemote({ board: document, rev, label: from });
+  };
+
+  // A store with no board in it. Every tab that had one drops it, so a deleted board is not shown
+  // (or saved back) in a tab that was in the background.
+  const adoptEmpty = (from) => {
+    if (seenRev === 0) return;
+    seenRev = 0;
+    adoptRevision(0, null);
+    onRemote({ board: null, rev: 0, label: from });
   };
 
   // The tab that wrote the board is named from the label registry, so the storage-event path (which
@@ -93,6 +107,7 @@ export function startSync({ onRemote }) {
       channel.onmessage = (event) => {
         const message = event.data;
         if (!message || message.writerId === writerId) return;
+        if (message.wipe) { adoptEmpty(`${message.label ?? "another tab"}`); return; }
         if (!Number.isInteger(message.rev) || message.rev <= seenRev) return;
         readRemote(message.label);
       };
@@ -104,12 +119,11 @@ export function startSync({ onRemote }) {
   const onStorage = (event) => {
     if (event.storageArea && event.storageArea !== window.localStorage) return;
     if (event.key !== null && event.key !== BOARD_KEY) return;   // key === null: storage was cleared
-    if (event.key === null) {
-      // Clearing storage leaves no board key. Adopt the empty board if this tab had one.
-      if (seenRev > 0) {
-        seenRev = 0;
-        onRemote({ board: null, rev: 0, label: "another tab" });
-      }
+    // `key === null` is the whole store being cleared; `newValue === null` is this app's board key
+    // being removed. Neither leaves a board behind, so both take the empty path. A tab that ignored
+    // the second one would keep showing — and later re-saving — a board the user just deleted.
+    if (event.key === null || event.newValue === null) {
+      adoptEmpty("another tab");
       return;
     }
     readRemote();
@@ -119,15 +133,29 @@ export function startSync({ onRemote }) {
   const heartbeat = setInterval(() => touchLabel(writerId, labelNumber), HEARTBEAT_MS);
   const onHide = () => releaseLabel(writerId);
   window.addEventListener("pagehide", onHide);
+  // A page restored from the back/forward cache comes back with no label (pagehide released it) and
+  // no fresh startSync: take a number again, so this tab is not nameless in the other tabs' notices.
+  const onShow = (event) => {
+    if (!event.persisted) return;
+    labelNumber = allocateLabel(writerId);
+    label = `Tab ${labelNumber}`;
+  };
+  window.addEventListener("pageshow", onShow);
 
   return {
     writerId,
-    label,
+    get label() { return label; },
     // Called after a successful save. The storage event already fires in other tabs; the channel
     // adds the tab's name and lets them react without waiting for the event.
     publish(rev) {
       if (Number.isInteger(rev) && rev > seenRev) seenRev = rev;
       try { channel?.postMessage({ writerId, label, rev }); } catch { /* channel closed */ }
+    },
+    // Tells the other tabs that there is no board any more, without waiting for their own storage
+    // event (a background tab may be throttled).
+    publishWipe() {
+      seenRev = 0;
+      try { channel?.postMessage({ writerId, label, wipe: true }); } catch { /* channel closed */ }
     },
     stop() {
       if (stopped) return;
@@ -135,6 +163,7 @@ export function startSync({ onRemote }) {
       clearInterval(heartbeat);
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("pagehide", onHide);
+      window.removeEventListener("pageshow", onShow);
       releaseLabel(writerId);
       try { channel?.close(); } catch { /* already closed */ }
     },

@@ -12,7 +12,7 @@ import UploadModal from "../components/UploadModal.jsx";
 import DataModal from "../components/DataModal.jsx";
 import ConfirmDialog from "../components/ConfirmDialog.jsx";
 import { keepAlive, loadMode, saveMode, loadSort, saveSort, takeSessionNotice, takeLoadReport,
-  getSaveState, subscribeSaveState, retrySave, restoreSavedBoard, discardQuarantine,
+  getSaveState, subscribeSaveState, retrySave, restoreSavedBoard, discardQuarantine, releaseExcluded,
   hasSeenHint, markHintSeen } from "../services/persistence.js";
 import { downloadJson } from "../services/boardFile.js";
 import QuarantineDialog from "../components/QuarantineDialog.jsx";
@@ -36,14 +36,15 @@ const SORT_ICONS = { name: SortNameIcon, newest: SortNewestIcon, size: SortSizeI
 const HIGHLIGHT_MS = 1100;   // how long the yellow outline of a picked art stays before it fades
 const UNDO_NOTE_MS = 6000;   // how long "deleted · undo" stays in the list
 const WARNING_MS = 9000;     // a warning the user has to act on stays longer
+const SAVE_WARNING = "This board can't be saved in this browser. Export a backup to keep it.";
 
 export default function BoardPage() {
   const viewportRatio = useViewportRatio();
   const { toast, showToast, hideToast } = useToast();
   // a warning the user has to act on: without it the board would be lost on reload without them knowing
-  const warnSaveFailed = useCallback(() => showToast("This board can't be saved in this browser. Export a backup to keep it.", WARNING_MS), [showToast]);
+  const warnSaveFailed = useCallback(() => showToast(SAVE_WARNING, WARNING_MS), [showToast]);
   const { arts, tree, addArts, changesLayout, removeArt, removeAll, updateLayout, tidy, undo, undoStep, exportBoard,
-    shownCoverage, refitLost, adoption, dismissAdoption } = useBoard(viewportRatio, warnSaveFailed);
+    saveNow, shownCoverage, refitLost, adoption, dismissAdoption } = useBoard(viewportRatio, warnSaveFailed);
   const tracked = useMemo(() => pickTracked(arts), [arts]);   // the arts whose changes can be shown
   const [isPanelOpen, setIsPanelOpen] = useState(false);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
@@ -51,6 +52,8 @@ export default function BoardPage() {
   const [isClearing, setIsClearing] = useState(false);  // asking about "delete all"
   const [isDataOpen, setIsDataOpen] = useState(false);
   const [isDockOpen, setIsDockOpen] = useState(false);   // only matters on touch screens; a mouse uses hover
+  const [dockHover, setDockHover] = useState(false);     // a mouse is on the dock: it is shown (see 6.2)
+  const [dockFocus, setDockFocus] = useState(false);     // the keyboard is inside the dock (or coming back to it)
   const [isShowingChanges, setIsShowingChanges] = useState(false);
   const [firstRun, setFirstRun] = useState(() => !hasSeenHint());   // the dock and the empty state teach once
   const [nameFlash, setNameFlash] = useState(null);      // { n, text }: the art the keyboard just moved to
@@ -68,6 +71,16 @@ export default function BoardPage() {
   const [recoveryError, setRecoveryError] = useState("");
   const [expiryNotice, setExpiryNotice] = useState(null);
   const saveState = useSyncExternalStore(subscribeSaveState, getSaveState, getSaveState);
+
+  // A save that starts working again must not leave "can't be saved" behind. Only that message is
+  // cleared: a toast that replaced it belongs to something the user just did.
+  const saveWasFailing = useRef(false);
+  useEffect(() => {
+    if (!saveState.ok) { saveWasFailing.current = true; return; }
+    if (!saveWasFailing.current) return;
+    saveWasFailing.current = false;
+    if (toast?.text === SAVE_WARNING) hideToast();
+  }, [saveState.ok, toast, hideToast]);
 
   // keeps the 30-day storage deadline moving for as long as the page stays open
   useEffect(() => keepAlive(), []);
@@ -98,6 +111,15 @@ export default function BoardPage() {
     if (result.ok) window.location.reload();
     else setRecoveryError(result.message);
   }
+
+  // Closing the "not loaded" list is the point at which its arts may leave the saved board: the raw
+  // entries have been offered as a download, and the board is written straight away with what is on
+  // screen, so a reload does not ask again.
+  function closeExcluded() {
+    releaseExcluded();
+    setExcluded(null);
+    saveNow();
+  }
   function discardQuarantined() {
     // No reload: the page is already showing the empty board that the unreadable text could not
     // produce. Reloading would mount an empty board and save it straight away, which would put a
@@ -125,7 +147,30 @@ export default function BoardPage() {
   // the Back button of a phone or browser folds away what is open, newest first (the zoomed-in view is
   // another layer, see Board.jsx), instead of leaving the page
   useBackLayer(isDockOpen, () => setIsDockOpen(false));
-  useBackLayer(isPanelOpen, () => setIsPanelOpen(false));
+
+  // Closing the drawer hands the keyboard back to the cell that opened it, like the dialogs do.
+  // `dockFocus` is raised first: a closed dock is inert (6.2), so the cell could not take the focus.
+  const artsBtnRef = useRef(null);
+  const returnFocusToDock = useRef(false);
+  const closePanel = useCallback(() => {
+    setIsPanelOpen(false);
+    returnFocusToDock.current = true;
+    setDockFocus(true);
+  }, []);
+  useEffect(() => {
+    if (!returnFocusToDock.current) return;
+    returnFocusToDock.current = false;
+    const button = artsBtnRef.current;
+    if (!button) return;
+    button.focus({ preventScroll: true });
+    if (document.activeElement !== button) setDockFocus(false);   // nothing to hold the dock out for
+  }, [isPanelOpen]);
+  useBackLayer(isPanelOpen, closePanel);
+
+  // The dock is "shown" whenever it is really in front of the user: opened by hand, held out by the
+  // first-run teaching state, hovered by a mouse, or holding the keyboard. Only then are its cells in
+  // the tab order and the accessibility tree; at rest the handle is the way in.
+  const dockShown = isDockOpen || firstRun || dockHover || dockFocus;
 
   const highlightTimer = useRef(0);
   const undoTimer = useRef(0);
@@ -317,21 +362,25 @@ export default function BoardPage() {
 
   // ---- keyboard: the whole app can be driven without the dock
   //   N add art   M next arrangement   1-4 pick one   T tidy   C recent changes   L my arts   Ctrl+Z undo
-  const keys = useLatest({ toggleChanges, chooseMode, nextMode, mode, tidy, undoLast });
+  const keys = useLatest({ toggleChanges, chooseMode, nextMode, mode, tidy, undoLast, firstToolUse, asked });
   useEffect(() => {
     const onKey = (e) => {
       if (!e.key) return;   // some autofill events have no key
       const k = keys.current;
-      if (e.target.closest?.("input, textarea, select, [contenteditable]") || document.querySelector(".modal-backdrop")) return;
+      if (e.target.closest?.("input, textarea, select, [contenteditable], .status-rail, .panel, .dock-zone")
+        || document.querySelector(".modal-backdrop")) return;
+      // a question owns the keyboard: a stray shortcut must not throw the undo question away
+      if (k.asked) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey) { e.preventDefault(); k.undoLast(); return; }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const key = e.key.toLowerCase();
-      if (key === "n") { e.preventDefault(); setIsUploadOpen(true); }
-      else if (key === "m") k.chooseMode(k.nextMode);
-      else if (key === "t" && k.mode === "free") k.tidy();
-      else if (key === "c") k.toggleChanges();
-      else if (key === "l") setIsPanelOpen((open) => !open);
-      else if (/^[1-4]$/.test(key)) k.chooseMode(MODE_IDS[Number(key) - 1]);
+      // Every branch is a tool use, so the first one ends the teaching state (the dock hides at rest).
+      if (key === "n") { e.preventDefault(); k.firstToolUse(); setIsUploadOpen(true); }
+      else if (key === "m") { k.firstToolUse(); k.chooseMode(k.nextMode); }
+      else if (key === "t" && k.mode === "free") { k.firstToolUse(); k.tidy(); }
+      else if (key === "c") k.toggleChanges();   // shows its own message, and ends the teaching state
+      else if (key === "l") { k.firstToolUse(); setIsPanelOpen((open) => !open); }
+      else if (/^[1-4]$/.test(key)) { k.firstToolUse(); k.chooseMode(MODE_IDS[Number(key) - 1]); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -382,18 +431,29 @@ export default function BoardPage() {
         />
       )}
       {excluded && (
-        <ExcludedArtsDialog excluded={excluded} onClose={() => setExcluded(null)} />
+        <ExcludedArtsDialog excluded={excluded} onClose={closeExcluded} />
       )}
 
       {/* Hidden below the screen edge. A mouse reveals it by hovering the bottom edge; a finger taps the handle. */}
-      <div className={isDockOpen ? "dock-zone shown" : "dock-zone"} data-first-run={firstRun ? "" : undefined}>
+      <div
+        className={isDockOpen ? "dock-zone shown" : "dock-zone"}
+        data-first-run={firstRun ? "" : undefined}
+        onPointerEnter={(e) => { if (e.pointerType === "mouse") setDockHover(true); }}
+        onPointerLeave={(e) => { if (e.pointerType === "mouse") setDockHover(false); }}
+      >
         <button
           className="dock-handle"
           aria-label={isDockOpen ? "Hide tools" : "Show tools"}
           aria-expanded={isDockOpen}
           onClick={() => setIsDockOpen((open) => !open)}
         ><span className="handle-bars"><GripIcon /></span></button>
-        <div className="dock-shell">
+        <div
+          className="dock-shell"
+          inert={!dockShown}
+          aria-hidden={!dockShown}
+          onFocus={() => setDockFocus(true)}
+          onBlur={() => setDockFocus(false)}
+        >
           <nav className="dock" aria-label="Board tools" onClick={onDockClick}>
             {/* A mode with a setting of its own hangs one block off the row's left edge: Tidy in the
                 free layout, the sort order in Sorted. It sits outside the bar, so the six tools keep
@@ -448,6 +508,7 @@ export default function BoardPage() {
               {undoHidden && <span className="hint" />}
             </button>
             <button
+              ref={artsBtnRef}
               className="dock-btn"
               data-tip="My arts · L"
               aria-label="My arts"
@@ -471,9 +532,10 @@ export default function BoardPage() {
         open={isPanelOpen}
         arts={arts}
         selectedId={highlightedArtId}
+        savedAt={saveState.savedAt}
         undoNote={undoStep?.name === undoNote ? undoNote : null}
         onUndo={applyUndo}
-        onClose={() => setIsPanelOpen(false)}
+        onClose={closePanel}
         onSelect={pickFromList}
         onDelete={deleteArt}
         onDeleteAll={() => setIsClearing(true)}

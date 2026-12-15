@@ -13,6 +13,11 @@ let waiting = false;     // a history.back() we asked for has not arrived yet; i
 // an ordinary one, so Back leaves the page instead of being swallowed by a layer that no longer exists.
 if (history.state?.gridplace === GUARD.gridplace) history.replaceState(null, "");
 
+// A back() can produce no popstate at all (no previous entry after a restore, or a guard the browser
+// replaced). Nothing will clear `waiting` in that case, and every later Back press would be taken for
+// that missing answer: the flag must not survive the page being shown again.
+window.addEventListener("pageshow", () => { waiting = false; });
+
 window.addEventListener("popstate", () => {
   if (waiting) {
     waiting = false;

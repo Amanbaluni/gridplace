@@ -13,9 +13,11 @@
 //      one overlay, which is screen-blended over the art. The overlay accumulates: a pixel stays cyan
 //      until the tracker is released, which matches what the page tells the user the cyan means.
 //
-// A tracker holds two full-size canvases (the previous picture and the cyan overlay) and briefly
-// makes more while comparing. That is why ArtTile only keeps one while Compare is switched on:
-// with tracking off, a board of arts costs no memory here at all.
+// A tracker holds two full-size canvases in its steady state: the previous picture and the cyan
+// overlay. It briefly makes three more while it compares the one art it is working on (the new
+// picture, the difference and the mask), and only one comparison runs at a time. That is why ArtTile
+// only keeps one while Compare is switched on: with tracking off, a board of arts costs no memory
+// here at all.
 
 import { enqueue } from "./workQueue.js";
 
@@ -24,27 +26,33 @@ import { enqueue } from "./workQueue.js";
 // memory: every art keeps a previous picture and an overlay of 4 bytes per pixel.
 const TRACK_MAX_PIXELS = 4_000_000;
 const BYTES_PER_PIXEL = 4;
-const CANVASES_PER_ART = 2;
+const CANVASES_PER_ART = 2;          // steady state: the previous picture + the overlay
+const TRANSIENT_CANVASES = 3;        // the one art being compared: new picture + difference + mask
 const DESKTOP_BUDGET_BYTES = 96 * 1024 * 1024;
 const SMALL_DEVICE_SHARE = 1 / 3;
 
 // A phone has less memory to spare, and comparing the whole board there is less useful anyway.
 // `deviceMemory` is Chrome-only; on iOS, where it is missing, a coarse pointer with few cores is the
 // best hint that this is a small device.
+//
+// `transientBytes` is the peak above the steady budget: one art is compared at a time (the work
+// queue serialises the steps), so the worst case adds the canvases of the largest art a comparison
+// may be made for, not one per tracked art.
 export function trackingBudget() {
-  if (typeof navigator === "undefined") return DESKTOP_BUDGET_BYTES;
+  const transientBytes = TRACK_MAX_PIXELS * TRANSIENT_CANVASES * BYTES_PER_PIXEL;
+  if (typeof navigator === "undefined") return { budgetBytes: DESKTOP_BUDGET_BYTES, transientBytes };
   const memory = navigator.deviceMemory;
   const cores = navigator.hardwareConcurrency ?? 8;
   const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
   const small = (memory !== undefined && memory <= 4) || (memory === undefined && coarse && cores <= 4);
-  return Math.round(DESKTOP_BUDGET_BYTES * (small ? SMALL_DEVICE_SHARE : 1));
+  return { budgetBytes: Math.round(DESKTOP_BUDGET_BYTES * (small ? SMALL_DEVICE_SHARE : 1)), transientBytes };
 }
 
 // The ids of the arts whose changes can be shown: the smallest ones first, so as many arts as
 // possible are covered. The same board always gives the same answer. What was left out is reported
 // per reason ("too large" is one art over the per-art cap, "overBudget" is the board running out of
 // the device's tracking memory), so the UI can say what happened instead of guessing.
-export function pickTracked(arts, { budgetBytes = trackingBudget() } = {}) {
+export function pickTracked(arts, { budgetBytes = trackingBudget().budgetBytes } = {}) {
   const ids = new Set();
   const tooLarge = [];
   const overBudget = [];
@@ -63,13 +71,41 @@ export function pickTracked(arts, { budgetBytes = trackingBudget() } = {}) {
 }
 
 // Runs the steps one after another, each in its own turn of the work queue: comparing a big art in
-// one go would hold the page for over a tenth of a second, which is a visible stutter.
-function inTurns(steps) {
+// one go would hold the page for over a tenth of a second, which is a visible stutter. `done` runs
+// after the last step, so the tracker knows the comparison is over.
+function inTurns(steps, done = () => {}) {
   enqueue(() => {
     const [step, ...rest] = steps;
     step();
-    if (rest.length) inTurns(rest);
+    if (rest.length) inTurns(rest, done);
+    else done();
   });
+}
+
+// The frame waiting for a comparison. Only the newest one is kept: the overlay accumulates, so every
+// change that the intermediate pictures carried is either still in the latest picture or was never
+// shown long enough to matter. Dropping the waiting frame before the next one is copied keeps a
+// burst of refreshes at two pictures alive instead of one per repaint.
+export function createPendingFrames({ release = () => {} } = {}) {
+  let pending = null;
+  return {
+    drop() {
+      if (!pending) return;
+      release(pending.frame);
+      pending = null;
+    },
+    push(frame, meta) {
+      pending = { frame, ...meta };
+    },
+    take() {
+      const slot = pending;
+      pending = null;
+      return slot;
+    },
+    get count() {
+      return pending ? 1 : 0;
+    },
+  };
 }
 
 // Stands in for "no pixel here", so a pixel that appears or disappears counts as a change even when
@@ -92,7 +128,19 @@ const MASK_NOISE_LEVEL = 8;
 const BLACK = "rgb(0, 0, 0)";
 // Cyan, not red: red is a wplace palette colour and the board is already warning-yellow and green,
 // so a distinct hue reads as "this app is showing you something" rather than as art.
-export const CHANGE_TINT = "rgb(46, 216, 255)";
+//
+// The stylesheet owns the colour (`--change` in tokens.css), and `tests/security.mjs` fails if the
+// two disagree. This value is the fallback for Node, where there is no document to read it from.
+export const CHANGE_TINT_FALLBACK = "rgb(46, 216, 255)";
+
+let cachedTint = "";
+function changeTint() {
+  if (cachedTint) return cachedTint;
+  if (typeof document === "undefined" || typeof getComputedStyle !== "function") return CHANGE_TINT_FALLBACK;
+  const value = getComputedStyle(document.documentElement).getPropertyValue("--change").trim();
+  cachedTint = value || CHANGE_TINT_FALLBACK;
+  return cachedTint;
+}
 
 function createCanvas(width, height) {
   const canvas = document.createElement("canvas");
@@ -240,7 +288,7 @@ function applyChangedFlag(mask, flag) {
 function tintInPlace(mask) {
   const ctx = context(mask);
   ctx.globalCompositeOperation = "multiply";
-  fill(ctx, CHANGE_TINT, mask.width, mask.height);
+  fill(ctx, changeTint(), mask.width, mask.height);
   ctx.globalCompositeOperation = "source-over";
 }
 
@@ -268,63 +316,86 @@ function addToOverlay(overlay, mask) {
 export function createChangeTracker() {
   const overlay = createCanvas(1, 1);
   overlay.className = "change-layer";
-  let previousFrame = null;   // the picture as it was after the last update
+  let previousFrame = null;   // the picture as it was after the last finished comparison
+  let activeBefore = null;    // the baseline of the comparison that is running
   let lastToken = null;       // the draw token of that update (not the tile version: a retry that
                               // finally loaded is a new picture even when the version is the same)
   let disposed = false;
+  let running = false;        // a comparison is in the work queue
+  let scheduled = false;      // ...and its first step is already queued
   const seenAreas = new Set();   // tile areas that have been in a recorded picture at least once
+  const pending = createPendingFrames({ release: releaseCanvas });
 
   function noteLoaded(loaded) {
     for (const { x, y } of loaded) seenAreas.add(`${x},${y}`);
   }
 
-  // `artCanvas` has just been drawn; `token` is unique per completed draw; `loaded` lists the areas
-  // that came from a tile and `missing` the ones that did not. A failed tile keeps the picture the
-  // tracker already had for its area, so it is neither compared nor remembered as a baseline.
-  function recordFrame(artCanvas, token, loaded, missing = []) {
-    if (disposed || token === lastToken || !loaded.length) return;   // already recorded, or no new pixels
-    lastToken = token;
+  // One comparison at a time, and only when a frame is waiting: a second comparison would interleave
+  // with the steps of the first one, and a frame that arrives meanwhile simply replaces the waiting
+  // one.
+  function requestCompare() {
+    if (disposed || running || scheduled || !pending.count) return;
+    scheduled = true;
+    enqueue(compare);
+  }
 
-    const frame = flatten(artCanvas);
+  function startFrom(frame, loaded) {
+    prepareOverlay(overlay, frame.width, frame.height);
+    noteLoaded(loaded);
+    requestCompare();
+  }
+
+  function compare() {
+    scheduled = false;
+    if (disposed) { pending.drop(); return; }
+    const slot = pending.take();
+    if (!slot) return;
+    const { frame, loaded, missing } = slot;
     const before = previousFrame;
-    if (!before) {
-      previousFrame = frame;
-      // Give the overlay its full size now, while the user is switching tracking on, instead of at
-      // the first refresh, so a later redraw doesn't cause a memory jump.
-      prepareOverlay(overlay, frame.width, frame.height);
-      noteLoaded(loaded);
-      return;
-    }
+    previousFrame = frame;
+    if (!before) { startFrom(frame, loaded); return; }
     if (before.width !== frame.width || before.height !== frame.height) {
       // The art was resized: nothing in the old picture is in the same place, so start over.
       releaseCanvas(before);
-      previousFrame = frame;
       seenAreas.clear();
-      prepareOverlay(overlay, frame.width, frame.height);
-      noteLoaded(loaded);
+      startFrom(frame, loaded);
       return;
     }
-    previousFrame = frame;
 
-    // Only a loaded area is new information. A tile that failed keeps the picture the tracker already
-    // had for its area (put back into the new frame), so a failed tile is never compared. An area
-    // being seen for the first time has nothing to compare with either, but its new pixels do become
-    // the baseline: it is copied into the old picture only, so the next comparison starts from what
-    // the tile really delivered instead of from the blank it replaced.
-    const frameCtx = context(frame);
-    for (const { x, y, w, h } of missing) frameCtx.drawImage(before, x, y, w, h, x, y, w, h);
-    const beforeCtx = context(before);
-    for (const { x, y, w, h } of loaded) {
-      if (seenAreas.has(`${x},${y}`)) continue;
-      beforeCtx.drawImage(frame, x, y, w, h, x, y, w, h);
-    }
-    noteLoaded(loaded);
-
+    activeBefore = before;
+    running = true;
     let difference = null, mask = null, flag = null;
     inTurns([
-      () => { if (!disposed) difference = createDifference(before, frame); },
+      // Only a loaded area is new information. A tile that failed keeps the picture the tracker
+      // already had for its area (put back into the new frame), so a failed tile is never compared.
       () => {
-        if (!disposed) mask = createMask(difference);
+        if (disposed) return;
+        const frameCtx = context(frame);
+        for (const { x, y, w, h } of missing) frameCtx.drawImage(before, x, y, w, h, x, y, w, h);
+      },
+      // An area being seen for the first time has nothing to compare with either, but its new pixels
+      // do become the baseline: it is copied into the old picture only, so the next comparison starts
+      // from what the tile really delivered instead of from the blank it replaced.
+      () => {
+        if (disposed) return;
+        const beforeCtx = context(before);
+        for (const { x, y, w, h } of loaded) {
+          if (seenAreas.has(`${x},${y}`)) continue;
+          beforeCtx.drawImage(frame, x, y, w, h, x, y, w, h);
+        }
+        noteLoaded(loaded);
+      },
+      // The baseline has done its job once the difference exists: releasing it here keeps the peak
+      // at three canvases for this art (new picture, difference, mask), not four.
+      () => {
+        if (disposed) return;
+        difference = createDifference(before, frame);
+        releaseCanvas(before);
+        activeBefore = null;
+      },
+      () => {
+        if (disposed) return;
+        mask = createMask(difference);
         releaseCanvas(difference);
         difference = null;
       },
@@ -335,17 +406,44 @@ export function createChangeTracker() {
         tintInPlace(mask);
         addToOverlay(overlay, mask);
       },
-      () => releaseCanvas(mask, flag, before),   // `before` is no longer needed: `frame` is the baseline now
-    ]);
+      () => releaseCanvas(mask, flag),
+    ], () => {
+      // `frame` is the baseline now, and a picture that arrived during the comparison gets its turn.
+      releaseCanvas(activeBefore);
+      activeBefore = null;
+      running = false;
+      requestCompare();
+    });
+  }
+
+  // `artCanvas` has just been drawn; `token` is unique per completed draw; `loaded` lists the areas
+  // that came from a tile and `missing` the ones that did not. A failed tile keeps the picture the
+  // tracker already had for its area, so it is neither compared nor remembered as a baseline.
+  function recordFrame(artCanvas, token, loaded, missing = []) {
+    if (disposed || token === lastToken || !loaded.length) return;   // already recorded, or no new pixels
+    lastToken = token;
+    // The canvas is reused by the next draw, so its pixels are copied here and now. A frame that was
+    // still waiting is dropped first: the newer picture already contains its changes, and dropping it
+    // before the copy keeps a burst of repaints from holding one picture per draw.
+    pending.drop();
+    pending.push(flatten(artCanvas), { loaded, missing });
+    requestCompare();
+  }
+
+  // For tests and the e2e tracker spec: at most one frame waits, and at most one comparison runs.
+  function stats() {
+    return { pending: pending.count, running, baseline: previousFrame ? 1 : 0 };
   }
 
   function dispose() {
     disposed = true;
     // Queued steps check `disposed`; this frees what they may already have made.
-    releaseCanvas(previousFrame, overlay);
+    releaseCanvas(previousFrame, overlay, activeBefore);
+    pending.drop();
     previousFrame = null;
+    activeBefore = null;
     seenAreas.clear();
   }
 
-  return { recordFrame, overlay, dispose };
+  return { recordFrame, overlay, dispose, stats };
 }

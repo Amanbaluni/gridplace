@@ -47,7 +47,7 @@ test("dragging an art changes the free layout and undo asks before leaving it", 
   await page.mouse.move(spot.x + 160, spot.y + 110, { steps: 12 });
   await page.mouse.up();
 
-  await expect(page.getByRole("button", { name: /^Undo/ })).toBeEnabled();
+  await expect(page.getByRole("button", { name: /^Undo/, includeHidden: true })).toBeEnabled();
   const now = await tileStyle(page, spot.id);
   expect(now.transform).not.toBe(was.transform);
   await expect.poll(() =>
@@ -130,7 +130,7 @@ test("resizing from a corner updates the saved layout", async ({ page }) => {
   await page.mouse.move(grip.x + grip.width / 2 + 90, grip.y + grip.height / 2 + 70, { steps: 12 });
   await page.mouse.up();
 
-  await expect(page.getByRole("button", { name: /^Undo/ })).toBeEnabled();
+  await expect(page.getByRole("button", { name: /^Undo/, includeHidden: true })).toBeEnabled();
   const now = await tileStyle(page, spot.id);
   expect(now.width).not.toBe(was.width);
   expect(errors).toEqual([]);
@@ -155,13 +155,90 @@ for (const [corner, dx, dy] of [["br", 70, 60], ["bl", -70, 60], ["tr", 70, -60]
     await page.mouse.move(grip.x + grip.width / 2 + dx, grip.y + grip.height / 2 + dy, { steps: 10 });
     await page.mouse.up();
 
-    await expect(page.getByRole("button", { name: /^Undo/ })).toBeEnabled();
+    await expect(page.getByRole("button", { name: /^Undo/, includeHidden: true })).toBeEnabled();
     const now = await tileStyle(page, spot.id);
     expect(parseFloat(now.width), `${corner}: wider`).toBeGreaterThan(parseFloat(was.width));
     expect(parseFloat(now.height), `${corner}: taller`).toBeGreaterThan(parseFloat(was.height));
     expect(errors).toEqual([]);
   });
 }
+
+test("a drag after the window changes shape does not shrink the saved board", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openBoard(page);
+
+  // The saved layout was made for its own board shape. Keep the shape and every tile's width.
+  const savedBefore = await page.evaluate(() => JSON.parse(localStorage.getItem("gridplace-board")));
+  const widths = await page.evaluate(() => Object.fromEntries(
+    [...document.querySelectorAll(".art-tile")].map((el) => [el.dataset.id, parseFloat(el.style.width)]),
+  ));
+  const watcher = await findGrabbableTile(page);
+
+  // Turn a phone portrait. The board is only shown refitted; the saved layout must not move.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(async () => parseFloat((await tileStyle(page, watcher.id)).width))
+    .not.toBe(widths[watcher.id]);
+  // The refit writes the new transforms straight to the DOM. A window shape can arrive as more than
+  // one resize (WebKit sends width and height separately and the board refits after the last), so wait
+  // until the tiles have stopped moving rather than for a fixed number of frames: the rects read
+  // below must be the ones the browser will hit-test against.
+  await page.evaluate(() => new Promise((done) => {
+    // Longer than the board's 150 ms resize settle, so the refit itself is inside the window too.
+    const started = performance.now();
+    let prev = "";
+    let same = 0;
+    const frame = () => {
+      const now = [...document.querySelectorAll(".art-tile")]
+        .map((el) => { const r = el.getBoundingClientRect(); return `${r.left},${r.top},${r.width},${r.height}`; })
+        .join("|");
+      same = now === prev ? same + 1 : 0;
+      prev = now;
+      if (same >= 3 && performance.now() - started > 400) done();
+      else requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }));
+
+  // Grab the largest art whose middle is actually hittable in the narrow window: the dock and the
+  // status slot sit over the board, and a stale rect after the resize would press on nothing.
+  const portrait = await page.evaluate(() => {
+    let best = null;
+    for (const el of document.querySelectorAll(".art-tile")) {
+      const r = el.getBoundingClientRect();
+      if (r.width < 40 || r.height < 40) continue;
+      const x = (r.left + r.right) / 2, y = (r.top + r.bottom) / 2;
+      if (x < 0 || y < 0 || x > innerWidth - 1 || y > innerHeight - 1) continue;
+      const hit = document.elementFromPoint(x, y);
+      if (!hit || !hit.closest(`.art-tile[data-id="${CSS.escape(el.dataset.id)}"]`)) continue;
+      if (!best || r.width * r.height > best.area) best = { id: el.dataset.id, x, y, area: r.width * r.height };
+    }
+    return best;
+  });
+  expect(portrait, "a hittable art in portrait").not.toBeNull();
+  // Stay well inside the window so the drop point is not on the board's edge.
+  const to = {
+    x: Math.max(8, Math.min(portrait.x + 40, 390 - 8)),
+    y: Math.max(8, Math.min(portrait.y + 80, 844 - 8)),
+  };
+
+  const layoutBefore = await page.evaluate(() => JSON.parse(localStorage.getItem("gridplace-board")).layout);
+  await page.mouse.move(portrait.x, portrait.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(() => page.evaluate(() =>
+    JSON.parse(localStorage.getItem("gridplace-board")).layout)).not.toEqual(layoutBefore);
+
+  // The commit was mapped back into the saved board's shape, not the phone's.
+  const savedAfter = await page.evaluate(() => JSON.parse(localStorage.getItem("gridplace-board")));
+  expect(savedAfter.ratio).toBeCloseTo(savedBefore.ratio, 6);
+
+  // And turning the window back does not leave the board a fraction of its former size.
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect.poll(async () => parseFloat((await tileStyle(page, portrait.id)).width))
+    .toBeGreaterThan(widths[portrait.id] * 0.7);
+  expect(errors).toEqual([]);
+});
 
 test("a drag paints on the DOM without re-rendering React, and drops once", async ({ page }) => {
   const errors = watchErrors(page);
@@ -201,7 +278,7 @@ test("Escape abandons a drag and saves nothing", async ({ page }) => {
 
   await page.waitForTimeout(300);
   expect(await page.evaluate(() => localStorage.getItem("gridplace-board"))).toBe(before);
-  await expect(page.getByRole("button", { name: /^Undo/ })).toBeDisabled();
+  await expect(page.getByRole("button", { name: /^Undo/, includeHidden: true })).toBeDisabled();
   expect(errors).toEqual([]);
 });
 
@@ -219,7 +296,7 @@ test("losing the window abandons a drag and saves nothing", async ({ page }) => 
 
   await page.waitForTimeout(300);
   expect(await page.evaluate(() => localStorage.getItem("gridplace-board"))).toBe(before);
-  await expect(page.getByRole("button", { name: /^Undo/ })).toBeDisabled();
+  await expect(page.getByRole("button", { name: /^Undo/, includeHidden: true })).toBeDisabled();
   expect(errors).toEqual([]);
 });
 
@@ -240,7 +317,7 @@ test("a finger drags an art too", async ({ page, browserName }) => {
   await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 
   await expect.poll(async () => (await tileStyle(page, spot.id)).transform).not.toBe(before.transform);
-  await expect(page.getByRole("button", { name: /^Undo/ })).toBeEnabled();
+  await expect(page.getByRole("button", { name: /^Undo/, includeHidden: true })).toBeEnabled();
   expect(errors).toEqual([]);
 });
 
@@ -272,12 +349,12 @@ test("Compare mounts an overlay per art and takes them away again", async ({ pag
 
   await page.locator(".board").focus();
   await page.keyboard.press("c");
-  await expect(page.getByRole("button", { name: "Compare recent changes" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Compare recent changes", includeHidden: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".change-layer")).toHaveCount(COUNT);
   await expect(page.locator(".toast")).toContainText("Cyan shows pixels that changed");
 
   await page.keyboard.press("c");
-  await expect(page.getByRole("button", { name: "Compare recent changes" })).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("button", { name: "Compare recent changes", includeHidden: true })).toHaveAttribute("aria-pressed", "false");
   await expect(page.locator(".change-layer")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
@@ -313,6 +390,6 @@ test("a portrait screen suggests the one-click fit, and the chip does it", async
   await chip.click();
 
   await expect(chip).toContainText("Tidy");
-  await expect(page.getByRole("button", { name: /^Undo/ })).toBeEnabled();
+  await expect(page.getByRole("button", { name: /^Undo/, includeHidden: true })).toBeEnabled();
   expect(errors).toEqual([]);
 });

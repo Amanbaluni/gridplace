@@ -5,9 +5,14 @@
 // (trees, rectangles, guides, arrangements). It is deterministic: the same seed and case count give
 // the same boards and the same output on every machine.
 //
-// Phase 0 (now): identical implementations, so it passes trivially and proves the harness works.
-// Phase 2 (after the optimisation): the same script must still pass. The plan asks for 5000+ cases
-// there, which is slow next to the other suites, so the default is deliberately small:
+// Phase 0: identical implementations, so it passes trivially and proves the harness works.
+// Phase 2: the same script still passes after the optimisation, because no geometry changed.
+// Phase 4: pack keeps the identical result (its probe bound is started where the old dead probes
+// ended), but two drag/resize fixes intentionally change which box an art gets: `makeRoom` now
+// shrinks only the arts the target lands on (2.24) and resize no longer grows a very short art
+// (2.23). Those two operations are therefore compared by invariants (same arts, inside the board,
+// no overlaps, every art's shape kept, the dragged art still exactly where it was asked) instead of
+// byte equality; reconcile, tidy, refit and every arrangement stay byte-identical.
 //
 //   npm run test:equivalence              # default cases, runs in `npm test`
 //   EQUIV_CASES=5000 node tests/equivalence.mjs
@@ -145,6 +150,91 @@ function compare(a, b, path, problems) {
   if (a !== b) fail("value mismatch");
 }
 
+// ---------- layout invariants (Phase 4) ----------
+// Three operations are allowed to change their *outcome* on purpose: `makeRoom` now shrinks only
+// the arts the target lands on (2.24) and resize no longer grows a very short art (2.23). Their
+// trees are compared by the invariants every layout must keep instead of byte equality, while the
+// dragged art (and, for a move, the guides) must still match the legacy engine exactly.
+function layoutProblems(tree, ratio, aspects) {
+  const problems = [];
+  if (!tree) return ["the result is null"];
+  const rects = current.computeRects(tree);
+  if (!rects.size) problems.push("no rects");
+  for (const [id, r] of rects) {
+    if (![r.x, r.y, r.w, r.h].every(Number.isFinite)) { problems.push(`${id} has a non-finite rect`); continue; }
+    if (!(r.w > 0 && r.h > 0)) problems.push(`${id} has an empty rect`);
+    if (r.x < -1e-9 || r.y < -1e-9 || r.x + r.w > 1 + 1e-9 || r.y + r.h > 1 + 1e-9) problems.push(`${id} is outside the board`);
+    const shape = aspects.get(id);
+    if (shape && Math.abs((r.w * ratio) / r.h - shape) > 1e-6 * Math.max(1, shape)) problems.push(`${id} is stretched`);
+  }
+  const boxes = [...rects].map(([id, r]) => ({ id, x: r.x * ratio, y: r.y, w: r.w * ratio, h: r.h }));
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const p = boxes[i], q = boxes[j];
+      if (p.x < q.x + q.w - EPS && q.x < p.x + p.w - EPS && p.y < q.y + q.h - EPS && q.y < p.y + p.h - EPS) {
+        problems.push(`${p.id} overlaps ${q.id}`);
+      }
+    }
+  }
+  return problems;
+}
+
+// Size preservation (2.24): the old engine scaled *every* art down on each attempt; the new one keeps
+// the arts the dropped box does not touch at their full size. So for every art outside the dropped
+// box, the result may never be smaller than what the old engine had to give it, and a non-blocker
+// that did not get displaced (a push cascade can re-queue it) keeps its exact size.
+function untouchedProblems(inputTree, legacyTree, actual, draggedId, ratio) {
+  if (!inputTree || !legacyTree) return [];
+  const before = current.computeRects(inputTree);
+  const legacy = current.computeRects(legacyTree);
+  const after = current.computeRects(actual);
+  const placed = after.get(draggedId);
+  if (!placed) return [`the dragged art ${draggedId} vanished`];
+  const box = (r) => ({ x: r.x * ratio, y: r.y, w: r.w * ratio, h: r.h });
+  const target = box(placed);
+  const problems = [];
+  for (const [id, r] of before) {
+    if (id === draggedId) continue;
+    const original = box(r);
+    const inTheWay = original.x < target.x + target.w - EPS && target.x < original.x + original.w - EPS
+      && original.y < target.y + target.h - EPS && target.y < original.y + original.h - EPS;
+    if (inTheWay) continue;
+    const now = after.get(id);
+    if (!now) { problems.push(`${id} vanished although it was not in the way`); continue; }
+    const was = legacy.get(id);
+    if (was && now.w * now.h < r.w * r.h * Math.min(1, (was.w * was.h) / (r.w * r.h)) - EPS) {
+      problems.push(`${id} was shrunk below the old engine`);
+    }
+    const still = Math.abs(now.x - r.x) <= EPS && Math.abs(now.y - r.y) <= EPS;
+    if (still && !["w", "h"].every((k) => Math.abs(now[k] - r[k]) <= EPS * Math.max(1, Math.abs(r[k])))) {
+      problems.push(`${id} was resized in place although it was not in the way`);
+    }
+  }
+  return problems;
+}
+
+function checkLayout(label, inputs, expected, actual, ratio, aspects, draggedId) {
+  operations++;
+  const problems = [...layoutProblems(actual, ratio, aspects).map((what) => `current: ${what}`)];
+  if (!problems.length && expected && actual && draggedId) {
+    const before = current.computeRects(expected);
+    const after = current.computeRects(actual);
+    if (before.size !== after.size) problems.push(`rect count ${before.size} vs ${after.size}`);
+    else {
+      // The art the user is handling goes exactly where the old engine put it.
+      const want = before.get(draggedId), got = after.get(draggedId);
+      const near = (p, q) => p && q && ["x", "y", "w", "h"].every((k) => Math.abs(p[k] - q[k]) <= EPS * Math.max(1, Math.abs(p[k]), Math.abs(q[k])));
+      if (!near(want, got)) problems.push(`dragged art ${draggedId} moved`);
+    }
+    problems.push(...untouchedProblems(inputs.tree, expected, actual, draggedId, ratio));
+  }
+  if (problems.length) {
+    failures.push(`\nDIVERGED: ${label}\n  ${problems[0]}\n  seed: ${seedUsed}, case: ${cases}, operation: ${operations}\n  inputs: ${JSON.stringify(plain(inputs))}\n`);
+    return false;
+  }
+  return true;
+}
+
 // ---------- one comparison ----------
 let cases = 0, operations = 0;
 const failures = [];
@@ -175,6 +265,7 @@ for (let i = 0; i < CASES && !failures.length; i++) {
   cases++;
   const n = countFor(i, rng);
   const arts = makeArts(rng, n);
+  const aspects = new Map(arts.map((a) => [a._id, a.width / a.height]));
   const ratio = makeRatio(rng);
   const otherRatio = makeRatio(rng);
   const inputs = () => ({ n, ratio, otherRatio, arts });
@@ -195,16 +286,21 @@ for (let i = 0; i < CASES && !failures.length; i++) {
   const point = i % 5 === 0 ? { u: NaN, v: rng() } : { u: -0.2 + rng() * 1.4, v: -0.2 + rng() * 1.4 };
   const snap = rng() < 0.5 ? 0.02 : rng() * 0.1;
   const moveInputs = { ...inputs(), tree, id, point, snap };
-  if (!check(`moveLeafSmart(${id}, ${JSON.stringify(point)})`, moveInputs, legacy.moveLeafSmart(tree, id, point, snap, ratio), current.moveLeafSmart(tree, id, point, snap, ratio))) break;
+  const moveLegacy = legacy.moveLeafSmart(tree, id, point, snap, ratio);
+  const moveCurrent = current.moveLeafSmart(tree, id, point, snap, ratio);
+  if (!checkLayout(`moveLeafSmart(${id}, ${JSON.stringify(point)})`, moveInputs, moveLegacy.tree, moveCurrent.tree, ratio, aspects, id)) break;
+  // If both engines could make room, the snapped target is untouched by the fix.
+  if (moveLegacy.tree && moveCurrent.tree
+    && !check(`moveLeafSmart(${id}) guides`, moveInputs, moveLegacy.guides, moveCurrent.guides)) break;
 
   // resizeLeafSmart: the art's own size scaled by 0.3x-2.5x, from each of the four corners.
   const cell = legacy.computeRects(tree).get(id) ?? { w: 0.2, h: 0.2 };
   const factor = rng() < 0.15 ? 0.01 : 0.3 + rng() * 2.2;   // sometimes far below the minimum
   const corner = ["tl", "tr", "bl", "br"][Math.floor(rng() * 4)];
   const resizeInputs = { ...inputs(), tree, id, corner, cell, factor };
-  if (!check(`resizeLeafSmart(${id}, ${corner}, x${factor})`, resizeInputs,
-    legacy.resizeLeafSmart(tree, id, cell.w * factor, cell.h * factor, snap, corner, ratio),
-    current.resizeLeafSmart(tree, id, cell.w * factor, cell.h * factor, snap, corner, ratio))) break;
+  if (!checkLayout(`resizeLeafSmart(${id}, ${corner}, x${factor})`, resizeInputs,
+    legacy.resizeLeafSmart(tree, id, cell.w * factor, cell.h * factor, snap, corner, ratio).tree,
+    current.resizeLeafSmart(tree, id, cell.w * factor, cell.h * factor, snap, corner, ratio).tree, ratio, aspects)) break;
 
   // refitTree: a window resize must only scale, never reflow (and must be reversible).
   const refitInputs = { ...inputs(), tree };
@@ -253,5 +349,5 @@ if (failures.length) {
   console.error(`equivalence FAILED after ${cases} cases and ${operations} operations (${elapsed.toFixed(0)} ms)`);
   process.exitCode = 1;
 } else {
-  console.log(`equivalence: ${cases} cases, ${operations} operations, all identical (${elapsed.toFixed(0)} ms, seed ${SEED})`);
+  console.log(`equivalence: ${cases} cases, ${operations} operations, all equivalent (${elapsed.toFixed(0)} ms, seed ${SEED})`);
 }

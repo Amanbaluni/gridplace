@@ -27,7 +27,8 @@ export default function UndoPrompt({ notice, onConfirm, onClose }) {
   return (
     <StatusPlate
       className="undo-prompt open"
-      role="alertdialog"
+      role="group"
+      live="polite"
       label={notice.title}
       icon={<UndoIcon />}
       title={notice.title}

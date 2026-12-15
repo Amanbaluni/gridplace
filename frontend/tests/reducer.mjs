@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
-import { addToBoard, applyLayoutChange, buildBoard, removeArtFromBoard } from "../src/board/state/boardReducer.js";
-import { computeRects } from "../src/utils/layout.js";
+import {
+  addToBoard,
+  applyLayoutChange,
+  buildBoard,
+  clearBoard,
+  coverage,
+  removeArtFromBoard,
+  sameBoard,
+  tidyBoard,
+} from "../src/board/state/boardReducer.js";
+import { computeRects, parseTree } from "../src/utils/layout.js";
 import { MAX_BOARD_ARTS } from "../src/board/model/limits.js";
 
 // The reducer is the last line of defence for R6: commands are planned against a document that may
@@ -58,6 +67,49 @@ t("removing an art drops it from the layout but keeps the rest", () => {
   const next = removeArtFromBoard(boardOf([art(0), art(1)]), "a0");
   assert.equal(next.arts.length, 1);
   assert.ok(!computeRects(next.home).has("a0"));
+});
+
+t("clearBoard empties the arts and the layout, and is a no-op once empty", () => {
+  const full = boardOf([art(0), art(1)]);
+  const next = clearBoard(full);
+  assert.equal(next.arts.length, 0);
+  assert.equal(next.home, null);
+  assert.equal(clearBoard(next), next);
+});
+
+t("tidyBoard packs every art at the shape it was asked for", () => {
+  const board = boardOf([art(0), art(1), art(2)]);
+  const next = tidyBoard(board, 0.7);
+  assert.equal(next.homeRatio, 0.7);
+  assert.deepEqual([...computeRects(next.home).keys()].sort(), ["a0", "a1", "a2"]);
+  assert.ok(coverage(next.home) > 0);
+});
+
+t("a saved layout with no leaves is rebuilt from the arts", () => {
+  // A branch whose children are both null carries no rectangle at all: the only sane result is a
+  // fresh pack, not an empty board.
+  const layout = { dir: "h", f: 0.5, a: null, b: null };
+  const board = buildBoard({ arts: [art(0), art(1)], layout, ratio: 1.6 }, 1.6);
+  assert.deepEqual([...computeRects(board.home).keys()].sort(), ["a0", "a1"]);
+});
+
+t("coverage measures the fraction of the board the layout fills", () => {
+  assert.equal(coverage(null), 0);
+  const full = parseTree({ id: "a0", a: 1, r: [0, 0, 1, 1] });
+  assert.equal(coverage(full), 1);
+  const quarter = parseTree({ id: "a0", a: 1, r: [0, 0, 0.5, 0.5] });
+  assert.equal(coverage(quarter), 0.25);
+});
+
+t("sameBoard compares rectangles, not the shape of the tree", () => {
+  const leaf = (id, r) => ({ id, a: 1, r });
+  const board = boardOf([art(0), art(1)]);
+  const first = { ...board, home: parseTree({ dir: "h", f: 0.5, a: leaf("a0", [0, 0, 0.5, 1]), b: leaf("a1", [0.5, 0, 0.5, 1]) }) };
+  const reversed = { ...board, home: parseTree({ dir: "v", f: 0.5, a: leaf("a1", [0.5, 0, 0.5, 1]), b: leaf("a0", [0, 0, 0.5, 1]) }) };
+  const moved = { ...board, home: parseTree({ dir: "h", f: 0.5, a: leaf("a0", [0, 0, 0.4, 1]), b: leaf("a1", [0.5, 0, 0.5, 1]) }) };
+  assert.equal(sameBoard(first, reversed), true);
+  assert.equal(sameBoard(first, moved), false);
+  assert.equal(sameBoard(first, null), false);
 });
 
 console.log(`\n${ok} reducer tests passed`);

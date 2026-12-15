@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { drawArt } from "../utils/tileDrawing.js";
 import { createChangeTracker } from "../utils/changeTracker.js";
 import { enqueue } from "../utils/workQueue.js";
-import { markThumbSourceReady, registerThumbSource } from "../utils/thumbSource.js";
+import { markThumbSourceReady, markThumbSourceStale, registerThumbSource } from "../utils/thumbSource.js";
 import { useTileVersion } from "../hooks/useTileVersion.js";
 import { useNearScreen } from "../hooks/useNearScreen.js";
 import { MAX_ART_SIDE } from "../board/model/limits.js";
@@ -68,13 +68,19 @@ function ArtTile({ art, tracked, showChanges, selected, register }) {
   // failed to load is retried with growing waits.
   useEffect(() => {
     if (!near) return undefined;
-    let cancelled = false, timer = 0, attempt = 0;
+    let cancelled = false, timer = 0, attempt = 0, runId = 0;
     const canvas = canvasRef.current;
     const run = () => {
+      const id = ++runId;
+      // A new size wipes the canvas, so the drawer's copy is stale from here until the draw finishes.
+      if (canvas.width !== width || canvas.height !== height) markThumbSourceStale(_id, canvas);
       // On screen is priority 0, near (the observer's 25% margin) is 1: the tiles that are about to be
       // seen go before the ones that are not.
-      drawArt(canvas, { tx, ty, px, py, width, height }, version, true, 2 - nearLevel).then(({ complete, loaded, missing, refused }) => {
-        if (cancelled) return;
+      drawArt(canvas, { tx, ty, px, py, width, height }, version, true, 2 - nearLevel,
+        () => !cancelled && id === runId).then(({ complete, loaded, missing, refused, cancelled: stopped }) => {
+        // A cancelled draw (a superseded version, or a wave that was dropped) is not a failure: the
+        // retry ladder must not turn it into a storm of requests for tiles nobody is waiting for.
+        if (cancelled || stopped) return;
         tileRef.current?.classList.remove("loading");   // the first attempt is over; later refreshes redraw quietly
         if (refused) {
           // Defence in depth: document validation already caps an art at MAX_ART_SIDE per side, but a
@@ -97,7 +103,7 @@ function ArtTile({ art, tracked, showChanges, selected, register }) {
         // blank parts, and the list should keep its placeholder rather than copy those.
         if (complete) markThumbSourceReady(_id, canvas);
         // Comparing pictures is heavy for big arts, so it waits for a quiet moment.
-        if (tracked) enqueue(() => { if (!cancelled) trackerRef.current?.recordFrame(canvas, token, loaded, missing); });
+        if (tracked) enqueue(() => { if (!cancelled && id === runId) trackerRef.current?.recordFrame(canvas, token, loaded, missing); });
       });
     };
     run();

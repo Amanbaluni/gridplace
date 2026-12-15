@@ -13,6 +13,33 @@ for (const R of [9/19.5,1,1.4,2.4,R0,0.5,R0]) { const t=shown(R); const c=cov(t,
 const roundTrip=sig(shown(R0))===sig(home);
 console.log("back to original window gives identical layout:", roundTrip && allGood);
 allGood = allGood && roundTrip;
+
+// --- Phase 4 (2.21): a drag after a window-shape change must not bake the shrunken view in ---
+// Dragging happens on the refitted view. `useBoard` maps the result back with `unrefitTree` before it
+// becomes the new home, and `refit(unrefit(x))` must be the identity on what is shown.
+const ROT = 9/19.5;
+let inverse = true;
+for (const R of [ROT, 0.5, 1, 1.4, 2.4]) {
+  const shownTree = shown(R);
+  const back = L.refitTree(L.unrefitTree(shownTree, R0, R), R0, R);
+  if (sig(back) !== sig(shownTree)) inverse = false;
+}
+console.log("refit(unrefit(x)) is the identity:", inverse);
+allGood = allGood && inverse;
+
+const portrait = shown(ROT);
+const dragged = arts[0]._id;
+const onto = L.computeRects(portrait).get(arts[1]._id);
+const moved = L.moveLeafSmart(portrait, dragged, { u: onto.x + onto.w / 2, v: onto.y + onto.h / 2 }, 0, ROT);
+// This is exactly what useBoard.updateLayout commits.
+const committed = L.unrefitTree(moved.tree, R0, ROT);
+const shownAgain = L.refitTree(committed, R0, ROT);
+const dragRoundTrip = sig(shownAgain) === sig(moved.tree);
+const homeCoverage = cov(home, R0), committedCoverage = cov(committed, R0);
+const notShrunk = committedCoverage > homeCoverage * 0.9;
+console.log(`rotate ${R0.toFixed(2)} -> ${ROT.toFixed(2)}, drag, back: coverage ${(homeCoverage*100).toFixed(0)}% -> ${(committedCoverage*100).toFixed(0)}%, view restored: ${dragRoundTrip}`);
+allGood = allGood && dragRoundTrip && notShrunk;
+
 // tidy
 const t=L.tidyTree(arts,9/19.5); console.log("tidy on portrait: coverage",(cov(t,9/19.5)*100).toFixed(0)+"% (was",(cov(shown(9/19.5),9/19.5)*100).toFixed(0)+"% scaled-down)");
 // A check that fails must fail the process: `npm test` and CI rely on the exit code.

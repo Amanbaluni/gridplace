@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { FIXTURE, openBoard, openBoardReadable, cyanByArt, refreshTiles, watchErrors } from "./helpers.js";
+import { TILE_HOST } from "../src/services/tileService.js";
 import { splitPng, solidPng, spotPng } from "./png.mjs";
 
 // The production build registers its service worker. Once it controls the page, WebKit sends the
@@ -22,7 +23,7 @@ const SHIFTED = solidPng(1000, 1000, [5, 5, 5]);   // below NOISE_LEVEL (8); mus
 async function enableChanges(page) {
   await page.locator(".board").focus();
   await page.keyboard.press("c");
-  await expect(page.getByRole("button", { name: "Compare recent changes" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Compare recent changes", includeHidden: true })).toHaveAttribute("aria-pressed", "true");
   await expect.poll(() => page.evaluate(() =>
     [...document.querySelectorAll(".change-layer")].filter((layer) => layer.width > 1).length,
   )).toBe(FIXTURE.arts.length);
@@ -32,7 +33,7 @@ async function enableChanges(page) {
 async function settle(page) {
   let last = 0, count = 0;
   const onRequest = (request) => {
-    if (request.url().includes("backend.wplace.live/files/")) {
+    if (request.url().includes(`${TILE_HOST}/files/`)) {
       count++;
       last = Date.now();
     }

@@ -3,7 +3,12 @@
 
 export const EPS = 1e-7;
 
-export const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
+export const clamp = (v, lo, hi) => {
+  // NaN would make every downstream number NaN and the board would disappear; the lower bound is the
+  // only sane value to fall back to. ±Infinity is clamped the usual way.
+  const n = Number.isNaN(v) ? lo : v;
+  return Math.min(Math.max(n, lo), hi);
+};
 
 export const overlaps = (p, q) =>
   p.x < q.x + q.w - EPS && q.x < p.x + p.w - EPS && p.y < q.y + q.h - EPS && q.y < p.y + p.h - EPS;

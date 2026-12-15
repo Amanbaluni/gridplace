@@ -14,7 +14,7 @@ export const BOARD_VERSION = 1;
 
 // Why an art from a saved board was not loaded. The page shows these reasons in the "not loaded"
 // list; the raw entry is kept so the user can download exactly what was dropped.
-export const DROP = {
+const DROP = {
   TOO_LARGE: "too-large",
   INVALID: "invalid",
   DUPLICATE_ID: "duplicate-id",
@@ -36,6 +36,15 @@ const fail = (code, message) => ({ document: null, excluded: [], errors: [{ code
 const artName = (raw) => (typeof raw?.name === "string" ? raw.name.slice(0, MAX_NAME_LENGTH) : "Untitled art");
 const spotKey = (art) => `${art.tx},${art.ty},${art.px},${art.py},${art.width},${art.height}`;
 
+// The one rule for a stored rect, shared with the layout engine's `parseTree`: inside 0..1 and a
+// real size. Returns a clean copy, or null when the rect is impossible.
+export function cleanRect(r) {
+  if (!Array.isArray(r) || r.length !== 4) return null;
+  if (!r.every((n) => Number.isFinite(n) && n >= 0 && n <= 1)) return null;
+  if (!(r[2] > 0 && r[3] > 0)) return null;
+  return [...r];
+}
+
 // A stored layout is a chain of branches ({ dir, f, a, b }) ending in leaves ({ id, a, r }).
 // Returns the value plus a flag, because `null` is a valid child.
 function cleanLayout(node, depth) {
@@ -44,11 +53,11 @@ function cleanLayout(node, depth) {
   if (typeof node !== "object" || Array.isArray(node)) return { ok: false };
 
   if (node.id !== undefined) {
-    const { id, a, r } = node;
-    if (typeof id !== "string" || !id || !Array.isArray(r) || r.length !== 4) return { ok: false };
-    if (!r.every((n) => Number.isFinite(n) && n >= 0 && n <= 1)) return { ok: false };
-    if (!(r[2] > 0 && r[3] > 0)) return { ok: false };
-    return { ok: true, value: { id, a: Number.isFinite(a) && a > 0 ? a : 1, r: [...r] } };
+    const { id, a } = node;
+    if (typeof id !== "string" || !id) return { ok: false };
+    const r = cleanRect(node.r);
+    if (!r) return { ok: false };
+    return { ok: true, value: { id, a: Number.isFinite(a) && a > 0 ? a : 1, r } };
   }
 
   const { dir, f } = node;
@@ -149,17 +158,17 @@ export function parseBoardDocument(raw, { mode = "stored" } = {}) {
       else drop(rawArt, DROP.BOARD_FULL, art.name);
       continue;
     }
-    if (pixels + artPixels(art) > MAX_BOARD_PIXELS && !spots.has(spotKey(art))) {
+    // The budget is a memory boundary, so every kept art counts, including the same-spot copies a
+    // backup keeps for the picker: they are still arts the parser hands to the rest of the app.
+    if (pixels + artPixels(art) > MAX_BOARD_PIXELS) {
       if (file) errors.push({ code: "pixel-budget", message: "This file has too many pixels to fit on a board." });
       else drop(rawArt, DROP.PIXEL_BUDGET, art.name);
       continue;
     }
 
     ids.add(art._id);
-    if (!spots.has(spotKey(art))) {
-      spots.add(spotKey(art));
-      pixels += artPixels(art);
-    }
+    spots.add(spotKey(art));
+    pixels += artPixels(art);
     arts.push(art);
   }
 

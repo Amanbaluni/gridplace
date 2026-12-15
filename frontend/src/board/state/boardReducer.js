@@ -95,5 +95,13 @@ export function sameBoard(a, b) {
   if (!a || !b || a.homeRatio !== b.homeRatio || a.arts.length !== b.arts.length) return false;
   const artSignature = (art) => `${art._id}\u0000${art.name}\u0000${art.tx},${art.ty},${art.px},${art.py},${art.width},${art.height}`;
   if (a.arts.some((art, i) => artSignature(art) !== artSignature(b.arts[i]))) return false;
-  return JSON.stringify(a.home) === JSON.stringify(b.home);
+  // Compare what the board shows, rect by rect: the same boxes in a different chain order are the
+  // same board, and serialising both trees walked every node on every remote write.
+  const shown = computeRects(a.home), other = computeRects(b.home);
+  if (shown.size !== other.size) return false;
+  for (const [id, r] of shown) {
+    const s = other.get(id);
+    if (!s || r.x !== s.x || r.y !== s.y || r.w !== s.w || r.h !== s.h) return false;
+  }
+  return true;
 }

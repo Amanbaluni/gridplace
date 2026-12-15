@@ -14,14 +14,15 @@ export const BOARD_KEY = `${PREFIX}board`;
 const MODE_KEY = `${PREFIX}mode`;
 const SORT_KEY = `${PREFIX}sort`;
 const EXPIRES_KEY = `${PREFIX}expires`;
-export const QUARANTINE_KEY = `${PREFIX}quarantine`;
+const QUARANTINE_KEY = `${PREFIX}quarantine`;
+const EXCLUDED_KEY = `${PREFIX}excluded`;      // the raw entries of arts this version could not load
 const CLEARED_NOTE_KEY = `${PREFIX}cleared`;   // survives the reload that keepAlive() starts
 const PROBE_KEY = `${PREFIX}probe`;            // written and removed again to test that storage works
 const HINT_KEY = `${PREFIX}hint-seen`;         // the dock has been used once: stop teaching
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const KEEP_MS = 30 * DAY_MS;            // a board this old is deleted on the next visit
-export const WARN_BEFORE_MS = 5 * DAY_MS;      // a visit this close to the deadline warns (day 25)
+const WARN_BEFORE_MS = 5 * DAY_MS;             // a visit this close to the deadline warns (day 25)
 const KEEP_ALIVE_MS = 60 * 60 * 1000;          // while the page is open the deadline is renewed every hour
 
 const store = () => window.localStorage;
@@ -30,12 +31,17 @@ const emptyDocument = () => ({ arts: [], layout: null, ratio: null, rev: 0, writ
 function read(key) {
   try { return store().getItem(key); } catch { return null; }
 }
+// The error behind the last refused write. A full disk and a blocked storage are both failures, but
+// only the first is a quota problem, so the message the page shows has to know which one it was.
+let lastWriteError = null;
 // Returns false when the browser refused (storage full, or blocked in private browsing).
 function write(key, value) {
   try {
     store().setItem(key, value);
+    lastWriteError = null;
     return true;
   } catch (error) {
+    lastWriteError = error;
     console.error("Could not save:", error);
     return false;
   }
@@ -60,13 +66,16 @@ export function setWriterId(id) { writerId = typeof id === "string" ? id : null;
 export const getWriterId = () => writerId;
 export const getRev = () => lastRev;
 // A board adopted from another tab already has its revision; the next local write must be above it.
-export function adoptRevision(rev) {
+// Its save time is adopted too (null for a board that was wiped), so "last saved" names the newest
+// write in this browser, not just this tab's.
+export function adoptRevision(rev, updatedAt = undefined) {
   if (Number.isInteger(rev) && rev > lastRev) lastRev = rev;
+  if (updatedAt !== undefined) setSaveState({ savedAt: Number.isFinite(updatedAt) ? updatedAt : null });
 }
 
 // ---- save state, so the page can keep a warning up instead of showing a toast once
 let pending = null;   // the document whose write failed; retried on visibility, online, pagehide or the next command
-let saveState = { ok: true, pending: false, blocked: false, rev: 0, reason: null };
+let saveState = { ok: true, pending: false, blocked: false, rev: 0, reason: null, savedAt: null };
 const saveListeners = new Set();
 
 function setSaveState(patch) {
@@ -74,6 +83,19 @@ function setSaveState(patch) {
   for (const listener of saveListeners) {
     try { listener(saveState); } catch (error) { console.error(error); }
   }
+}
+
+// The state after a refused write. `blocked` is kept: a browser that refused the probe still can't
+// save, whatever the error object of the moment is called.
+function saveFailure(pendingWrite) {
+  const quota = lastWriteError?.name === "QuotaExceededError";
+  return {
+    ok: false,
+    pending: pendingWrite,
+    blocked: saveState.blocked,
+    rev: lastRev,
+    reason: quota && !saveState.blocked ? "quota" : "unavailable",
+  };
 }
 
 // The page shows a persistent "not saved" banner while `ok` is false; a listener is called at once
@@ -85,7 +107,7 @@ export function subscribeSaveState(listener) {
 }
 
 // Writing and removing a tiny key is the cheapest way to know early whether saving will work at all.
-export function probeStorage() {
+function probeStorage() {
   try {
     store().setItem(PROBE_KEY, "1");
     store().removeItem(PROBE_KEY);
@@ -101,13 +123,24 @@ function expiry() {
   return Number.isFinite(value) && value > 0 ? value : null;
 }
 
-export const isExpired = (now = Date.now()) => {
+// What the stored deadline means right now. A deadline further away than the whole window can only
+// come from the clock moving, so the time left is clamped instead of being trusted: an inflated
+// value must not hide a warning, and a negative one must not read as a normal visit.
+function deadline(now) {
   const at = expiry();
-  return at !== null && at <= now;
-};
+  if (at === null) return { remaining: null, expired: false, clockMoved: false };
+  const left = at - now;
+  return {
+    remaining: Math.max(0, Math.min(left, KEEP_MS)),
+    expired: left <= 0,
+    clockMoved: left > KEEP_MS,
+  };
+}
+
+export const isExpired = (now = Date.now()) => deadline(now).expired;
 
 // Pushes the deadline 30 days from now. Called on every visit, every save and every hour.
-export function renewExpiry(now = Date.now()) {
+function renewExpiry(now = Date.now()) {
   write(EXPIRES_KEY, String(now + KEEP_MS));
 }
 
@@ -119,28 +152,49 @@ export function markHintSeen() {
   write(HINT_KEY, "1");
 }
 
-// Deletes everything this app saved, including the quarantine copy and a pending write.
-export function wipeSaved() {
-  for (const key of allKeys()) if (key.startsWith(PREFIX)) remove(key);
+// Deletes everything this app saved, including the quarantine copy and a pending write. A board that
+// reached its deadline does not take the quarantine of a *different*, damaged board with it.
+export function wipeSaved({ keepQuarantine = false } = {}) {
+  for (const key of allKeys()) {
+    if (!key.startsWith(PREFIX)) continue;
+    if (keepQuarantine && key === QUARANTINE_KEY) continue;
+    remove(key);
+  }
   pending = null;
   lastRev = 0;
   quarantineActive = false;
+  excludedHold = false;
   loadReport = { excluded: [], quarantine: null };
-  setSaveState({ ok: true, pending: false, blocked: false, rev: 0, reason: null });
+  setSaveState({ ok: true, pending: false, blocked: false, rev: 0, reason: null, savedAt: null });
+  notifyWiped();
+}
+
+// A tab that removes the board says so, so the other tabs drop it without waiting for their own
+// throttled storage event.
+const wipeListeners = new Set();
+export function subscribeWipe(listener) {
+  wipeListeners.add(listener);
+  return () => wipeListeners.delete(listener);
+}
+function notifyWiped() {
+  for (const listener of wipeListeners) {
+    try { listener(); } catch (error) { console.error(error); }
+  }
 }
 
 // Boards saved by the older version lived in sessionStorage; adopt one once so nothing is lost.
+// An old key is only removed after its value is safely in localStorage, so a refused write leaves it
+// where a later visit can still find it.
 // (Temporary migration: delete this function and its call in startSession() once no old tab can still
 // be open, i.e. from January 2027.)
 function adoptOldSession() {
   try {
-    const old = window.sessionStorage.getItem("gridplace-board");
-    if (old && read(BOARD_KEY) === null) write(BOARD_KEY, old);
-    for (const [from, to] of [["gridplace-mode", MODE_KEY], ["gridplace-sort", SORT_KEY]]) {
+    for (const [from, to] of [["gridplace-board", BOARD_KEY], ["gridplace-mode", MODE_KEY], ["gridplace-sort", SORT_KEY]]) {
       const value = window.sessionStorage.getItem(from);
-      if (value && read(to) === null) write(to, value);
+      if (value === null) continue;
+      if (read(to) === null && !write(to, value)) continue;
+      window.sessionStorage.removeItem(from);
     }
-    ["gridplace-board", "gridplace-mode", "gridplace-sort"].forEach((key) => window.sessionStorage.removeItem(key));
   } catch {
     // no sessionStorage: nothing to adopt
   }
@@ -163,6 +217,43 @@ function noteCleared() {
   try { window.sessionStorage.setItem(CLEARED_NOTE_KEY, "1"); } catch { /* no sessionStorage */ }
 }
 
+// ---- arts that could not be loaded
+// A saved board can contain entries this version can't show (too large, over a cap, a duplicate).
+// The board that loads leaves them out, and the next save would drop them from storage too, so their
+// raw entries are copied to a key of their own first and the mount save is held until the user has
+// seen the list. A reload without dismissing re-reads that copy.
+let excludedHold = false;
+
+function rememberExcluded(excluded) {
+  if (!excluded.length) return;
+  const raw = JSON.stringify(excluded.map((entry) => entry.art));
+  if (read(EXCLUDED_KEY) === raw) return;   // already kept: a second read must not write again
+  write(EXCLUDED_KEY, raw);
+}
+
+// The kept copy, described the same way the first load described it. The entries are run through the
+// schema again, so nothing stored here can reach the page without being validated.
+function readExcludedCopy() {
+  const raw = read(EXCLUDED_KEY);
+  if (raw === null) return [];
+  try {
+    const arts = JSON.parse(raw);
+    if (!Array.isArray(arts)) return [];
+    return parseBoardDocument({ arts }, { mode: "stored" }).excluded;
+  } catch {
+    return [];
+  }
+}
+
+export const isHoldingExcluded = () => excludedHold;
+
+// Called once the user has seen (and had the chance to download) the list: the board may now be
+// saved without those arts, so the copy is dropped.
+export function releaseExcluded() {
+  excludedHold = false;
+  remove(EXCLUDED_KEY);
+}
+
 // Reads the saved board without ever writing over it. A parse failure copies the raw text to the
 // quarantine key and leaves `gridplace-board` untouched.
 function readStoredBoard() {
@@ -170,40 +261,51 @@ function readStoredBoard() {
   if (raw === null) {
     quarantineActive = false;
     lastRev = 0;
+    saveState = { ...saveState, savedAt: null };
     loadReport = { excluded: [], quarantine: null };
     return { document: emptyDocument(), raw: null };
   }
 
   const result = parseBoardDocument(raw, { mode: "stored" });
   if (!result.document) {
-    write(QUARANTINE_KEY, raw);   // a copy, not a move: the board key must stay as it was
+    // Only the first unreadable board is kept: a later one must not overwrite the copy the user has
+    // not decided about yet.
+    if (read(QUARANTINE_KEY) === null) write(QUARANTINE_KEY, raw);
     quarantineActive = true;
     lastRev = 0;
+    saveState = { ...saveState, savedAt: null };
     loadReport = { excluded: [], quarantine: { raw, errors: result.errors, at: Date.now() } };
     return { document: emptyDocument(), raw };
   }
 
   quarantineActive = false;
   lastRev = result.document.rev;
+  saveState = { ...saveState, savedAt: Number.isFinite(result.document.updatedAt) ? result.document.updatedAt : null };
   loadReport = { excluded: result.excluded, quarantine: null };
+  if (result.excluded.length) {
+    rememberExcluded(result.excluded);
+  } else {
+    const kept = readExcludedCopy();
+    if (kept.length) loadReport.excluded = kept;   // not dismissed yet: show them again
+  }
+  excludedHold = loadReport.excluded.length > 0;
   return { document: result.document, raw };
 }
 
-// Called once when the page starts, before anything is read: wipes an expired board, then renews the
-// deadline because someone is here again. Returns (and remembers) a notice for the page to show.
+// Called once when the page starts, before anything is read: adopts an older version's board, wipes
+// an expired one, then renews the deadline because someone is here again. The expiry test runs on
+// what was adopted, so a board that arrives from the old sessionStorage store is subject to it too.
+// Returns (and remembers) a notice for the page to show.
 export function startSession(now = Date.now()) {
   installFlushHooks();
-  const hadBoard = read(BOARD_KEY) !== null;
-  const at = expiry();
-  const expired = at !== null && at <= now;
-  const cleared = readClearedNote();
-  const remaining = at !== null ? at - now : null;
-
-  if (expired) wipeSaved();
   adoptOldSession();
+  const hadBoard = read(BOARD_KEY) !== null;
+  const { remaining, expired } = deadline(now);
+  const cleared = readClearedNote();
+
+  if (expired) wipeSaved({ keepQuarantine: true }); else readStoredBoard();
   clearClearedNote();
   renewExpiry(now);
-  if (!expired) readStoredBoard();
   if (!probeStorage()) setSaveState({ ok: false, pending: false, blocked: true, rev: lastRev, reason: "unavailable" });
 
   if (expired && hadBoard) sessionNotice = { kind: "cleared" };
@@ -228,7 +330,6 @@ export function takeSessionNotice() {
 export function takeLoadReport() {
   return { excluded: loadReport.excluded, quarantine: loadReport.quarantine };
 }
-export const getQuarantine = () => loadReport.quarantine;
 
 // Keeps the deadline moving while the page is open or comes back to the front. If the device slept past
 // the deadline in the meantime, the data is wiped and the page restarts empty instead of silently
@@ -238,7 +339,7 @@ export function keepAlive() {
   installFlushHooks();
   const tick = () => {
     if (isExpired()) {
-      wipeSaved();
+      wipeSaved({ keepQuarantine: true });
       noteCleared();
       window.location.reload();
       return;
@@ -248,6 +349,8 @@ export function keepAlive() {
   };
   const onVisible = () => { if (!document.hidden) tick(); };
   const timer = setInterval(tick, KEEP_ALIVE_MS);
+  // The page being shown again is the only place that retries and renews on wake-up, so it owns the
+  // `visibilitychange` listener; `installFlushHooks` must not add a second one (2.14).
   document.addEventListener("visibilitychange", onVisible);
   return () => { clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
 }
@@ -270,11 +373,8 @@ export function peekBoard() {
 
 export const isQuarantined = () => quarantineActive;
 
-// The revision currently in storage, even if this tab has not processed the message about it yet.
-// Without it a busy tab could write revision 6 over another tab's 6, which the other tab (having
-// already seen 6) would ignore, leaving the two screens disagreeing until the next change.
-function storedRev() {
-  const raw = read(BOARD_KEY);
+// The revision in a stored document, without caring whether the rest of it is readable.
+function revIn(raw) {
   if (raw === null) return 0;
   try {
     const rev = JSON.parse(raw)?.rev;
@@ -282,6 +382,32 @@ function storedRev() {
   } catch {
     return 0;
   }
+}
+
+// The revision currently in storage, even if this tab has not processed the message about it yet.
+// Unlike the read it replaces, it does not parse the whole board on every save: this tab's own
+// revision is the answer once it has read or written one, and every other tab's write arrives as an
+// event that adopts it.
+function storedRev() {
+  if (lastRev > 0) return lastRev;
+  lastRev = revIn(read(BOARD_KEY));
+  return lastRev;
+}
+
+// Writes the document and proves it landed. localStorage can refuse a write, and another tab can
+// write between the read and the write; either way the screen would show a board that storage does
+// not have. The text is read back; if it differs, the revision actually stored is used for one more
+// attempt. One retry, never a loop.
+function writeDocument(document) {
+  const text = JSON.stringify(document);
+  if (!write(BOARD_KEY, text)) return null;
+  if (read(BOARD_KEY) === text) return document;
+
+  const rev = Math.max(lastRev, revIn(read(BOARD_KEY))) + 1;
+  const retried = { ...document, rev, writerId, updatedAt: Date.now() };
+  const retriedText = JSON.stringify(retried);
+  if (!write(BOARD_KEY, retriedText)) return null;
+  return read(BOARD_KEY) === retriedText ? retried : null;
 }
 
 // Saves arts, layout and board shape together, with a fresh revision and this tab's id. The screen
@@ -292,44 +418,45 @@ export function saveBoard({ arts, layout, ratio }) {
     setSaveState({ ok: false, pending: false, blocked: true, rev: lastRev, reason: "quarantine" });
     return false;
   }
-  const rev = Math.max(lastRev, storedRev()) + 1;
-  const document = { arts, layout, ratio, rev, writerId, updatedAt: Date.now() };
-  const saved = write(BOARD_KEY, JSON.stringify(document));
-  if (saved) {
-    lastRev = document.rev;
-    pending = null;
-    renewExpiry();
-    setSaveState({ ok: true, pending: false, blocked: false, rev: lastRev, reason: null });
-  } else {
+  const document = { arts, layout, ratio, rev: Math.max(lastRev, storedRev()) + 1, writerId, updatedAt: Date.now() };
+  const written = writeDocument(document);
+  if (!written) {
     pending = document;
-    setSaveState({ ok: false, pending: true, blocked: false, rev: lastRev, reason: "quota" });
+    setSaveState(saveFailure(true));
+    return false;
   }
-  return saved;
+  lastRev = written.rev;
+  pending = null;
+  renewExpiry();
+  setSaveState({ ok: true, pending: false, blocked: false, rev: lastRev, reason: null, savedAt: written.updatedAt });
+  return true;
 }
 
-// Tries the pending write again. A revision above any adopted remote board is used, so a retry after
-// another tab's write still wins the last-write-wins order.
+// Tries the pending write again. A retry is the one save that can come long after this tab last
+// looked at storage, so the revision there is read rather than assumed: it must not go backwards over
+// a board another tab wrote while this one was failing.
 export function retrySave() {
   if (!pending) return saveState.ok;
-  const document = { ...pending, rev: Math.max(lastRev, storedRev()) + 1, writerId, updatedAt: Date.now() };
-  const saved = write(BOARD_KEY, JSON.stringify(document));
-  if (saved) {
-    lastRev = document.rev;
-    pending = null;
-    renewExpiry();
-    setSaveState({ ok: true, pending: false, blocked: false, rev: lastRev, reason: null });
-  } else {
+  const document = { ...pending, rev: Math.max(lastRev, revIn(read(BOARD_KEY))) + 1, writerId, updatedAt: Date.now() };
+  const written = writeDocument(document);
+  if (!written) {
     pending = document;
-    setSaveState({ ok: false, pending: true, blocked: false, rev: lastRev, reason: "quota" });
+    setSaveState(saveFailure(true));
+    return false;
   }
-  return saved;
+  lastRev = written.rev;
+  pending = null;
+  renewExpiry();
+  setSaveState({ ok: true, pending: false, blocked: false, rev: lastRev, reason: null, savedAt: written.updatedAt });
+  return true;
 }
 
 // Drops a failed local write that another tab's newer board has replaced; retrying it would overwrite
-// that board for no reason.
+// that board for no reason. The reason storage gave is kept: a blocked browser is still blocked, and
+// the rail should keep saying so.
 export function cancelPending() {
   pending = null;
-  setSaveState({ ok: true, pending: false, blocked: false, rev: lastRev, reason: null });
+  setSaveState({ ok: true, pending: false, rev: lastRev });
 }
 
 let flushInstalled = false;
@@ -339,7 +466,6 @@ function installFlushHooks() {
   const flush = () => { if (pending) retrySave(); };
   window.addEventListener("pagehide", flush);
   window.addEventListener("online", flush);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) flush(); });
 }
 
 // Discards the quarantined copy *and* the unreadable board. This is the only path that deletes them.
@@ -350,7 +476,8 @@ export function discardQuarantine() {
   lastRev = 0;
   pending = null;
   loadReport = { excluded: [], quarantine: null };
-  setSaveState({ ok: true, pending: false, blocked: false, rev: 0, reason: null });
+  setSaveState({ ok: true, pending: false, blocked: false, rev: 0, reason: null, savedAt: null });
+  notifyWiped();
 }
 
 // Restores the quarantined text after it has been fixed. Validating happens first, so a still-broken
@@ -375,19 +502,8 @@ export function restoreSavedBoard() {
   quarantineActive = false;
   lastRev = document.rev;
   loadReport = { excluded: result.excluded, quarantine: null };
-  setSaveState({ ok: true, pending: false, blocked: false, rev: lastRev, reason: null });
+  setSaveState({ ok: true, pending: false, blocked: false, rev: lastRev, reason: null, savedAt: document.updatedAt });
   return { ok: true };
-}
-
-// Another tab of this app saves to the same place. Kept for callers that only need the storage event;
-// the running app uses syncChannel, which also names the tab that wrote.
-export function watchBoard(onChange) {
-  const onStorage = (event) => {
-    if (event.storageArea !== store() || (event.key !== null && event.key !== BOARD_KEY)) return;   // key === null: storage was cleared
-    onChange(loadBoard());
-  };
-  window.addEventListener("storage", onStorage);
-  return () => window.removeEventListener("storage", onStorage);
 }
 
 // ---- the chosen arrangement and sort order

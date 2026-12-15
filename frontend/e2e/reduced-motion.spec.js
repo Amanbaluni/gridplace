@@ -30,6 +30,24 @@ test("the zoom arrives at once and no tile animation runs", async ({ page }) => 
   expect(errors).toEqual([]);
 });
 
+test("a loading art shows a still tint instead of the sweep", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openBoard(page);
+
+  const still = await page.evaluate(() => {
+    const tile = document.createElement("div");
+    tile.className = "art-tile loading";
+    document.body.appendChild(tile);
+    const after = getComputedStyle(tile, "::after");
+    const result = { animation: after.animationName, background: after.backgroundImage };
+    tile.remove();
+    return result;
+  });
+  expect(still.animation, "the repeating gradient sweep does not run").toBe("none");
+  expect(still.background, "a flat tint says loading instead").toBe("none");
+  expect(errors).toEqual([]);
+});
+
 test("a layout change does not glide either", async ({ page }) => {
   const errors = watchErrors(page);
   await page.addInitScript(() => {
@@ -44,7 +62,7 @@ test("a layout change does not glide either", async ({ page }) => {
 
   await page.locator(".board").focus();
   await page.keyboard.press("t");   // tidy repacks every art
-  await expect(page.getByRole("button", { name: /^Undo/ })).toBeEnabled();
+  await expect(page.getByRole("button", { name: /^Undo/, includeHidden: true })).toBeEnabled();
   expect(await page.evaluate(() => window.__animateCalls)).toBe(0);
   expect(errors).toEqual([]);
 });

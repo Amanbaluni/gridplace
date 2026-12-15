@@ -190,7 +190,6 @@ function createView({ boardRef, viewRef, sizeRef, callbacks }) {
     set(next) { cancelAnimation(); view = next; writeNow(); },
     animateTo,
     cancelAnimation,
-    refresh: writeNow,
     startPan, movePan, endPan,
     trackDown, trackMove, trackUp,
     onWheel,

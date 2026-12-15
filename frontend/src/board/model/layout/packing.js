@@ -42,27 +42,6 @@ function candidateLines(want, boxes, W) {
   return { xa, ya, bx, by, br, bb };
 }
 
-// Returns the cheapest allowed position. `cost` returns Infinity for "not allowed".
-export function bestSpot(want, boxes, cost, W) {
-  const lines = candidateLines(want, boxes, W);
-  if (!lines) return null;
-  const { xa, ya } = lines;
-  const { w, h } = want;
-  let best = null, bestCost = Infinity;
-  for (const { x, d: dx } of xa) {
-    if (dx >= bestCost) break;
-    for (const { y, d: dy } of ya) {
-      if (dy >= bestCost) break;               // can't win, and neither can any further y
-      const dist = Math.hypot(dx, dy);
-      if (dist >= bestCost) break;
-      const spot = { x, y, w, h };
-      const c = cost(spot, dist);
-      if (c < bestCost) { bestCost = c; best = spot; }
-    }
-  }
-  return best;
-}
-
 // The blocked y bands on one candidate x line: every art whose columns the spot crosses, merged.
 // `null` means the whole line is free.
 function blockedBands(x, w, bx, by, br, bb) {
@@ -100,11 +79,10 @@ function coversAllY(bands, h) {
   return covered >= yMax;
 }
 
-// The same answer as `bestSpot(want, boxes, (s, d) => space.anyOverlap(s) ? Infinity : d, W)`, but
-// "is it free?" is answered from the bands above instead of a grid lookup per art and pair. On a
-// packed board almost every candidate pair is blocked, and this is the sweep that runs on every drag
-// step, so the difference is the difference between 40 ms and a frame.
-export function freeSpotIn(want, space, boxes, W) {
+// The cheapest allowed spot, with "is it free?" answered from the bands above instead of a grid
+// lookup per art and pair. On a packed board almost every candidate pair is blocked, and this is the
+// sweep that runs on every drag step, so the difference is the difference between 40 ms and a frame.
+function freeSpotIn(want, space, boxes, W) {
   const lines = candidateLines(want, boxes, W);
   if (!lines) return null;
   const { xa, ya, bx, by, br, bb } = lines;
@@ -170,18 +148,26 @@ function pushSpot(want, space, boxes, hardBoxes, W) {
   return best;
 }
 
-export const freeSpot = (want, obstacles, W) =>
-  freeSpotIn(want, new Space(obstacles.map((b, i) => [i, b]), W), obstacles, W);
-
 // Find homes for the arts in `queue`. `settled` are arts that currently stay put.
 // `locked` ids may never be pushed. Returns Map(id -> box), or null if it can't be done.
-export function settle(settled, queue, locked, W) {
+function settle(settled, queue, locked, W) {
   const space = new Space(settled, W);
-  const waiting = [...queue];
+  // Largest first, so a big art claims its space before small ones fill it. The order is kept as
+  // arts are pushed back (insertion, not a full re-sort), and `others` mirrors `space.map` in
+  // insertion order instead of being rebuilt for every placed art.
+  const byArea = (p, q) => area(q[1]) - area(p[1]);
+  const waiting = [...queue].sort(byArea);
+  const others = [...space.map.values()];
+  const pushBack = (entry) => {
+    let lo = 0, hi = waiting.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (area(waiting[mid][1]) >= area(entry[1])) lo = mid + 1; else hi = mid;
+    }
+    waiting.splice(lo, 0, entry);
+  };
   while (waiting.length) {
-    waiting.sort((p, q) => area(q[1]) - area(p[1]));
     const [id, want] = waiting.shift();
-    const others = [...space.map.values()];
 
     // same size, free space
     let spot = freeSpotIn(want, space, others, W);
@@ -195,7 +181,12 @@ export function settle(settled, queue, locked, W) {
       }
       spot = pushSpot(want, space, others, hard, W);
       if (spot) {
-        for (const [other, o] of space.overlapping(spot)) { space.delete(other); waiting.push([other, o]); }
+        for (const [other, o] of space.overlapping(spot)) {
+          space.delete(other);
+          const at = others.indexOf(o);
+          if (at !== -1) others.splice(at, 1);
+          pushBack([other, o]);
+        }
       }
     }
 
@@ -204,39 +195,63 @@ export function settle(settled, queue, locked, W) {
 
     if (!spot) return null;
     space.set(id, spot);
+    others.push(spot);
     locked.add(id);              // placed once, never pushed again (so this always ends)
   }
   return space.map;
 }
 
+// How far a queued art may shrink while making room for the dragged one: the same 5% step the old
+// 40-round loop walked, reached with a gallop + bisection instead of one settle per step.
+const ROOM_STEP = 0.95;
+const ROOM_MIN_SCALE = 0.14;
+
 // Put `fixed` (the art the user is handling) where asked and move only what it hits.
 export function makeRoom(boxes, id, target, W) {
+  const blockers = new Map();
+  for (const [other, box] of boxes) {
+    if (other !== id && overlaps(box, target)) blockers.set(other, box);
+  }
   // Nothing in the way: the common case while dragging over free space. Returning here avoids
   // building a spatial index for a board nothing is going to move on.
-  let blocked = false;
-  for (const [other, box] of boxes) {
-    if (other !== id && overlaps(box, target)) { blocked = true; break; }
-  }
-  if (!blocked) {
+  if (!blockers.size) {
     const result = new Map(boxes);
     result.set(id, target);
     return result;
   }
 
-  for (let round = 0, k = 1; round < 40; round++, k *= 0.95) {
-
+  // Shrink only the arts the target actually lands on, and only when pushing them does not fit.
+  // Everything else keeps its size. A drag frame cannot run 40 settles, so the factors are probed
+  // at a galloping pace (0.95, 0.95², 0.95⁴, …) from the top and the bracket is bisected: the common
+  // lightly-blocked drag costs two settles, a hard one is bounded instead of stepping all the way.
+  const attempt = (k) => {
     const settled = new Map(), queue = [];
     for (const [other, box] of boxes) {
       if (other === id) continue;
-      const b = k === 1 ? box : scaled(box, k, W);
-      if (overlaps(b, target)) queue.push([other, b]);
-      else settled.set(other, b);
+      if (!blockers.has(other)) settled.set(other, box);
+      else queue.push([other, k === 1 ? box : scaled(box, k, W)]);
     }
     settled.set(id, target);
-    const result = settle(settled, queue, new Set([id]), W);
-    if (result) return result;
+    return settle(settled, queue, new Set([id]), W);
+  };
+
+  let best = attempt(1);
+  if (best) return best;
+  const lastExp = Math.ceil(Math.log(ROOM_MIN_SCALE) / Math.log(ROOM_STEP));
+  const at = (e) => attempt(ROOM_STEP ** e);
+  let low = 1, high = null;            // low is known to fail, high is known to succeed
+  for (let e = 1; ; e = Math.min(e * 2, lastExp)) {
+    const result = at(e);
+    if (result) { best = result; high = e; break; }
+    low = e;
+    if (e >= lastExp) return null;     // even the smallest factor does not fit
   }
-  return null;
+  while (high - low > 1) {
+    const mid = (low + high) >> 1;
+    const result = at(mid);
+    if (result) { best = result; high = mid; } else low = mid;
+  }
+  return best;
 }
 
 // Add one new art without disturbing the others unless there is no room.
@@ -267,7 +282,7 @@ export function insert(boxes, id, aspect, W) {
 }
 
 // ---------- first-time packing (only used when there is no arrangement to preserve) ----------
-export function tryPack(items, k, W) {
+function tryPack(items, k, W) {
   let free = [{ x: 0, y: 0, w: W, h: H }];
   const placed = new Map();
   for (const it of items) {
@@ -285,7 +300,7 @@ export function tryPack(items, k, W) {
   return placed;
 }
 
-export function grow(placed, W) {
+function grow(placed, W) {
   const all = [...placed.values()];
   const index = new Map(all.map((r, i) => [r, i]));
   // One index for the whole grow, kept in step with the boxes as they change: rebuilding it per
@@ -314,8 +329,15 @@ export function grow(placed, W) {
 }
 
 export function pack(list, W) {
-  let lo = 0, hi = W * H, best = null;
-  for (let i = 0; i < 20; i++) {
+  const n = list.length;
+  if (!n) return new Map();
+  // Every item's area is exactly `k`, so the feasible maximum cannot exceed (W*H)/n: the old
+  // bisection from W*H spent floor(log2 n) probes halving down to that point, and they always
+  // failed. Start the search there and keep the same total probe count, which saves the dead
+  // probes while leaving the packed result bit-for-bit identical.
+  const skip = Math.floor(Math.log2(n));
+  let lo = 0, hi = (W * H) / 2 ** skip, best = null;
+  for (let i = skip; i < 20; i++) {
     const k = (lo + hi) / 2;
     const result = tryPack(list, k, W);
     if (result) { lo = k; best = result; } else hi = k;

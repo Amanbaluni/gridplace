@@ -17,20 +17,32 @@ export const TILE_SIZE = 1000;
 export const TILE_HOST = "https://backend.wplace.live";
 export const TILE_URL = (tx, ty, version = "") =>
   `${TILE_HOST}/files/s0/tiles/${tx}/${ty}.png${version ? `?t=${version}` : ""}`;
+// The cache key for one tile. One definition, so a draw can pin exactly the keys it is using.
+export const tileKey = (tx, ty, version = "") => `${tx}/${ty}${version ? `:${version}` : ""}`;
 
-// 24 MB keeps about six tiles' worth of decoded pixels around, which covers the sharing inside one
-// refresh wave (arts that sit on the same tile) with room to spare, without holding the board's
-// whole picture in memory.
-export const DEFAULT_MAX_BYTES = 24 * 1024 * 1024;
+// 48 MB: a 2048 px art spans 3 x 3 tiles (36 MB decoded), so a smaller budget could not keep one art's
+// picture for the length of a refresh wave — let alone share a tile between two arts.
+const DEFAULT_MAX_BYTES = 48 * 1024 * 1024;
+// A request that neither loads nor errors (a dropped connection, a carrier handoff, a proxy that never
+// answers) would otherwise hold one of the four slots for ever.
+const LOAD_TIMEOUT_MS = 15_000;
 
 const bytesOf = (img) => (img.naturalWidth || img.width || 0) * (img.naturalHeight || img.height || 0) * 4;
 
-// The real loader: an Image without crossOrigin (that is what lets wplace answer).
-function browserLoad(url) {
+// The real loader: an Image without crossOrigin (that is what lets wplace answer). A timed-out request
+// is abandoned: `src = ""` releases it, and the queue gets its slot back.
+function browserLoad(url, timeoutMs = LOAD_TIMEOUT_MS) {
   return new Promise((resolve) => {
     const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => resolve(null);
+    let timer = 0;
+    const finish = (value) => {
+      clearTimeout(timer);
+      img.onload = img.onerror = null;
+      resolve(value);
+    };
+    img.onload = () => finish(img);
+    img.onerror = () => finish(null);
+    timer = setTimeout(() => { img.src = ""; finish(null); }, timeoutMs);
     img.src = url;
   });
 }
@@ -48,23 +60,41 @@ export function createTileService({
   const inflight = new Map();       // key -> job
   const waiting = [];               // jobs not started yet
   const pauses = new Set();
+  const held = new Map();           // key -> how many draws are using it right now
   let active = 0;
   let used = 0;
   let generation = 0;               // bumped by abortAll: jobs from an older generation never start
 
+  // A tile a draw is waiting for must survive the budget until the draw has painted it; without this,
+  // fetching the next slice of a big art evicts the slice before it. Counted, because arts share tiles.
+  function hold(key) {
+    held.set(key, (held.get(key) || 0) + 1);
+  }
+  function release(key) {
+    const count = held.get(key);
+    if (count === undefined) return;
+    if (count <= 1) held.delete(key); else held.set(key, count - 1);
+  }
+
   function evict() {
-    // Map order is good enough as an LRU: every read re-inserts the entry.
-    while (used > maxBytes && cache.size) {
-      const [key, entry] = cache.entries().next().value;
-      cache.delete(key);
-      used -= entry.bytes;
+    // Map order is good enough as an LRU: every read re-inserts the entry. Pinned entries are skipped
+    // rather than breaking the loop, so the cache can go over budget while a wave is being painted.
+    while (used > maxBytes) {
+      let victim = null;
+      for (const entry of cache) {
+        if (!held.has(entry[0])) { victim = entry; break; }
+      }
+      if (!victim) return;
+      cache.delete(victim[0]);
+      used -= victim[1].bytes;
     }
   }
 
   function remember(key, img) {
+    const bytes = bytesOf(img);
+    if (!bytes) return;             // an image that loaded with no size is not a picture
     const previous = cache.get(key);
     if (previous) { used -= previous.bytes; cache.delete(key); }
-    const bytes = bytesOf(img);
     cache.set(key, { img, bytes });
     used += bytes;
     evict();
@@ -84,27 +114,23 @@ export function createTileService({
       let pick = 0;
       for (let i = 1; i < waiting.length; i++) if (waiting[i].priority < waiting[pick].priority) pick = i;
       const job = waiting.splice(pick, 1)[0];
-      if (job.generation !== generation) { job.resolve(null); continue; }
+      if (job.generation !== generation) { job.settle(null); continue; }
       start(job);
     }
   }
 
   function start(job) {
     active++;
-    const done = (img) => {
-      active--;
-      if (inflight.get(job.key) === job) inflight.delete(job.key);
-      // a cancelled wave must not fill the cache with pictures nobody asked for any more
-      if (img && job.generation === generation) remember(job.key, img);
-      job.resolve(img);
-      pump();
-    };
-    Promise.resolve(loadImage(job.url)).then(done, () => done(null));
+    job.started = true;
+    Promise.resolve(loadImage(job.url, LOAD_TIMEOUT_MS)).then(
+      (img) => job.settle(img),
+      () => job.settle(null),
+    );
   }
 
   // `priority`: 0 = on screen, 1 = just off screen (or a preview the user asked for), 2 = far away.
   function tile(tx, ty, version = "", priority = 2) {
-    const key = `${tx}/${ty}${version ? `:${version}` : ""}`;
+    const key = tileKey(tx, ty, version);
     const hit = take(key);
     if (hit) return Promise.resolve(hit);
     const pending = inflight.get(key);
@@ -114,7 +140,20 @@ export function createTileService({
     }
     let job;
     const promise = new Promise((resolve) => {
-      job = { key, url: url(tx, ty, version), priority, generation, resolve };
+      // Settling is idempotent: a cancelled job is answered as soon as it is cancelled, and the load
+      // that finishes later must not decrement the concurrency count a second time.
+      let settled = false;
+      const settle = (img) => {
+        if (settled) return;
+        settled = true;
+        if (job.started) active--;
+        if (inflight.get(key) === job) inflight.delete(key);
+        // a cancelled wave must not fill the cache with pictures nobody asked for any more
+        if (img && job.generation === generation) remember(key, img);
+        resolve(img);
+        pump();
+      };
+      job = { key, url: url(tx, ty, version), priority, generation, started: false, settle };
     });
     job.promise = promise;
     inflight.set(key, job);
@@ -134,20 +173,31 @@ export function createTileService({
 
   // A fresh refresh wave: everything queued or in flight from before is answered with null, so an
   // old picture can never overwrite a new one. The loads themselves finish (an Image cannot be
-  // cancelled) but their results are thrown away instead of cached.
+  // cancelled) but their results are thrown away instead of cached, and the slots they held are free
+  // again at once — a cancelled wave must not stall the queue at `concurrency` for ever.
   function abortAll() {
     generation++;
-    for (const job of inflight.values()) job.resolve(null);
+    const jobs = [...inflight.values()];
     inflight.clear();
-    for (const job of waiting.splice(0)) job.resolve(null);
+    for (const job of jobs) job.settle(null);
+    for (const job of waiting.splice(0)) job.settle(null);
     pump();
   }
 
   function stats() {
-    return { cached: cache.size, bytes: used, active, waiting: waiting.length, paused: [...pauses] };
+    return { cached: cache.size, bytes: used, active, waiting: waiting.length, paused: [...pauses], held: held.size };
   }
 
-  return { tile, pause, resume, abortAll, stats, clear: () => { cache.clear(); used = 0; } };
+  // Test seam: drop the queue and the cache without touching the environment holds (hidden, offline,
+  // save-data). The app never calls this; a suite that shares the module singleton can start clean.
+  function reset() {
+    abortAll();
+    cache.clear();
+    used = 0;
+    held.clear();
+  }
+
+  return { tile, hold, release, pause, resume, abortAll, reset, stats, clear: () => { cache.clear(); used = 0; } };
 }
 
 // The board's own service. Built here so every art, preview and list shares one queue; the browser
@@ -164,4 +214,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
   document.addEventListener("visibilitychange", sync);
   window.addEventListener("online", sync);
   window.addEventListener("offline", sync);
+  // A metered connection can be switched on while the page is open (a hotspot, Save-Data, a slow
+  // network); without this the queue would keep loading 4 MB tiles it has been told to spare.
+  navigator.connection?.addEventListener?.("change", sync);
 }

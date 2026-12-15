@@ -158,6 +158,21 @@ t("the pixel boundary is exact", () => {
   assert.equal(fileOver.errors[0].code, "pixel-budget");
 });
 
+t("a backup that repeats one spot still counts every art's pixels", () => {
+  // File mode keeps same-spot copies for the picker, but they are still arts the rest of the app
+  // receives, so the memory boundary must count them: eleven 2000² arts on one spot are 44M px.
+  const sameSpot = (i) => ({ _id: `s${i}`, name: `S${i}`, tx: 1, ty: 2, px: 3, py: 4, width: 2000, height: 2000 });
+  const many = Array.from({ length: 11 }, (_, i) => sameSpot(i));
+  const result = file({ type: "gridplace-board", arts: many });
+  assert.equal(result.document, null);
+  assert.equal(result.errors[0].code, "pixel-budget");
+
+  // The same board from storage drops the repeats after the first, as before.
+  const kept = stored(board(many));
+  assert.equal(kept.document.arts.length, 1);
+  assert.equal(kept.excluded.length, 10);
+});
+
 t("the side limit accepts the cap and drops one pixel over", () => {
   const edge = art(0, { width: MAX_ART_SIDE, height: 1 });
   assert.equal(stored(board([edge])).document.arts.length, 1);
@@ -188,6 +203,13 @@ t("a 500-art file is rejected with a readable message", () => {
 t("a file over the byte limit is refused before parsing", () => {
   const huge = "x".repeat(20 * 1024 * 1024 + 1);
   assert.throws(() => parseBoardFile(huge), /too large/i);
+});
+
+t("the byte limit counts UTF-8 bytes, not code units", () => {
+  // 7 M euro signs: 7 M code units (under the 20 M cap) but 21 M bytes (over it).
+  const wide = "€".repeat(7 * 1024 * 1024);
+  assert.ok(wide.length < 20 * 1024 * 1024);
+  assert.throws(() => parseBoardFile(wide), /too large/i);
 });
 
 t("an invalid file layout is dropped rather than passed through", () => {

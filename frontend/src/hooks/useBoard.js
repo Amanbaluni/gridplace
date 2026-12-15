@@ -3,10 +3,12 @@ import { createBoardFile } from "../services/boardFile.js";
 import {
   adoptRevision,
   cancelPending,
-  getRev,
+  isHoldingExcluded,
   isQuarantined,
   loadBoard,
   saveBoard,
+  subscribeSaveState,
+  subscribeWipe,
 } from "../services/persistence.js";
 import { startSync } from "../services/syncChannel.js";
 import {
@@ -25,7 +27,7 @@ import {
 import { isValidArt, splitByRoom } from "../utils/artValidation.js";
 import { planAdditions } from "../utils/artDuplicates.js";
 import { useLatest } from "./useLatest.js";
-import { computeRects, reconcile, refitTree } from "../utils/layout.js";
+import { computeRects, reconcile, refitTree, unrefitTree } from "../utils/layout.js";
 
 // Owns the arts and the layout, keeps both saved, remembers earlier states for undo, and adopts a
 // newer board written by another tab. `viewportRatio` is the window's width / height; the board
@@ -89,28 +91,55 @@ export function useBoard(viewportRatio, onSaveFailed) {
     };
   }, [applyRemote]);
 
+  // Every successful write is announced, not just the ones the save effect makes: a retry after a
+  // failed save (`retrySave`) also makes this tab the newest writer, and the other tabs must hear it.
+  const published = useRef(0);
+  useEffect(() => subscribeSaveState((state) => {
+    if (!state.ok || state.rev <= published.current) return;
+    published.current = state.rev;
+    syncRef.current?.publish(state.rev);
+  }), []);
+
+  // A board removed here (an expired board, or a quarantine the user discarded) is removed for the
+  // other tabs too, straight away.
+  useEffect(() => subscribeWipe(() => syncRef.current?.publishWipe()), []);
+
   // A board that came from another tab is already saved: writing it back would only start a ping-pong
-  // between the tabs. A quarantined board is never overwritten either.
+  // between the tabs. A quarantined board is never overwritten either, and neither are the arts that
+  // the load had to leave out until the user has seen them.
   const adopted = useRef(null);
   const failing = useRef(false);   // so a streak of failed saves warns once, not at every drag
-  useEffect(() => {
-    if (board === adopted.current) return;
-    if (isQuarantined()) return;
-    const saved = saveBoard({ arts: board.arts, layout: board.home, ratio: board.homeRatio });
-    if (saved) syncRef.current?.publish(getRev());
+  const persist = useCallback(() => {
+    if (isQuarantined() || isHoldingExcluded()) return false;
+    const current = boardRef.current;
+    const saved = saveBoard({ arts: current.arts, layout: current.home, ratio: current.homeRatio });
     if (!saved && !failing.current) saveFailedRef.current?.();
     failing.current = !saved;
-  }, [board, saveFailedRef]);
+    return saved;
+  }, [saveFailedRef]);
+
+  useEffect(() => {
+    if (board === adopted.current) return;
+    persist();
+  }, [board, persist]);
+
+  // Saves what is on screen now. Used when a hold ends (the "not loaded" arts have been seen), so the
+  // board does not wait for the next edit before the excluded entries leave storage.
+  const saveNow = useCallback(() => { persist(); }, [persist]);
 
   // Every change goes through here so it can be undone. `change(current)` returns the next board.
+  // The next board is computed from the ref *outside* the state updater: an updater may be replayed
+  // or thrown away under StrictMode, and the ref is what the next command plans against (R4).
   const commit = useCallback((change, step) => {
     setAdoption(null);
-    setState((current) => {
-      const next = change(current.board);
-      if (next === current.board) return current;
-      boardRef.current = next;
-      return { board: next, past: [...current.past.slice(-(HISTORY - 1)), { board: current.board, step }] };
-    });
+    const current = boardRef.current;
+    const next = change(current);
+    if (next === current) return;
+    boardRef.current = next;
+    setState((state) => ({
+      board: next,
+      past: [...state.past.slice(-(HISTORY - 1)), { board: current, step }],
+    }));
   }, []);
 
   // Adds several arts at once. Arts that repeat one already on the board (or an earlier one in the
@@ -159,8 +188,11 @@ export function useBoard(viewportRatio, onSaveFailed) {
 
   // The user finished dragging or resizing an art: the layout they see becomes the saved one.
   // `change` says which art was dragged and how: { id, type: "move" | "resize" }.
+  // The gesture ran on the refitted view, so it is mapped back into `homeRatio` coordinates first:
+  // committing the shown tree together with the current window ratio would bake the shrink of a
+  // narrower window into the saved layout, and every later rotate would shrink it again.
   const updateLayout = useCallback((shown, change) => {
-    commit((current) => applyLayoutChange(current, shown, ratioRef.current), { ...STEPS.layout, ...change });
+    commit((current) => applyLayoutChange(current, unrefitTree(shown, current.homeRatio, ratioRef.current), current.homeRatio), { ...STEPS.layout, ...change });
   }, [commit, ratioRef]);
 
   // Packs every art tightly again for the current window.
@@ -170,10 +202,10 @@ export function useBoard(viewportRatio, onSaveFailed) {
 
   const undo = useCallback(() => {
     setAdoption(null);
+    // Pure updater: the ref catches up in the effect above, before any later command can run.
     setState((current) => {
       const last = current.past[current.past.length - 1];
       if (!last) return current;
-      boardRef.current = last.board;
       return { board: last.board, past: current.past.slice(0, -1) };
     });
   }, []);
@@ -199,6 +231,7 @@ export function useBoard(viewportRatio, onSaveFailed) {
     undo,
     undoStep,
     exportBoard,
+    saveNow,
     shownCoverage,
     refitLost,
     adoption,
