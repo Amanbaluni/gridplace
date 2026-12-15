@@ -34,6 +34,7 @@ const SORT_LABELS = { name: "A–Z", newest: "Newest", size: "Largest" };
 const SORT_ICONS = { name: SortNameIcon, newest: SortNewestIcon, size: SortSizeIcon };
 
 const HIGHLIGHT_MS = 1100;   // how long the yellow outline of a picked art stays before it fades
+const DOCK_HIDE_GRACE_MS = 500;   // matches the CSS hide (300ms pause + 180ms slide): an inert shell can't be re-hovered, so `inert` must not land first
 const UNDO_NOTE_MS = 6000;   // how long "deleted · undo" stays in the list
 const WARNING_MS = 9000;     // a warning the user has to act on stays longer
 const SAVE_WARNING = "This board can't be saved in this browser. Export a backup to keep it.";
@@ -172,12 +173,27 @@ export default function BoardPage() {
   // the tab order and the accessibility tree; at rest the handle is the way in.
   const dockShown = isDockOpen || firstRun || dockHover || dockFocus;
 
+  // Leaving the zone starts a grace timer instead of dropping `dockHover` at once: the CSS already waits
+  // 300ms before sliding away, and an inert shell (see `dockShown`) is excluded from hit-testing, so an
+  // instant drop would make the dock unrecoverable until the pointer finds the handle again (6.2).
+  const dockHoverTimer = useRef(0);
+  function onDockPointerEnter(e) {
+    if (e.pointerType !== "mouse") return;
+    clearTimeout(dockHoverTimer.current);
+    setDockHover(true);
+  }
+  function onDockPointerLeave(e) {
+    if (e.pointerType !== "mouse") return;
+    clearTimeout(dockHoverTimer.current);
+    dockHoverTimer.current = setTimeout(() => setDockHover(false), DOCK_HIDE_GRACE_MS);
+  }
+
   const highlightTimer = useRef(0);
   const undoTimer = useRef(0);
   const nameTimer = useRef(0);
   const nameCount = useRef(0);
   const firstRunRef = useLatest(firstRun);
-  useEffect(() => () => { clearTimeout(highlightTimer.current); clearTimeout(undoTimer.current); clearTimeout(nameTimer.current); }, []);
+  useEffect(() => () => { clearTimeout(dockHoverTimer.current); clearTimeout(highlightTimer.current); clearTimeout(undoTimer.current); clearTimeout(nameTimer.current); }, []);
 
   // The first real use of a tool ends the teaching state for good. A hint flag that is prefixed, so
   // `wipeSaved()` clears it along with the board.
@@ -351,11 +367,11 @@ export default function BoardPage() {
   function toggleChanges() {
     firstToolUse();
     if (!isShowingChanges) {
-      const { tooLarge, overBudget } = tracked;
-      const left = [];
-      if (tooLarge.length) left.push(`${tooLarge.length} over the 4-megapixel limit`);
-      if (overBudget.length) left.push(`${overBudget.length} over the memory limit for Compare`);
-      showToast(`Cyan shows pixels that changed since you turned Compare on${left.length ? ` (not tracked: ${left.join(", ")})` : ""}`);
+      const { overBudget } = tracked;
+      const left = overBudget.length
+        ? ` (not tracked: ${overBudget.length} ${overBudget.length === 1 ? "art" : "arts"} — this board is over this device's memory limit; see My arts)`
+        : "";
+      showToast(`Cyan shows pixels that changed since you turned Compare on${left}`);
     }
     setIsShowingChanges(!isShowingChanges);
   }
@@ -438,8 +454,8 @@ export default function BoardPage() {
       <div
         className={isDockOpen ? "dock-zone shown" : "dock-zone"}
         data-first-run={firstRun ? "" : undefined}
-        onPointerEnter={(e) => { if (e.pointerType === "mouse") setDockHover(true); }}
-        onPointerLeave={(e) => { if (e.pointerType === "mouse") setDockHover(false); }}
+        onPointerEnter={onDockPointerEnter}
+        onPointerLeave={onDockPointerLeave}
       >
         <button
           className="dock-handle"

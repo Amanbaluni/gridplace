@@ -26,6 +26,7 @@ import {
 } from "../board/state/boardReducer.js";
 import { isValidArt, splitByRoom } from "../utils/artValidation.js";
 import { planAdditions } from "../utils/artDuplicates.js";
+import { formatMemory, projectMemory } from "../board/model/memory.js";
 import { useLatest } from "./useLatest.js";
 import { computeRects, reconcile, refitTree, unrefitTree } from "../utils/layout.js";
 
@@ -156,6 +157,17 @@ export function useBoard(viewportRatio, onSaveFailed) {
       .map((art, i) => (plan[i].duplicateOf ? null : { ...art, name: plan[i].finalName, _id: (reuseIds && art._id) || createArtId() }))
       .filter(Boolean);
     const fresh = splitByRoom(currentBoard.arts, candidates).fits.map((i) => candidates[i]);
+    // Whole-batch memory guard, planned against the committed board: if the projected total is over
+    // this device's limit nothing is added (no partial import), including when the existing board is
+    // already over the limit — adding can only grow it. Existing arts are never removed here.
+    if (fresh.length) {
+      const projected = projectMemory(currentBoard.arts, fresh);
+      if (projected.usedBytes > projected.limit) {
+        throw new Error(
+          `Not enough memory: adding these arts would use ${formatMemory(projected.usedBytes)} of the ${formatMemory(projected.limit)} limit (${formatMemory(projected.overBytes)} over). Remove some arts first — nothing was added.`,
+        );
+      }
+    }
     if (fresh.length) {
       commit((current) => addToBoard(current, fresh, { restore }), STEPS.add);
     }

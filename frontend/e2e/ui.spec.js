@@ -328,6 +328,58 @@ test("the dock slides away once the pointer leaves it", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+// The satellite floats a gap left of the row with nothing hittable between: crossing that gap used to
+// drop the hover, and the instant `inert` that followed could not be hovered back. The bridge (::before
+// on the shell) carries the pointer across and down; the 500ms grace keeps `inert` behind the CSS hide.
+test("crossing slowly from the satellite to a cell keeps the dock shown and clickable", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(DESKTOP);
+  await openBoard(page);
+  await pickMode(page, 3);   // free: the satellite is Tidy/Fit, enabled with the fixture's 32 arts
+  await revealDock(page);
+  await expect(page.locator(".dock-context")).toBeEnabled();
+
+  const { dock, context, cells, viewport } = await readDock(page);
+  const satMidX = (context.left + context.right) / 2;
+  const satMidY = (context.top + context.bottom) / 2;
+  const gapX = (context.right + dock.left) / 2;
+  const shellState = () => page.evaluate(() => {
+    const el = document.querySelector(".dock-shell");
+    return { inert: el.inert, ariaHidden: el.getAttribute("aria-hidden") };
+  });
+
+  // Onto the satellite, then straight down along its column to the bottom edge: the bridge holds the
+  // hover all the way, where the 240px handle strip alone would have let it go.
+  await page.mouse.move(satMidX, satMidY, { steps: 15 });
+  await expect(page.locator(".dock-shell")).toHaveCSS("opacity", "1");
+  await page.mouse.move(satMidX, viewport.height - 2, { steps: 15 });
+  await page.waitForTimeout(400);
+  await expect(page.locator(".dock-shell")).toHaveCSS("opacity", "1");
+  expect(await shellState(), "still not inert at the bottom edge").toEqual({ inert: false, ariaHidden: "false" });
+
+  // Back up to the satellite, then slowly across the gap onto the first cell, pausing in the gap well
+  // past the old 300ms CSS hide delay.
+  await page.mouse.move(satMidX, satMidY, { steps: 15 });
+  await page.mouse.move(gapX, satMidY, { steps: 15 });
+  await page.waitForTimeout(700);
+  await expect(page.locator(".dock-shell")).toHaveCSS("opacity", "1");
+  expect(await shellState(), "paused in the gap, the dock is still shown").toEqual({ inert: false, ariaHidden: "false" });
+
+  const cell = cells[0];
+  const cellX = (cell.left + cell.right) / 2;
+  const cellY = (cell.top + cell.bottom) / 2;
+  await page.mouse.move(cellX, cellY, { steps: 15 });
+  await page.mouse.click(cellX, cellY);
+  await expect(page.locator(".board")).toHaveClass(/\bmode-grid\b/);   // free wraps to grid: the click landed
+
+  // Fully away, the grace (500ms) plus the CSS pause and slide hide it again, inert and out of the tree.
+  await page.mouse.move(viewport.width / 2, viewport.height / 2);
+  await page.waitForTimeout(1200);
+  await expect(page.locator(".dock-shell")).toHaveCSS("opacity", "0");
+  expect(await shellState(), "gone for good once the pointer is away").toEqual({ inert: true, ariaHidden: "true" });
+  expect(errors).toEqual([]);
+});
+
 test("delete all is one centred line at 390px", async ({ page }) => {
   const errors = watchErrors(page);
   await page.setViewportSize(PHONE);

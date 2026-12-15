@@ -203,6 +203,14 @@
   transition: transform var(--m-dock) var(--ease) var(--m-pause), opacity var(--m-dock) var(--ease) var(--m-pause);   /* short delay before hiding, so a slip doesn't flicker it */
 }
 .dock-shell:focus-within, .dock-zone.shown .dock-shell { transform: none; opacity: 1; transition-delay: 0s; }
+/* Hit bridge: the satellite floats --sat-gap left of the row and there is nothing hittable in between,
+   so crossing (or dropping down from) the satellite left the hover and the dock dropped. The column from
+   the satellite's left edge to the shell's left edge, stretched to the bottom of the zone, keeps the hover
+   alive; moving with the shell's transform, it is off-screen with the hidden dock and blocks nothing. */
+.dock-shell::before {
+  content: ""; position: absolute; top: 0; right: 100%; width: calc(var(--sat) + var(--sat-gap));
+  bottom: calc(-24px - env(safe-area-inset-bottom)); pointer-events: auto;
+}
 @media (hover: hover) {
   .dock-handle:hover + .dock-shell, .dock-shell:hover { transform: none; opacity: 1; transition-delay: 0s; }
 }

@@ -20,54 +20,79 @@
 // here at all.
 
 import { enqueue } from "./workQueue.js";
+import {
+  ART_WORKSPACE_BYTES_PER_PIXEL, COMPARE_BYTES_PER_PIXEL, DISPLAY_BYTES_PER_PIXEL, MAX_ART_SIDE,
+} from "../board/model/limits.js";
+import { FIXED_MEMORY_BYTES, artPeakBytes, artPixels, boardMemory, memoryLimitFor } from "../board/model/memory.js";
 
-// Comparing every refresh needs a full-size copy of the picture, so very large arts are left out
-// ("too large"). The rest share a byte budget rather than a count, because the cost is the pixel
-// memory: every art keeps a previous picture and an overlay of 4 bytes per pixel.
-const TRACK_MAX_PIXELS = 4_000_000;
-const BYTES_PER_PIXEL = 4;
-const CANVASES_PER_ART = 2;          // steady state: the previous picture + the overlay
-const TRANSIENT_CANVASES = 3;        // the one art being compared: new picture + difference + mask
-const DESKTOP_BUDGET_BYTES = 96 * 1024 * 1024;
-const SMALL_DEVICE_SHARE = 1;
+// Tracking is charged to the whole-app memory model (board/model/memory.js), not a private budget:
+// every art of a within-limit board is tracked, however large it is. Arts left out can only happen
+// on an over-limit legacy board, where the smallest are kept first.
+const pixelsOf = artPixels;
 
-// A phone has less memory to spare, and comparing the whole board there is less useful anyway.
-// `deviceMemory` is Chrome-only; on iOS, where it is missing, a coarse pointer with few cores is the
-// best hint that this is a small device.
-//
-// `transientBytes` is the peak above the steady budget: one art is compared at a time (the work
-// queue serialises the steps), so the worst case adds the canvases of the largest art a comparison
-// may be made for, not one per tracked art.
-export function trackingBudget() {
-  const transientBytes = TRACK_MAX_PIXELS * TRANSIENT_CANVASES * BYTES_PER_PIXEL;
-  if (typeof navigator === "undefined") return { budgetBytes: DESKTOP_BUDGET_BYTES, transientBytes };
-  const memory = navigator.deviceMemory;
-  const cores = navigator.hardwareConcurrency ?? 8;
-  const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
-  const small = (memory !== undefined && memory <= 4) || (memory === undefined && coarse && cores <= 4);
-  return { budgetBytes: Math.round(DESKTOP_BUDGET_BYTES * (small ? SMALL_DEVICE_SHARE : 1)), transientBytes };
+// The Compare share of the device limit for `arts`: what is left after the fixed reserves, every
+// art's display canvas and the one comparison workspace (sized by the largest art). `transientBytes`
+// is that workspace; with no arts named it assumes the largest art the board allows, so the peak is
+// bounded even before a board is known. One comparison runs at a time, so it is counted once.
+export function trackingBudget(arts, deviceClass) {
+  const limitBytes = memoryLimitFor(deviceClass);
+  const list = arts ?? [];
+  const displayBytes = list.reduce((sum, art) => sum + DISPLAY_BYTES_PER_PIXEL * pixelsOf(art), 0);
+  const workspaceBytes = list.length
+    ? Math.max(...list.map((art) => artPeakBytes(art)))
+    : ART_WORKSPACE_BYTES_PER_PIXEL * MAX_ART_SIDE * MAX_ART_SIDE;
+  return {
+    budgetBytes: Math.max(0, limitBytes - FIXED_MEMORY_BYTES - displayBytes - workspaceBytes),
+    transientBytes: workspaceBytes,
+    limitBytes,
+  };
 }
 
-// The ids of the arts whose changes can be shown: the smallest ones first, so as many arts as
-// possible are covered. The same board always gives the same answer. What was left out is reported
-// per reason ("too large" is one art over the per-art cap, "overBudget" is the board running out of
-// the device's tracking memory), so the UI can say what happened instead of guessing.
-export function pickTracked(arts, { budgetBytes = trackingBudget().budgetBytes } = {}) {
+// The ids of the arts whose changes can be shown. With an explicit `budgetBytes` the choice is:
+// Compare's steady canvases (COMPARE_BYTES_PER_PIXEL per pixel) against that budget, smallest first,
+// no per-art cap. Without one, the memory model decides: a within-limit board tracks everything; an
+// over-limit legacy board keeps the smallest arts whose actual total — fixed reserves + display
+// canvases for ALL arts + steady Compare canvases for the tracked ones + the workspace of the
+// largest tracked art — still fits the limit. Same board, same answer.
+export function pickTracked(arts, { budgetBytes, deviceClass } = {}) {
   const ids = new Set();
-  const tooLarge = [];
+  const tooLarge = [];   // kept in the result for shape; nothing is too large any more
   const overBudget = [];
-  let usedBytes = 0;
-  [...arts]
-    .sort((a, b) => a.width * a.height - b.width * b.height || (a._id < b._id ? -1 : 1))
-    .forEach((art) => {
-      const pixels = art.width * art.height;
-      if (pixels > TRACK_MAX_PIXELS) { tooLarge.push(art._id); return; }
-      const cost = pixels * CANVASES_PER_ART * BYTES_PER_PIXEL;
-      if (usedBytes + cost > budgetBytes) { overBudget.push(art._id); return; }
+  const sorted = [...(arts ?? [])].sort((a, b) => pixelsOf(a) - pixelsOf(b) || (a._id < b._id ? -1 : 1));
+  let usedBytes = 0;     // Compare's steady canvases for the tracked arts
+
+  if (budgetBytes != null) {
+    for (const art of sorted) {
+      const cost = COMPARE_BYTES_PER_PIXEL * pixelsOf(art);
+      if (usedBytes + cost > budgetBytes) { overBudget.push(art._id); continue; }
       usedBytes += cost;
       ids.add(art._id);
-    });
-  return { ids, tooLarge, overBudget, usedBytes, budgetBytes };
+    }
+    return { ids, tooLarge, overBudget, usedBytes, budgetBytes };
+  }
+
+  const memory = boardMemory(arts, deviceClass);
+  const budget = memory.limit;
+  if (memory.usedBytes <= budget) {
+    for (const art of sorted) { ids.add(art._id); usedBytes += COMPARE_BYTES_PER_PIXEL * pixelsOf(art); }
+    return { ids, tooLarge, overBudget, usedBytes, budgetBytes: budget };
+  }
+
+  const baseBytes = FIXED_MEMORY_BYTES
+    + DISPLAY_BYTES_PER_PIXEL * sorted.reduce((sum, art) => sum + pixelsOf(art), 0);
+  let trackedPixels = 0, largestTrackedBytes = 0;
+  for (const art of sorted) {
+    const pixels = pixelsOf(art);
+    const cost = COMPARE_BYTES_PER_PIXEL * pixels;
+    const projected = baseBytes + COMPARE_BYTES_PER_PIXEL * trackedPixels + cost
+      + Math.max(largestTrackedBytes, ART_WORKSPACE_BYTES_PER_PIXEL * pixels);
+    if (projected > budget) { overBudget.push(art._id); continue; }
+    trackedPixels += pixels;
+    largestTrackedBytes = Math.max(largestTrackedBytes, ART_WORKSPACE_BYTES_PER_PIXEL * pixels);
+    usedBytes += cost;
+    ids.add(art._id);
+  }
+  return { ids, tooLarge, overBudget, usedBytes, budgetBytes: budget };
 }
 
 // Runs the steps one after another, each in its own turn of the work queue: comparing a big art in

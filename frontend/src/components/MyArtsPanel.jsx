@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CloseIcon, LayersIcon, TrashIcon, UndoIcon } from "./Icons.jsx";
 import { enqueue } from "../utils/workQueue.js";
 import { getThumbSource } from "../utils/thumbSource.js";
 import { captureThumb } from "../utils/thumbCapture.js";
+import { boardMemory } from "../board/model/memory.js";
+import MemoryMeter from "./MemoryMeter.jsx";
 
 const THUMB_RETRY_MS = 400;    // how often to look again while the art is still painting
 const THUMB_WAIT_MS = 16000;   // ...and when to stop and leave the placeholder instead
@@ -112,7 +114,8 @@ function savedLabel(at) {
 // (never nested): clicking the name selects the art, clicking the picture refreshes it.
 export default function MyArtsPanel({ open, arts, selectedId, savedAt, undoNote, onUndo, onSelect, onDelete, onDeleteAll, onClose }) {
   const saved = savedLabel(savedAt);
-  const hasFoot = undoNote || arts.length > 0 || saved;
+  const memory = useMemo(() => boardMemory(arts), [arts]);
+  const hasFoot = undoNote || arts.length > 0 || saved || memory;
   return (
     <aside className={open ? "panel open" : "panel"} aria-hidden={!open} aria-label="My arts">
       <div className="panel-head">
@@ -144,6 +147,7 @@ export default function MyArtsPanel({ open, arts, selectedId, savedAt, undoNote,
               <UndoIcon /><span>{undoNote}</span>
             </button>
           )}
+          <MemoryMeter memory={memory} />
           {arts.length > 0 && (
             <button className="panel-clear" onClick={onDeleteAll}>
               <TrashIcon /><span>Delete all arts</span>

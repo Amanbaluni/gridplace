@@ -13,7 +13,7 @@
    the dock, the status rail and a name tag; the primary button carries a 2px bevel. The one gradient
    is the loading sweep, which tells you a tile is still arriving and then stops. The accent is a fill
    that means "main action / focus / selected"; changed pixels are cyan; red is danger and failed
-   saves; amber is the expiry warning and nothing else. Radii are a small scale: cards 10, phone sheets
+   saves; amber is the expiry warning and the memory meter's "Getting full". Radii are a small scale: cards 10, phone sheets
    12, controls 6, chips 4 — never one radius on everything. */
 :root {
   --bg: #0a111c; --surface: #0f1826; --surface-2: #162133; --surface-3: #1d2a3e;
@@ -25,6 +25,7 @@
   --accent-block: #172e5e; --accent-block-hi: #1f3d7a;
   --danger: #ff6b6b; --danger-soft: rgba(255, 107, 107, 0.12);
   --warn: #ffc145; --warn-soft: rgba(255, 193, 69, 0.12);
+  --ok: #3ecf8e; --ok-soft: rgba(62, 207, 142, 0.12);
   --change: rgb(46, 216, 255); --change-soft: rgba(46, 216, 255, 0.14);
   --r-card: 10px; --r-card-lg: 12px; --r-ctl: 6px; --r-chip: 4px;
   --shadow: 0 16px 32px rgba(2, 6, 14, 0.5);

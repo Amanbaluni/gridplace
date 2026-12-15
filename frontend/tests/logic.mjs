@@ -160,8 +160,8 @@ console.log("== limits and validation ==");
   const many=Array.from({length:MAX_BOARD_ARTS},(_,i)=>({...small,_id:"m"+i})); ok(splitByRoom(many,[small]).fits.length===0,"art-count cap");
   ok(MAX_BOARD_PIXELS>=11_200_000,"the shipped sample board (11.1M px) fits");
   const mk=(n,w,h)=>Array.from({length:n},(_,i)=>({...small,_id:"t"+i,width:w,height:h}));
-  ok(pickTracked(mk(3,2000,1000)).ids.size===3,"small arts are all tracked"); ok(pickTracked(mk(1,2500,2000)).ids.size===0,"an art over 4M px is not tracked");
-  const t=pickTracked([...mk(3,2000,1900)]); ok(t.ids.size===3,"three 3.8M-px arts fit in the canvas budget"); ok(pickTracked(mk(4,2000,1900)).ids.size===3,"the budget stops the fourth");
+  ok(pickTracked(mk(3,2000,1000)).ids.size===3,"small arts are all tracked"); ok(pickTracked(mk(1,2500,2000)).ids.size===1,"an art over 4M px IS tracked now: the per-art cap is replaced by the whole-app memory model (tests/memory.mjs, tests/tracker.mjs)");
+  const t=pickTracked([...mk(3,2000,1900)]); ok(t.ids.size===3,"three 3.8M-px arts fit in the canvas budget"); ok(pickTracked(mk(4,2000,1900)).ids.size===4,"four 3.8M-px arts fit the PC base tier (320 MB) entirely — the old 96 MB Compare budget that stopped at three is gone");
   ok([...pickTracked(mk(5,2000,1900)).ids].join()===[...pickTracked(mk(5,2000,1900)).ids].join(),"tracking choice is deterministic");
   for(const bad of [{type:"gridplace-board",arts:Array.from({length:MAX_FILE_ARTS+1},(_,i)=>({...small,_id:"z"+i}))},{type:"gridplace-board",arts:[{...small,width:1.5}]}]){ try{parseBoardFile(JSON.stringify(bad));ok(false,"bad file accepted")}catch{ok(true)} }
   const named=parseBoardFile(JSON.stringify({type:"gridplace-board",arts:[{...small,name:"q".repeat(900),extra:1}]})); ok(named.arts[0].name.length===MAX_NAME_LENGTH&&!("extra" in named.arts[0]),"file arts are sanitised"); }

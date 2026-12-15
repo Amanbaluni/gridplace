@@ -6,6 +6,8 @@ import { versionFor } from "../services/tileRefresh.js";
 import { MAX_BOARD_ARTS, MAX_BOARD_PIXELS, MAX_FILE_ARTS, MAX_NAME_LENGTH } from "../board/model/limits.js";
 import { splitByRoom } from "../utils/artValidation.js";
 import { CloseIcon, UploadIcon } from "./Icons.jsx";
+import { artSteadyBytes, formatMemory, projectMemory } from "../board/model/memory.js";
+import MemoryMeter from "./MemoryMeter.jsx";
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const MAX_FILES = MAX_FILE_ARTS;
@@ -92,6 +94,11 @@ export default function FileUpload({ existing, imported, onPreview, onUpload, pr
     const duplicates = withArt.length - candidates.length;
     const unreadable = items.length - withArt.length;
     const unnamed = toAdd.some((item) => !item.name.trim());
+    // The projected whole-app memory if exactly the arts that would be added went in. Derived from
+    // the current list every render, so removing a row recomputes (and can unlock Add) at once.
+    const projected = projectMemory(existing, toAdd.map((item) => item.art));
+    const memoryOver = projected.usedBytes > projected.limit;
+    const toAddKeys = new Set(toAdd.map((item) => item.key));
 
     // with a single file the big preview is shown, like before
     useEffect(() => {
@@ -125,7 +132,7 @@ export default function FileUpload({ existing, imported, onPreview, onUpload, pr
     const remove = (key) => setItems((current) => current.filter((item) => item.key !== key));
 
     async function handleUpload() {
-        if (!toAdd.length || uploading) return;
+        if (!toAdd.length || uploading || memoryOver) return;
         setError("");
         setUploading(true);
         try {
@@ -192,7 +199,7 @@ export default function FileUpload({ existing, imported, onPreview, onUpload, pr
                                                     ? `Already on the board as "${duplicate}"`
                                                     : overflow.has(item.key)
                                                         ? "Board is full"
-                                                        : `${item.size === null ? `${item.art.width} × ${item.art.height}` : formatSize(item.size)}${renamed ? ` · added as "${result.finalName}"` : ""}`}
+                                                        : `${item.size === null ? `${item.art.width} × ${item.art.height}` : formatSize(item.size)}${renamed ? ` · added as "${result.finalName}"` : ""}${toAddKeys.has(item.key) ? ` · ${formatMemory(artSteadyBytes(item.art))}` : ""}`}
                                         </small>
                                     </div>
                                     <button className="icon-btn" aria-label={`Remove ${item.fileName}`} onClick={() => remove(item.key)} disabled={uploading}>
@@ -203,11 +210,21 @@ export default function FileUpload({ existing, imported, onPreview, onUpload, pr
                         })}
                     </ul>
                     {preview}
+                    {toAdd.length > 0 && (
+                        <div className="upload-memory">
+                            <MemoryMeter memory={projected} label="Memory after import" />
+                            {memoryOver && (
+                                <p className="error upload-memory-warning" role="alert">
+                                    Adding these would use {formatMemory(projected.usedBytes)} of the {formatMemory(projected.limit)} limit — {formatMemory(projected.overBytes)} over. Remove some arts to continue.
+                                </p>
+                            )}
+                        </div>
+                    )}
                     <div className="upload-foot">
                         <p className="upload-summary">{summary}</p>
                         <div className="upload-actions">
                             <button className="btn danger" onClick={() => setItems([])} disabled={uploading}>Clear list</button>
-                            <button className="btn primary" aria-label={`Add ${toAdd.length}`} onClick={handleUpload} disabled={uploading || !toAdd.length || unnamed}>
+                            <button className="btn primary" aria-label={`Add ${toAdd.length}`} onClick={handleUpload} disabled={uploading || !toAdd.length || unnamed || memoryOver}>
                                 {uploading ? <span className="spinner" /> : `Add ${toAdd.length}`}
                             </button>
                         </div>

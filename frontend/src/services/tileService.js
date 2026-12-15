@@ -13,6 +13,8 @@
 //   * a wave can be cancelled as a whole (`abortAll`), which is what a fresh refresh does: the old
 //     pictures are dropped instead of racing the new ones
 
+import { TILE_CACHE_RESERVE_BYTES } from "../board/model/limits.js";
+
 export const TILE_SIZE = 1000;
 export const TILE_HOST = "https://backend.wplace.live";
 export const TILE_URL = (tx, ty, version = "") =>
@@ -20,9 +22,10 @@ export const TILE_URL = (tx, ty, version = "") =>
 // The cache key for one tile. One definition, so a draw can pin exactly the keys it is using.
 export const tileKey = (tx, ty, version = "") => `${tx}/${ty}${version ? `:${version}` : ""}`;
 
-// 48 MB: a 2048 px art spans 3 x 3 tiles (36 MB decoded), so a smaller budget could not keep one art's
+// 48 MB (the memory model's tile-cache reserve, so the budget and the accounting cannot drift):
+// a 2048 px art spans 3 x 3 tiles (36 MB decoded), so a smaller budget could not keep one art's
 // picture for the length of a refresh wave — let alone share a tile between two arts.
-const DEFAULT_MAX_BYTES = 48 * 1024 * 1024;
+const DEFAULT_MAX_BYTES = TILE_CACHE_RESERVE_BYTES;
 // A request that neither loads nor errors (a dropped connection, a carrier handoff, a proxy that never
 // answers) would otherwise hold one of the four slots for ever.
 const LOAD_TIMEOUT_MS = 15_000;

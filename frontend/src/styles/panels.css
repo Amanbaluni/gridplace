@@ -86,6 +86,33 @@
 /* A quiet line under the foot's actions: evidence this browser has the board. */
 .panel-saved { margin: 0; padding-top: 2px; color: var(--faint); font-size: 10px; text-align: center; font-variant-numeric: tabular-nums; }
 
+/* The memory meter: a flat solid fill on a real <progress>, tone by class, state always written out.
+   In the panel foot it sits above Delete all, ruled off; in the upload dialog the same classes carry
+   it without the rule (see the .upload-memory rule in modals.css). */
+.memory { display: grid; gap: 6px; padding: 1px 0 10px; margin-bottom: 1px; border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent); }
+.memory-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.memory-title { font-size: 11.5px; font-weight: 650; color: var(--text); }
+.memory-value { font-size: 10.5px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.memory-bar {
+  display: block; width: 100%; height: 6px; margin: 0; padding: 0; border: 0; border-radius: 3px;
+  background: var(--surface-3); overflow: hidden; appearance: none;
+}
+.memory-bar::-webkit-progress-bar { background: var(--surface-3); border-radius: 3px; }
+.memory-bar::-webkit-progress-value { background: var(--ok); border-radius: 3px; }
+.memory-bar::-moz-progress-bar { background: var(--ok); border-radius: 3px; }
+.memory.tone-warn .memory-bar::-webkit-progress-value { background: var(--warn); }
+.memory.tone-warn .memory-bar::-moz-progress-bar { background: var(--warn); }
+.memory.tone-danger .memory-bar::-webkit-progress-value { background: var(--danger); }
+.memory.tone-danger .memory-bar::-moz-progress-bar { background: var(--danger); }
+.memory-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 18px; }
+.memory-free { font-size: 10px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.memory-state {
+  padding: 2px 6px; border-radius: var(--r-chip); background: var(--ok-soft); color: var(--ok);
+  font-size: 9.5px; font-weight: 700; line-height: 1.25; white-space: nowrap;
+}
+.memory.tone-warn .memory-state { background: var(--warn-soft); color: var(--warn); }
+.memory.tone-danger .memory-state { background: var(--danger-soft); color: var(--danger); }
+
 .icon-btn {
   display: grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0;
   border: 1px solid transparent; border-radius: var(--r-ctl); background: none; color: var(--muted); cursor: pointer;

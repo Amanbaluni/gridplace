@@ -32,3 +32,25 @@ export const MAX_FILE_ARTS = MAX_BOARD_ARTS;
 // Saved layouts are chains of at most one node per art, so 100 arts are 100 levels deep. The cap
 // only exists to stop a hostile file from nesting forever.
 export const MAX_LAYOUT_DEPTH = 256;
+
+// Whole-app memory budget (see board/model/memory.js). Browsers report RAM coarsely — Chromium caps
+// `deviceMemory` at 8 GB and iOS Safari reports nothing — so each tier is sized for the smallest RAM
+// in its class: an upper tier raised for 16 GB would also apply on 8 GB devices and risk the crash
+// the limit exists to prevent.
+const MB = 1024 * 1024;
+export const MEMORY_LIMIT_PHONE_BASE = 256 * MB;   // phone, 4 GB
+export const MEMORY_LIMIT_PHONE_UPPER = 384 * MB;  // phone, 8 GB and above
+export const MEMORY_LIMIT_PC_BASE = 320 * MB;      // PC, 4 GB
+export const MEMORY_LIMIT_PC_UPPER = 512 * MB;     // PC, 8 GB and above
+
+// Fixed reserves counted once for every board: the shell/board state, and the tile cache. The tile
+// cache reserve must match tileService's budget — it imports this constant, so they cannot drift.
+export const SHELL_RESERVE_BYTES = 24 * MB;
+export const TILE_CACHE_RESERVE_BYTES = 48 * MB;
+
+// Per-pixel costs. Steady: the display canvas (4) plus Compare's previous picture and overlay (8).
+// Workspace: the three canvases of the one comparison in flight, counted once for the largest art.
+export const DISPLAY_BYTES_PER_PIXEL = 4;
+export const COMPARE_BYTES_PER_PIXEL = 8;
+export const ART_STEADY_BYTES_PER_PIXEL = DISPLAY_BYTES_PER_PIXEL + COMPARE_BYTES_PER_PIXEL;
+export const ART_WORKSPACE_BYTES_PER_PIXEL = 12;

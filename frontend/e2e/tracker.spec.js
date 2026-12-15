@@ -10,6 +10,9 @@ const FILES = {
   "/": { type: "text/html", body: "<!doctype html><meta charset=\"utf-8\"><title>tracker</title>" },
   "/changeTracker.js": { type: "text/javascript", file: "../src/utils/changeTracker.js" },
   "/workQueue.js": { type: "text/javascript", file: "../src/utils/workQueue.js" },
+  // changeTracker's memory-model imports, resolved against the root like workQueue above
+  "/board/model/limits.js": { type: "text/javascript", file: "../src/board/model/limits.js" },
+  "/board/model/memory.js": { type: "text/javascript", file: "../src/board/model/memory.js" },
 };
 
 let server;
