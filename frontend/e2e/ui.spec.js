@@ -102,7 +102,6 @@ async function readDock(page) {
     const dockEl = document.querySelector(".dock");
     const style = getComputedStyle(dockEl);
     const context = document.querySelector(".dock-context");
-    const divider = document.querySelector(".dock-divider");
     return {
       viewport: { width: window.innerWidth, height: window.innerHeight },
       shell: box(document.querySelector(".dock-shell")),
@@ -111,9 +110,11 @@ async function readDock(page) {
       frame: ["paddingLeft", "paddingRight", "borderLeftWidth", "borderRightWidth"]
         .reduce((total, prop) => total + parseFloat(style[prop]), 0),
       gap: parseFloat(style.columnGap) || 0,
-      cells: [...document.querySelectorAll(".dock-btn")].map((el) => ({ name: el.getAttribute("aria-label"), ...box(el) })),
+      // the six tools only: the mode's own setting is not a seat in the row
+      cells: [...document.querySelectorAll(".dock > .dock-btn")]
+        .filter((el) => !el.classList.contains("dock-context"))
+        .map((el) => ({ name: el.getAttribute("aria-label"), ...box(el) })),
       context: context ? { name: context.getAttribute("aria-label"), ...box(context) } : null,
-      divider: divider ? box(divider) : null,
     };
   });
 }
@@ -125,8 +126,16 @@ async function pickMode(page, index) {
   await expect(page.locator(".board")).toHaveClass(new RegExp(`\\bmode-${MODES[index]}\\b`));
 }
 
+// Switching with the keyboard ends the first-run state, so the dock steps away; the bottom edge brings
+// it back for anything that needs a real click.
+async function revealDock(page) {
+  await page.locator(".dock-handle").hover();
+  await expect(page.locator(".dock-shell")).toHaveCSS("opacity", "1");
+}
+
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
+const SMALL = { width: 320, height: 640 };
 
 test("every dock cell is one size and the row is exactly its cells", async ({ page }) => {
   const errors = watchErrors(page);
@@ -140,12 +149,9 @@ test("every dock cell is one size and the row is exactly its cells", async ({ pa
     for (const [index, mode] of MODES.entries()) {
       await pickMode(page, index);
       const dock = await readDock(page);
-      const withSetting = mode === "free" || mode === "sorted";
 
-      // Six tools, plus the mode's own setting in free and sorted. A seventh cell widens the row; it
-      // never squeezes the others.
-      expect(dock.cells, `${mode} at ${size.width}px has ${withSetting ? "seven" : "six"} cells`)
-        .toHaveLength(withSetting ? 7 : 6);
+      // Six tools in every arrangement; the mode's own setting hangs outside the row.
+      expect(dock.cells, `${mode} at ${size.width}px is six cells`).toHaveLength(6);
 
       for (const cell of dock.cells) {
         expect(Math.abs(cell.width - cellW),
@@ -154,12 +160,10 @@ test("every dock cell is one size and the row is exactly its cells", async ({ pa
           `${mode} at ${size.width}px: ${cell.name} is ${cellH}px tall (${cell.height})`).toBeLessThanOrEqual(0.5);
       }
 
-      // the row is exactly the cells, the hairline, the gaps and its own frame
+      // the row is exactly the cells, the gaps and its own frame
       const cells = dock.cells.reduce((total, cell) => total + cell.width, 0);
-      const parts = dock.cells.length + (dock.divider ? 1 : 0);
-      const dividers = dock.divider ? dock.divider.width : 0;
-      expect(Math.abs(dock.dock.width - (cells + dividers + dock.gap * (parts - 1) + dock.frame)),
-        `${mode} at ${size.width}px: the dock is the cells plus the divider, gaps, padding and border`).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(dock.dock.width - (cells + dock.gap * (dock.cells.length - 1) + dock.frame)),
+        `${mode} at ${size.width}px: the dock is the cells, gaps, padding and border`).toBeLessThanOrEqual(0.5);
     }
   }
   expect(errors).toEqual([]);
@@ -185,28 +189,51 @@ test("the dock is centred in the window and never overflows it", async ({ page }
   expect(errors).toEqual([]);
 });
 
-test("the mode's own setting sits inside the row, after a hairline", async ({ page }) => {
+test("the mode's own setting hangs off the row and never moves it", async ({ page }) => {
   const errors = watchErrors(page);
   await openBoard(page);
 
-  for (const size of [DESKTOP, PHONE]) {
+  for (const size of [DESKTOP, PHONE, SMALL]) {
     await page.setViewportSize(size);
-    for (const index of [1, 3]) {   // sorted and free: the two modes that carry a setting
+    let row = null;
+
+    for (const [index, mode] of MODES.entries()) {
       await pickMode(page, index);
-      const { dock, cells, context, divider } = await readDock(page);
-      expect(context, `${MODES[index]} at ${size.width}px has its own setting`).not.toBeNull();
-      expect(divider, `${MODES[index]} at ${size.width}px separates it from the tools`).not.toBeNull();
+      await revealDock(page);
+      const { dock, cells, context, viewport } = await readDock(page);
 
-      // inside the row, on the near side of the divider
-      expect(context.left, `${MODES[index]} at ${size.width}px: the setting is inside the row`).toBeGreaterThan(dock.left);
-      expect(context.right, `${MODES[index]} at ${size.width}px: it ends before the divider`).toBeLessThanOrEqual(divider.left + 0.5);
-      expect(divider.left - context.right, `${MODES[index]} at ${size.width}px: it is one gap from the divider`).toBeLessThanOrEqual(3);
-      expect(Math.abs(divider.width - 1), `${MODES[index]} at ${size.width}px: the divider is a hairline`).toBeLessThanOrEqual(0.5);
-      expect(divider.right, `${MODES[index]} at ${size.width}px: the tools start after it`).toBeLessThanOrEqual(cells[1].left + 0.5);
+      // The bar itself is the same box in every arrangement: the setting comes and goes without
+      // widening, narrowing or shifting the six tools (the bug this replaced).
+      if (!row) row = dock;
+      expect(Math.abs(dock.left - row.left),
+        `${mode} at ${size.width}px: the row starts where it always does (${dock.left}px vs ${row.left}px)`).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(dock.width - row.width),
+        `${mode} at ${size.width}px: the row is as wide as it always is (${dock.width}px vs ${row.width}px)`).toBeLessThanOrEqual(0.5);
 
-      // the same size as the six tools, so the row never changes rhythm
-      expect(Math.abs(context.width - cells[0].width), `${MODES[index]} at ${size.width}px: the setting is a cell wide`).toBeLessThanOrEqual(0.5);
-      expect(Math.abs(context.height - cells[0].height), `${MODES[index]} at ${size.width}px: and a cell tall`).toBeLessThanOrEqual(0.5);
+      if (mode !== "sorted" && mode !== "free") {
+        expect(context, `${mode} at ${size.width}px has no setting of its own`).toBeNull();
+        continue;
+      }
+
+      // The setting sits outside the row, on its left, one small gap away: a square block, level with
+      // the row's centre line, never taller than a cell.
+      expect(context, `${mode} at ${size.width}px has its own setting`).not.toBeNull();
+      expect(context.right, `${mode} at ${size.width}px: the setting is left of the row`).toBeLessThanOrEqual(dock.left + 0.5);
+      expect(dock.left - context.right, `${mode} at ${size.width}px: one gap from the row`)
+        .toBeGreaterThan(0);
+      expect(dock.left - context.right, `${mode} at ${size.width}px: no more than a gap from the row`)
+        .toBeLessThanOrEqual(8);
+      expect(Math.abs(context.width - context.height), `${mode} at ${size.width}px: the setting is square`)
+        .toBeLessThanOrEqual(0.5);
+      expect(context.height, `${mode} at ${size.width}px: it is no taller than a cell`)
+        .toBeLessThanOrEqual(cells[0].height + 0.5);
+      const mid = (box) => box.top + box.height / 2;
+      expect(Math.abs(mid(context) - mid(cells[0])), `${mode} at ${size.width}px: it sits on the row's centre line`)
+        .toBeLessThanOrEqual(1);
+
+      // nothing hangs past the screen edge, even at 320px
+      expect(context.left, `${mode} at ${size.width}px: the setting starts inside the screen`).toBeGreaterThanOrEqual(0);
+      expect(viewport.width - context.right, `${mode} at ${size.width}px: and ends inside it`).toBeGreaterThan(0);
     }
   }
   expect(errors).toEqual([]);
@@ -219,17 +246,64 @@ test("only free and sorted lend the dock a setting of their own", async ({ page 
   // grid and collage have no setting of their own, so the row stays six cells and one bar
   await pickMode(page, 0);
   await expect(page.locator(".dock-context")).toHaveCount(0);
-  await expect(page.locator(".dock-divider")).toHaveCount(0);
 
   await pickMode(page, 1);
   await expect(page.locator(".dock-context")).toHaveCount(1);
-  await expect(page.locator(".dock-divider")).toHaveCount(1);
 
   await pickMode(page, 2);
   await expect(page.locator(".dock-context")).toHaveCount(0);
 
   await pickMode(page, 3);
   await expect(page.locator(".dock-context")).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
+
+test("the mode's own setting explains itself on a phone, not with a mouse", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openBoard(page);
+
+  // With a mouse the label under the icon is there to change, so a toast would only repeat it.
+  await page.setViewportSize(DESKTOP);
+  await pickMode(page, 1);
+  await revealDock(page);
+  await page.locator(".dock-context").click();
+  await expect(page.locator(".status-rail .toast")).toHaveCount(0);
+
+  // On a phone the cells carry no labels, so pressing the setting says what it just did.
+  await page.setViewportSize(PHONE);
+  await page.getByRole("button", { name: "Show tools" }).click();
+  await pickMode(page, 1);
+  const setting = page.locator(".dock-context");
+  await setting.click();
+  await expect(setting).toHaveAttribute("data-tip", /^Order: /);
+  const tip = await setting.getAttribute("data-tip");
+  await expect(page.locator(".status-rail .toast")).toContainText(tip);
+
+  expect(errors).toEqual([]);
+});
+
+test("the setting's icon cycles with the order it applies", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openBoard(page);
+  await page.setViewportSize(DESKTOP);
+  await pickMode(page, 1);   // sorted
+  await revealDock(page);
+
+  // Three orders, three glyphs: the icon is the state, which is all the label-less phone has.
+  const glyphs = new Map();
+  const setting = page.locator(".dock-context");
+  for (let step = 0; step < 3; step++) {
+    const label = await setting.getAttribute("aria-label");
+    const glyph = await setting.locator("svg").innerHTML();
+    const order = label.split(".")[0];   // "Sorted A–Z"
+    if (glyphs.has(order)) expect(glyphs.get(order), `${order} keeps its glyph`).toBe(glyph);
+    else glyphs.set(order, glyph);
+    await setting.click();
+    await expect(setting).not.toHaveAttribute("aria-label", label);
+  }
+
+  expect([...glyphs.keys()]).toHaveLength(3);
+  expect(new Set(glyphs.values()).size, "each order has a glyph of its own").toBe(3);
   expect(errors).toEqual([]);
 });
 
@@ -323,4 +397,144 @@ test("my arts thumbnails copy the board canvases and never ask for a tile", asyn
   await expect(thumb).not.toHaveClass(/is-loading/);
   expect(requests.length, "refreshing a thumbnail asks wplace for nothing").toBe(painted);
   expect(errors).toEqual([]);
+});
+
+test("a phone's dialogs and drawer float in the middle and step above the keyboard", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(PHONE);
+  await openBoard(page);
+
+  const centre = (box) => box.y + box.height / 2;
+  const bottomGap = (box) => PHONE.height - (box.y + box.height);
+  const setKeyboard = (px) => page.evaluate((inset) => {
+    if (inset) document.documentElement.style.setProperty("--kb-inset", `${inset}px`);
+    else document.documentElement.style.removeProperty("--kb-inset");
+  }, px);
+  const showDock = async () => {
+    await page.locator(".dock-handle").click();
+    await expect(page.locator(".dock-shell")).toHaveCSS("opacity", "1");
+  };
+
+  // Add art: a card centred in the screen, not a sheet hanging off the bottom edge.
+  await showDock();
+  await page.getByRole("button", { name: "Add art" }).click();
+  const add = page.getByRole("dialog", { name: "Add art" });
+  await expect(add).toBeVisible();
+  const addBox = await add.boundingBox();
+  expect(Math.abs(centre(addBox) - PHONE.height / 2), "the dialog is centred").toBeLessThanOrEqual(1);
+  expect(bottomGap(addBox), "a gap under the card, clear of the nav bar").toBeGreaterThan(20);
+
+  // The keyboard's band is reserved: the card lifts and keeps its bottom above the keyboard.
+  await setKeyboard(320);
+  const lifted = await add.boundingBox();
+  expect(centre(lifted), "the dialog re-centres in the free space").toBeLessThan(centre(addBox));
+  expect(lifted.y + lifted.height, "nothing of the dialog hides behind the keyboard")
+    .toBeLessThanOrEqual(PHONE.height - 320 - 10 + 1);
+  await setKeyboard(0);
+  await page.keyboard.press("Escape");
+  await expect(add).toHaveCount(0);
+
+  // Files: the same centred frame.
+  await showDock();
+  await page.getByRole("button", { name: "Export or import board" }).click();
+  const files = page.getByRole("dialog", { name: "Export or import" });
+  await expect(files).toBeVisible();
+  const filesBox = await files.boundingBox();
+  expect(Math.abs(centre(filesBox) - PHONE.height / 2), "the files dialog is centred too").toBeLessThanOrEqual(1);
+  expect(bottomGap(filesBox), "and clears the bottom edge").toBeGreaterThan(20);
+  await page.keyboard.press("Escape");
+
+  // The arts drawer is a card as well, and it lifts for the keyboard instead of running under it.
+  await showDock();
+  await page.getByRole("button", { name: "My arts" }).click();
+  await page.waitForTimeout(300);
+  const panel = page.locator(".panel");
+  const panelBox = await panel.boundingBox();
+  expect(Math.abs(centre(panelBox) - PHONE.height / 2), "the drawer is centred").toBeLessThanOrEqual(1);
+  expect(bottomGap(panelBox), "the drawer never reaches the bottom edge").toBeGreaterThan(0);
+
+  await setKeyboard(320);
+  const liftedPanel = await panel.boundingBox();
+  expect(liftedPanel.y + liftedPanel.height, "the drawer's footer stays above the keyboard")
+    .toBeLessThanOrEqual(PHONE.height - 320 - 10 + 1);
+  await setKeyboard(0);
+
+  expect(errors).toEqual([]);
+});
+
+test("the phone drawer fades as it leaves and its delete line is not a boxed button", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(PHONE);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await openBoard(page);
+
+  await page.locator(".dock-handle").click();
+  await page.getByRole("button", { name: "My arts" }).click();
+  const panel = page.locator(".panel");
+  await expect(panel).toHaveClass(/open/);
+  await expect(panel).toHaveCSS("opacity", "1");
+
+  // Move off the dock button: the pointer would otherwise rest over the foot and light its hover.
+  await page.mouse.move(4, 4);
+  await page.waitForTimeout(200);
+
+  // Delete all is a line in the foot, not a bordered box inside the bordered card.
+  const clear = await page.locator(".panel-clear").evaluate((el) => {
+    const cs = getComputedStyle(el);
+    return {
+      borders: [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth],
+      background: cs.backgroundColor,
+      align: cs.justifyContent,
+    };
+  });
+  expect(clear.borders, "no border of its own").toEqual(["0px", "0px", "0px", "0px"]);
+  expect(clear.background, "no fill of its own").toMatch(/rgba\(0, 0, 0, 0\)|transparent/);
+  expect(clear.align, "centred like a line of text").toBe("center");
+
+  // Closing has to fade as it drops: sliding a card this tall alone ends in a hard cut.
+  const leaving = await panel.evaluate((el) => {
+    const cs = getComputedStyle(el);
+    return { properties: cs.transitionProperty, durations: cs.transitionDuration };
+  });
+  expect(leaving.properties).toContain("opacity");
+  expect(leaving.properties).toContain("transform");
+
+  await page.locator(".panel-head .icon-btn").click();
+  await expect(panel).not.toHaveClass(/open/);
+  await expect(panel).toHaveCSS("opacity", "0");
+  expect(errors).toEqual([]);
+});
+
+// On a touch screen there is no hover to leave: a tap's :hover sticks to the dock after it slides
+// away. The handle is the only way back, so its grip icon must be there the moment the square is.
+test.describe("touch handle", () => {
+  test.use({ hasTouch: true });
+
+  test("the grip icon is there as soon as the dock hides on a tap", async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.setViewportSize(PHONE);
+    await openEmptyBoard(page);   // first visit: the dock waits in the open
+
+    await page.getByRole("button", { name: "My arts" }).tap();
+    await expect(page.locator(".panel")).toHaveClass(/open/);
+
+    const handle = await page.evaluate(() => {
+      const bars = document.querySelector(".dock-handle .handle-bars");
+      const icon = bars.querySelector("svg");
+      const box = icon.getBoundingClientRect();
+      return {
+        hoverNone: matchMedia("(hover: none)").matches,
+        barsOpacity: getComputedStyle(bars).opacity,
+        display: getComputedStyle(icon).display,
+        width: box.width,
+        height: box.height,
+      };
+    });
+    expect(handle.hoverNone, "the test runs with a touch pointer").toBe(true);
+    expect(handle.display).toBe("block");
+    expect(handle.barsOpacity, "the icon does not wait for the sticky hover to clear").toBe("1");
+    expect(handle.width).toBeGreaterThan(0);
+    expect(handle.height).toBeGreaterThan(0);
+    expect(errors).toEqual([]);
+  });
 });

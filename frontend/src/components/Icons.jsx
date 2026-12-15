@@ -26,8 +26,15 @@ export const UndoIcon = () => <svg {...base}><path d="M9 14 4 9l5-5" /><path d="
 
 // Tidy: pull the edges in around a tight centre
 export const TidyIcon = () => <svg {...base}><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /><rect x="9.5" y="9.5" width="5" height="5" rx="1" /></svg>;
-// Sort order: a list and the direction it runs in
-export const SortIcon = () => <svg {...base}><path d="M4 6h9M4 12h13M4 18h6" /><path d="M18 8v10M15.5 15.5 18 18l2.5-2.5" /></svg>;
+// Fit: the same corners pushed out to the screen, for a saved layout that no longer fills it
+export const FitIcon = () => <svg {...base}><path d="M9 4H4v5M15 4h5v5M4 15v5h5M20 15v5h-5" /><rect x="9.5" y="9.5" width="5" height="5" rx="1" /></svg>;
+// Sort order: one glyph per order, so the cycling button shows which order is on without a label.
+// A-Z: the two ends of the alphabet
+export const SortNameIcon = () => <svg {...base}><path d="M4.5 16 7.3 8l2.8 8" /><path d="M5.5 13.5h3.6" /><path d="M14.5 8h5l-5 8h5" /></svg>;
+// Newest: a clock
+export const SortNewestIcon = () => <svg {...base}><circle cx="12" cy="12" r="7.5" /><path d="M12 8.5V12l2.8 1.7" /></svg>;
+// Largest: a big square beside a small one
+export const SortSizeIcon = () => <svg {...base}><rect x="3.5" y="3.5" width="9" height="9" rx="1.5" /><rect x="14.5" y="14.5" width="6" height="6" rx="1.5" /></svg>;
 
 export const GridIcon = () => <svg {...base}><rect x="3.5" y="3.5" width="7" height="7" rx="1.5" /><rect x="13.5" y="3.5" width="7" height="7" rx="1.5" /><rect x="3.5" y="13.5" width="7" height="7" rx="1.5" /><rect x="13.5" y="13.5" width="7" height="7" rx="1.5" /></svg>;
 export const SortedIcon = () => <svg {...base}><rect x="8" y="3" width="8" height="4.5" rx="1.5" /><rect x="5" y="9.75" width="14" height="4.5" rx="1.5" /><rect x="2.5" y="16.5" width="19" height="4.5" rx="1.5" /></svg>;

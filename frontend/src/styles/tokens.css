@@ -19,6 +19,8 @@
   --text: #f0f5ff; --muted: #a3b3cc; --faint: #7a8ca8;
   --accent: #2f6bff; --accent-line: #4c82ff; --accent-ink: #ffffff; --accent-soft: rgba(47, 107, 255, 0.16);
   --accent-on-soft: #a9c2ff; --accent-on-soft-hi: #c9daff;
+  /* opaque accent fills: a control that must stay readable over bright art */
+  --accent-block: #172e5e; --accent-block-hi: #1f3d7a;
   --danger: #ff6b6b; --danger-soft: rgba(255, 107, 107, 0.12);
   --warn: #ffc145; --warn-soft: rgba(255, 193, 69, 0.12);
   --change: rgb(46, 216, 255); --change-soft: rgba(46, 216, 255, 0.14);

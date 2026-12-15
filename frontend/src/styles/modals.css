@@ -2,14 +2,17 @@
 /* a dialog takes keyboard focus when it opens (see useDialog), but the controls inside show the focus ring, not the dialog */
 .modal:focus, .confirm-card:focus { outline: none; }
 .modal-backdrop {
-  position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 12px;
+  position: fixed; inset: 0; z-index: 100; display: grid; place-items: center;
+  /* clear of the notch and the phone's own navigation buttons; the keyboard adds its band below */
+  padding: calc(12px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    calc(12px + env(safe-area-inset-bottom) + var(--kb-inset, 0px)) max(12px, env(safe-area-inset-left));
   background: color-mix(in srgb, var(--bg) 78%, transparent); animation: fade var(--m-dialog) var(--ease);
 }
 /* One frame for every dialog: a 10px corner, one hairline, one shadow. No blur, no second border. */
 .modal {
   position: relative; box-sizing: border-box; width: min(100%, 460px); max-height: 90vh; max-height: 90dvh; overflow: auto; padding: 16px;
   background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-card); box-shadow: var(--shadow);
-  animation: pop var(--m-dialog) var(--ease);
+  animation: pop var(--m-dialog) var(--ease); scroll-padding-block: 12px;
 }
 .modal-small { width: min(100%, 380px); }
 .modal-title { margin: 0 0 12px; padding: 0 34px 11px 0; border-bottom: 1px solid var(--border); font: 700 14px/1.2 var(--font); letter-spacing: -0.005em; }
@@ -111,23 +114,30 @@
 .excluded-list strong { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .excluded-list small { color: var(--faint); font-size: 10.5px; }
 
-/* On a phone every dialog rises as a sheet from the bottom edge: full width, its own scroll, a grab bar.
-   The backdrop is the frame that keeps it 6px off the screen edges. */
+/* On a phone every dialog is a card in the middle of the screen, clear of the bottom edge where the
+   phone keeps its navigation buttons. The backdrop's padding is the frame; the bottom side also
+   grows by the keyboard's band, so the card lifts and shrinks instead of hiding the field being
+   typed into. */
 @media (max-width: 640px) {
-  .modal-backdrop { place-items: end center; padding: 6px; }
-  .modal { width: 100%; max-width: none; max-height: 84dvh; border-radius: 12px; padding: 14px 12px 12px; }
-  .modal-small { width: 100%; }
-  .modal::before {
-    content: ""; position: absolute; top: 7px; left: 50%; transform: translateX(-50%);
-    width: 36px; height: 4px; border-radius: 2px; background: var(--border-strong);
+  .modal-backdrop {
+    place-items: center;
+    padding: calc(10px + env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+      calc(10px + env(safe-area-inset-bottom) + var(--kb-inset, 0px)) max(8px, env(safe-area-inset-left));
   }
-  .modal-title { padding-top: 6px; }
-  .confirm-card { width: 100%; }
+  .modal {
+    width: 100%; max-width: none; border-radius: 12px; padding: 14px 12px 12px;
+    max-height: min(84dvh, calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--kb-inset, 0px)));
+  }
+  .modal-small { width: 100%; }
+  .confirm-card {
+    width: 100%; overflow: auto;
+    max-height: calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--kb-inset, 0px));
+  }
   .upload-foot { flex-wrap: wrap; }
 }
 /* phones held sideways: little height, so everything gets tighter */
 @media (max-height: 480px) {
-  .modal { padding: 12px 14px; max-height: 94dvh; }
+  .modal { padding: 12px 14px; max-height: calc(100dvh - 12px - env(safe-area-inset-bottom) - var(--kb-inset, 0px)); }
   .dropzone { padding: 16px; }
   .upload-list { max-height: 28vh; }
 }

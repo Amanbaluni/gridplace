@@ -3,6 +3,7 @@ import { useBoard } from "../hooks/useBoard.js";
 import { useViewportRatio } from "../hooks/useViewportRatio.js";
 import { useBackLayer } from "../hooks/useBackLayer.js";
 import { useLatest } from "../hooks/useLatest.js";
+import { useKeyboardInset } from "../hooks/useKeyboardInset.js";
 import { useToast } from "../hooks/useToast.js";
 import Board from "../components/Board.jsx";
 import MyArtsPanel from "../components/MyArtsPanel.jsx";
@@ -18,7 +19,7 @@ import QuarantineDialog from "../components/QuarantineDialog.jsx";
 import ExcludedArtsDialog from "../components/ExcludedArtsDialog.jsx";
 import { MODE_IDS, SORT_KEYS } from "../utils/arrangements.js";
 import { pickTracked } from "../utils/changeTracker.js";
-import { CollageIcon, DiffIcon, FolderIcon, FreeIcon, GripIcon, GridIcon, LayersIcon, PlusIcon, SortIcon, SortedIcon, TidyIcon, UndoIcon } from "../components/Icons.jsx";
+import { CollageIcon, DiffIcon, FitIcon, FolderIcon, FreeIcon, GripIcon, GridIcon, LayersIcon, PlusIcon, SortNameIcon, SortNewestIcon, SortSizeIcon, SortedIcon, TidyIcon, UndoIcon } from "../components/Icons.jsx";
 
 // the arrangements, in the order the dock button cycles through them (keys 1-4 jump straight to one)
 const MODE_INFO = {
@@ -29,6 +30,8 @@ const MODE_INFO = {
 };
 
 const SORT_LABELS = { name: "A–Z", newest: "Newest", size: "Largest" };
+// One glyph per order: the cycling button shows its state in the icon, which is all a phone has.
+const SORT_ICONS = { name: SortNameIcon, newest: SortNewestIcon, size: SortSizeIcon };
 
 const HIGHLIGHT_MS = 1100;   // how long the yellow outline of a picked art stays before it fades
 const UNDO_NOTE_MS = 6000;   // how long "deleted · undo" stays in the list
@@ -68,6 +71,8 @@ export default function BoardPage() {
 
   // keeps the 30-day storage deadline moving for as long as the page stays open
   useEffect(() => keepAlive(), []);
+  // reserves the keyboard's band on a phone so a dialog never traps the field being typed into
+  useKeyboardInset();
 
   // Explain a storage deadline that was reached while the page was closed or asleep, instead of
   // letting a board quietly disappear. The warning itself offers Export.
@@ -193,18 +198,27 @@ export default function BoardPage() {
     if (e.detail > 0) button.blur();
   }
 
+  // On a phone the dock's cells carry no labels, so a press on the mode's own setting has to say what
+  // it just did; with a mouse the label already flipped and a toast would only repeat it.
+  function announceSetting(text) {
+    if (window.matchMedia("(max-width: 640px)").matches) showToast(text);
+  }
+
   // the sorted gallery's order button: cycles A–Z / newest / size
   const nextSort = SORT_LABELS[SORT_KEYS[(SORT_KEYS.indexOf(sortBy) + 1) % SORT_KEYS.length]];
+  const SortGlyph = SORT_ICONS[sortBy] ?? SortNameIcon;
   function cycleSort(e) {
     const next = SORT_KEYS[(SORT_KEYS.indexOf(sortBy) + 1) % SORT_KEYS.length];
     setSortBy(next);
     saveSort(next);
+    announceSetting(`Order: ${SORT_LABELS[next]}`);
     if (e.detail > 0) e.currentTarget.blur();
   }
   // the free arrangement's chip: packs every art tightly again
   function tidyFromChip(e) {
     firstToolUse();
     tidy();
+    announceSetting(refitLost ? "Fitted the layout to this screen" : "Packed the layout tightly");
     if (e.detail > 0) e.currentTarget.blur();
   }
 
@@ -381,9 +395,9 @@ export default function BoardPage() {
         ><span className="handle-bars"><GripIcon /></span></button>
         <div className="dock-shell">
           <nav className="dock" aria-label="Board tools" onClick={onDockClick}>
-            {/* A mode with a setting of its own lends the row one extra cell at its left edge, after a
-                hairline: Tidy in the free layout, the sort order in Sorted. It sits inside the row, so
-                the six tools keep their width and the bar grows around them instead of squeezing them. */}
+            {/* A mode with a setting of its own hangs one block off the row's left edge: Tidy in the
+                free layout, the sort order in Sorted. It sits outside the bar, so the six tools keep
+                their places and the dock never shifts when the setting appears or leaves. */}
             {mode === "sorted" && (
               <button
                 className="dock-btn dock-context"
@@ -391,7 +405,7 @@ export default function BoardPage() {
                 data-tip={`Order: ${SORT_LABELS[sortBy]}`}
                 aria-label={`Sorted ${SORT_LABELS[sortBy]}. Change to ${nextSort}`}
                 onClick={cycleSort}
-              ><SortIcon /><small>{SORT_LABELS[sortBy]}</small></button>
+              ><SortGlyph /><small>{SORT_LABELS[sortBy]}</small></button>
             )}
             {mode === "free" && (
               <button
@@ -403,9 +417,8 @@ export default function BoardPage() {
                   : "Tidy up: pack every art tightly"}
                 disabled={arts.length < 2}
                 onClick={tidyFromChip}
-              ><TidyIcon /><small>{refitLost ? "Fit" : "Tidy"}</small></button>
+              >{refitLost ? <FitIcon /> : <TidyIcon />}<small>{refitLost ? "Fit" : "Tidy"}</small></button>
             )}
-            {(mode === "sorted" || mode === "free") && <span className="dock-divider" aria-hidden="true" />}
 
             <button
               className="dock-btn mode-btn"

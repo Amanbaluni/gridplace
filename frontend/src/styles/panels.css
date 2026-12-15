@@ -73,15 +73,16 @@
 .panel-undo span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: line-through; opacity: 0.8; }
 .panel-undo:hover { background: var(--surface-3); border-color: var(--border-strong); }
 
-/* the one centred line in the drawer: delete everything */
+/* the one centred line in the drawer: delete everything. It is a quiet row, not a second box: no
+   border or fill of its own, so the foot's hairline ends the list instead of framing a button. */
 .panel-clear {
   display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 32px; padding: 0 10px;
-  border: 1px solid var(--border); border-radius: var(--r-ctl); background: none;
+  border: 0; border-radius: var(--r-ctl); background: none;
   color: var(--danger); font-size: 11.5px; font-weight: 600; cursor: pointer;
-  transition: border-color var(--m-hover), background var(--m-hover);
+  transition: background var(--m-hover), color var(--m-hover);
 }
 .panel-clear .ic { width: 15px; height: 15px; }
-.panel-clear:hover { border-color: var(--danger); background: var(--danger-soft); }
+.panel-clear:hover { background: var(--danger-soft); color: var(--danger); }
 
 .icon-btn {
   display: grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0;
@@ -97,18 +98,26 @@
 
 @media (pointer: coarse) {
   .panel-head .icon-btn, .panel li .icon-btn { width: 44px; height: 44px; }
+  .panel-undo, .panel-clear { height: 44px; }
 }
-/* On a phone the drawer becomes a sheet: full width, anchored to the bottom edge, with a grab bar and
-   its own scroll. The board stays visible above it. */
+/* On a phone the drawer is a card in the middle of the screen, like the dialogs: it never reaches
+   the bottom edge where the phone keeps its navigation buttons, and the keyboard's band (--kb-inset)
+   lifts it so its footer stays above the keyboard. The board stays visible around it. It fades as it
+   drops: sliding a card this tall by a few pixels alone ends in a hard cut, which reads as a stutter. */
 @media (max-width: 640px) {
   .panel {
-    top: auto; left: 6px; right: 6px; bottom: 6px; width: auto; max-height: 76dvh;
+    top: calc((100dvh - var(--kb-inset, 0px)) / 2);
+    left: max(6px, env(safe-area-inset-left)); right: max(6px, env(safe-area-inset-right));
+    bottom: auto; width: auto;
+    max-height: calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--kb-inset, 0px));
     border-radius: 12px;
-    transform: translateY(calc(100% + 20px));
+    opacity: 0;
+    transform: translateY(calc(-50% + 24px));
+    transition: transform var(--m-panel) var(--ease), opacity var(--m-panel) linear, visibility 0s var(--m-panel);
   }
-  .panel::before {
-    content: ""; position: absolute; top: 7px; left: 50%; transform: translateX(-50%);
-    width: 36px; height: 4px; border-radius: 2px; background: var(--border-strong);
+  .panel.open {
+    opacity: 1;
+    transform: translateY(-50%);
+    transition: transform var(--m-panel) var(--ease), opacity var(--m-panel) linear, visibility 0s;
   }
-  .panel-head { height: 54px; padding-top: 8px; }
 }

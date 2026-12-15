@@ -169,11 +169,16 @@
   transition: background var(--m-hover);
 }
 .dock-handle:hover .handle-bars::after { background: var(--muted); }
-/* The bar is the way in, so it steps away once the dock is in front of it. */
-.dock-zone:has(.dock-shell:hover) .dock-handle .handle-bars,
-.dock-zone:has(.dock-shell:focus-within) .dock-handle .handle-bars,
-.dock-zone.shown .dock-handle .handle-bars,
-.dock-zone[data-first-run] .dock-handle .handle-bars { opacity: 0; }
+/* The bar is the way in, so it steps away once the dock is in front of it. On a touch screen the
+   handle is a real square instead, and there a tap's :hover (and the focus a dock button can keep)
+   outlives the dock: hiding the icon then would leave the square empty until the next tap, so only
+   a dock that is actually out hides it. */
+@media (hover: hover) {
+  .dock-zone:has(.dock-shell:hover) .dock-handle .handle-bars,
+  .dock-zone:has(.dock-shell:focus-within) .dock-handle .handle-bars,
+  .dock-zone[data-first-run] .dock-handle .handle-bars { opacity: 0; }
+}
+.dock-zone.shown .dock-handle .handle-bars { opacity: 0; }
 @media (hover: none) {
   /* a thumb needs the dock low and the handle real: the square is under the row only while the row is
      out, and it has already faded by then */
@@ -191,6 +196,7 @@
 /* The shell is what slides away: the whole row hides and shows together. */
 .dock-shell {
   --cell: 54px; --cell-h: 48px;
+  --sat: var(--cell-h); --sat-gap: 6px;   /* the mode's own setting: a square block left of the row */
   position: relative; pointer-events: auto;
   transform: translateY(calc(100% + 48px)); opacity: 0;
   transition: transform var(--m-dock) var(--ease) var(--m-pause), opacity var(--m-dock) var(--ease) var(--m-pause);   /* short delay before hiding, so a slip doesn't flicker it */
@@ -202,9 +208,11 @@
 /* first run teaches once: the dock waits out in the open until a tool is used */
 .dock-zone[data-first-run] .dock-shell { transform: none; opacity: 1; transition-delay: 0s; }
 
-/* One bar, segmented into cells. The row is a fixed height and every cell a fixed width, so a seventh
-   tool widens the bar symmetrically around the screen centre instead of compressing its neighbours. */
+/* One bar, six cells. The row is a fixed height and every cell a fixed width, and the bar is the same
+   size in every arrangement: a mode's own setting hangs off its left edge (see .dock-context) instead
+   of taking a seat, so the six tools never shift when the setting appears or leaves. */
 .dock {
+  position: relative;
   display: flex; align-items: center; gap: 2px; box-sizing: border-box;
   height: calc(var(--cell-h) + 10px); padding: 4px;
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); box-shadow: var(--shadow);
@@ -241,8 +249,26 @@
 }
 .dock small { font-size: 10px; font-weight: 600; line-height: 1; }
 .dock-btn .ic { width: 19px; height: 19px; }
-/* The hairline that separates a mode's own setting from the six tools. */
-.dock-divider { flex: none; width: 1px; height: 22px; margin: 0; border-radius: 1px; background: var(--border); }
+/* A mode's own setting — Tidy in free, the order in sorted. It floats outside the row, on its left,
+   as an opaque block in its own accent tint, so it reads as "this arrangement's control" over any art
+   behind it and the bar never moves when it comes or goes. Square in every size, and its icon is what
+   changes as it cycles, so a press is legible without a label. */
+.dock-btn.dock-context {
+  position: absolute; top: calc(4px + (var(--cell-h) - var(--sat)) / 2); right: calc(100% + var(--sat-gap));
+  width: var(--sat); height: var(--sat);
+  background: var(--accent-block); border: 1px solid var(--accent-line); color: var(--accent-on-soft);
+  animation: dock-satellite var(--m-dock) var(--ease) both;
+}
+.dock-btn.dock-context:hover:not(:disabled) { background: var(--accent-block-hi); color: var(--accent-on-soft-hi); }
+.dock-btn.dock-context:active:not(:disabled) { transform: translateY(1px); }
+.dock-btn.dock-context:disabled { opacity: 0.4; }
+@keyframes dock-satellite { from { opacity: 0; transform: translateX(8px); } }
+/* The glyph is the state, so it pops when it changes (a new element mounts on every press). */
+.dock-btn.dock-context .ic { animation: dock-glyph var(--m-dialog) var(--ease); }
+@keyframes dock-glyph { from { opacity: 0.35; transform: scale(0.82); } }
+/* Its tooltip grows from the block's left edge instead of centring: the block sits at the screen edge. */
+.dock-btn.dock-context::after { left: 0; transform: translate(0, 4px); }
+.dock-btn.dock-context:hover::after, .dock-btn.dock-context:focus-visible::after { transform: none; }
 /* Add is the one filled cell. */
 .dock-btn.is-add { background: var(--accent); color: var(--accent-ink); }
 .dock-btn.is-add:hover { background: var(--accent-line); color: var(--accent-ink); }
@@ -272,23 +298,29 @@
   .icon-btn { width: 44px; height: 44px; }
   .btn { min-height: 44px; }
 }
-/* phones: icon-only cells. Seven labelled cells cannot share ~290px without colliding, so the labels
-   go and each cell keeps its accessible name. Fixed 42x44 cells mean the icon never shrinks. */
+/* phones: icon-only cells. Labelled cells cannot share ~290px without colliding, so the labels go and
+   each cell keeps its accessible name. Fixed 42x44 cells mean the icon never shrinks. */
 @media (max-width: 640px) {
-  .dock-shell { --cell: 42px; --cell-h: 44px; }
+  .dock-shell { --cell: 42px; --cell-h: 44px; --sat: 44px; --sat-gap: 5px; }
   .dock { padding: 3px; gap: 2px; }
   .dock-btn { gap: 0; }
   .dock small { display: none; }
   .dock-btn .ic { width: 19px; height: 19px; }
+  .dock-btn.dock-context .ic { width: 20px; height: 20px; }
   .dock-btn.mode-btn::before, .dock-btn.is-on::before { left: 6px; right: 6px; bottom: 2px; }
-  .dock-divider { height: 20px; margin: 0; }
   .dock-btn .badge { top: 3px; right: 3px; min-width: 11px; height: 11px; padding: 0 2px; border-radius: 2px; font-size: 7.5px; line-height: 11px; }
   .dock-btn .hint { top: 4px; right: 6px; width: 4px; height: 4px; box-shadow: none; }
 }
-/* small phones: the same row, one step smaller, so a 320px screen still clears it */
+/* narrow phones: the setting is square, so it takes what the screen can spare and no more */
+@media (max-width: 380px) {
+  .dock-shell { --sat: 38px; --sat-gap: 5px; }
+  .dock-btn.dock-context .ic { width: 18px; height: 18px; }
+}
+/* small phones: the same row, one step smaller, so a 320px screen still clears the setting beside it */
 @media (max-width: 360px) {
-  .dock-shell { --cell: 38px; --cell-h: 42px; }
+  .dock-shell { --cell: 36px; --cell-h: 40px; --sat: 36px; --sat-gap: 3px; }
   .dock-btn .ic { width: 18px; height: 18px; }
+  .dock-btn.dock-context .ic { width: 17px; height: 17px; }
 }
 /* phones held sideways: little height, so everything gets tighter */
 @media (max-height: 480px) {
