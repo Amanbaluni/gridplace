@@ -29,7 +29,7 @@ const BYTES_PER_PIXEL = 4;
 const CANVASES_PER_ART = 2;          // steady state: the previous picture + the overlay
 const TRANSIENT_CANVASES = 3;        // the one art being compared: new picture + difference + mask
 const DESKTOP_BUDGET_BYTES = 96 * 1024 * 1024;
-const SMALL_DEVICE_SHARE = 1 / 3;
+const SMALL_DEVICE_SHARE = 1;
 
 // A phone has less memory to spare, and comparing the whole board there is less useful anyway.
 // `deviceMemory` is Chrome-only; on iOS, where it is missing, a coarse pointer with few cores is the

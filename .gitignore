@@ -3,10 +3,4 @@ dist
 .vercel
 .DS_Store
 
-// agent notes, plans and evidence: local working files, never shipped
-.agents/
-.claude/
-.opencode/
-PROMPT.md
-AGENTS.md
-skills-lock.json
+
