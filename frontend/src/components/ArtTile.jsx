@@ -9,12 +9,15 @@ import { MAX_ART_SIDE } from "../board/model/limits.js";
 import "../styles/arttile.css";
 
 const RETRY_MS = [4000, 8000, 16000, 30000];   // when a tile didn't load: try again after these waits
+const MAX_RETRIES = 8;   // a permanently missing tile goes quiet after this many retries (the next
+                         // tile-version tick starts a fresh ladder); without a cap a dead tile
+                         // would re-request every 30s for the whole session
 
 // Change tracking holds two full-size canvases per art. It exists only while Changes is on: mounting
 // this child creates the tracker and puts its overlay in the tile, unmounting hands the memory back.
 // The tracker is created inside the effect (not in state) so React's development double-mount gets a
 // fresh one for the second mount instead of reusing a disposed tracker.
-function ChangeWatcher({ canvasRef, tileRef, lastDraw, trackerRef }) {
+function ChangeWatcher({ canvasRef, tileRef, lastDraw, trackerRef, tintKey }) {
   useEffect(() => {
     const tracker = createChangeTracker();
     trackerRef.current = tracker;
@@ -30,6 +33,12 @@ function ChangeWatcher({ canvasRef, tileRef, lastDraw, trackerRef }) {
     };
   }, [trackerRef, canvasRef, tileRef, lastDraw]);
 
+  // A theme switch recolours the accumulated overlay in place (the tracker resolves the live tint
+  // itself, so tintKey is only the trigger); a fresh tracker would throw the marks away.
+  useEffect(() => {
+    trackerRef.current?.retint?.();
+  }, [tintKey, trackerRef]);
+
   return null;
 }
 
@@ -38,7 +47,7 @@ function ChangeWatcher({ canvasRef, tileRef, lastDraw, trackerRef }) {
 // art itself changes, not when the board moves, zooms or is rearranged. Until its first picture
 // has been drawn the tile carries the "loading" class (a shimmer); like the other classes the Board
 // and this component toggle, it is changed on the element, never through `className`.
-function ArtTile({ art, tracked, showChanges, selected, register }) {
+function ArtTile({ art, tracked, tintKey, showChanges, selected, register }) {
   const canvasRef = useRef(null);
   const tileRef = useRef(null);
   const trackerRef = useRef(null);
@@ -93,7 +102,7 @@ function ArtTile({ art, tracked, showChanges, selected, register }) {
           }
           return;
         }
-        if (!complete) {
+        if (!complete && attempt < MAX_RETRIES) {
           timer = setTimeout(run, RETRY_MS[Math.min(attempt++, RETRY_MS.length - 1)]);
           if (attempt === 1) return;   // give a missing tile one retry before treating it as blank
         }
@@ -129,8 +138,9 @@ function ArtTile({ art, tracked, showChanges, selected, register }) {
       ref={setTile}
     >
       <canvas ref={canvasRef} className="art-canvas" aria-hidden="true" />
+      <span className="loading-label" aria-hidden="true">Loading</span>
       {showChanges && tracked && (
-        <ChangeWatcher canvasRef={canvasRef} tileRef={tileRef} lastDraw={lastDraw} trackerRef={trackerRef} />
+        <ChangeWatcher canvasRef={canvasRef} tileRef={tileRef} lastDraw={lastDraw} trackerRef={trackerRef} tintKey={tintKey} />
       )}
     </div>
   );

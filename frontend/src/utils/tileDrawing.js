@@ -124,7 +124,8 @@ export async function drawThumb(canvas, art, version = "") {
     canvas.height = Math.max(1, Math.round(art.height * k));
     const ctx = canvas.getContext("2d");
     jobs.forEach((j, i) => {
-      if (images[i]) ctx.drawImage(images[i], j.srcX, j.srcY, j.w, j.h, j.destX * k, j.destY * k, j.w * k, j.h * k);
+      // Same rule as drawArt: a short tile is missing, not a partial picture to stretch in.
+      if (covers(images[i], j)) ctx.drawImage(images[i], j.srcX, j.srcY, j.w, j.h, j.destX * k, j.destY * k, j.w * k, j.h * k);
     });
   } finally {
     keys.forEach((key) => tileService.release(key));

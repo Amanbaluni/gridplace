@@ -28,11 +28,12 @@ export default function UploadModal({ arts, imported, changesLayout, onClose, on
 
   return (
     <>
-      <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-        <div ref={dialogRef} tabIndex={-1} className="modal" role="dialog" aria-modal="true" aria-label={imported ? "Restore backup" : "Add art"}>
-          <button className="icon-btn modal-close" aria-label="Close" onClick={onClose}><CloseIcon /></button>
-          <h2 className="modal-title">{imported ? "Restore backup" : "Add art"}</h2>
+      <div className="modal-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+        <div ref={dialogRef} tabIndex={-1} className="modal" role="dialog" aria-modal="true" aria-labelledby="upload-dialog-title">
+          <div className="modal-top"><h2 className="modal-title" id="upload-dialog-title">{imported ? "Restore backup" : "Add art"}</h2></div>
           <FileUpload existing={arts} imported={imported} onPreview={setArt} onUpload={handleUpload} preview={<ArtPreview art={art} />} />
+          {/* Last in DOM order (visually top-right, absolute): the first Tab must enter the task, not Close. */}
+          <button className="icon-btn modal-close" aria-label="Close" onClick={onClose}><CloseIcon /></button>
         </div>
       </div>
       {isAsking && (

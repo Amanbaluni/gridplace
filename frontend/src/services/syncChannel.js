@@ -108,7 +108,10 @@ export function startSync({ onRemote }) {
         const message = event.data;
         if (!message || message.writerId === writerId) return;
         if (message.wipe) { adoptEmpty(`${message.label ?? "another tab"}`); return; }
-        if (!Number.isInteger(message.rev) || message.rev <= seenRev) return;
+        if (!Number.isInteger(message.rev)) return;
+        // No rev pre-filter here: `handle` is the single adoption gate for both transports. The
+        // old `rev <= seenRev` drop discarded equal-rev writes from other writers that the storage
+        // path adopts — visible only when a throttled background tab missed the storage event.
         readRemote(message.label);
       };
     }

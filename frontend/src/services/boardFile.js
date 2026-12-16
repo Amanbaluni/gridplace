@@ -16,6 +16,7 @@ export function createBoardFile({ arts, layout, ratio }) {
 
 const FILE_MESSAGES = {
   "not-json": "This file is not valid JSON.",
+  "too-deep": "This file is nested too deeply.",
   "bad-shape": "This doesn't look like a gridplace export.",
   "bad-type": "This doesn't look like a gridplace export.",
   "bad-version": "This backup was made by a version of gridplace this page doesn't understand.",
@@ -49,6 +50,9 @@ export function parseBoardFile(text) {
     arts: result.document.arts,
     layout: result.document.layout,
     ratio: result.document.ratio,
+    // Non-fatal losses (a partly unreadable arrangement): the import still proceeds, but the
+    // caller should say so rather than let the arrangement silently not carry over.
+    warning: result.warnings?.[0]?.message ?? null,
   };
 }
 

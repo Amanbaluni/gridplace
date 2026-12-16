@@ -5,14 +5,14 @@
 .panel {
   position: fixed; top: 10px; right: 10px; bottom: 10px; z-index: 60; width: 330px;
   display: flex; flex-direction: column; box-sizing: border-box;
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card);
   box-shadow: var(--shadow); overflow: hidden;
   transform: translateX(calc(100% + 20px)); visibility: hidden;
   transition: transform var(--m-panel) var(--ease), visibility 0s var(--m-panel);
 }
 .panel.open { transform: none; visibility: visible; transition: transform var(--m-panel) var(--ease); }
 
-.panel-head { display: flex; align-items: center; justify-content: space-between; flex: none; height: 50px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--border); }
+.panel-head { display: flex; align-items: center; justify-content: space-between; flex: none; height: 50px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--line); }
 .panel-head h2 { margin: 0; display: inline-flex; align-items: center; gap: 7px; font: 700 13.5px var(--font); letter-spacing: -0.005em; }
 .panel-head h2 span {
   padding: 1px 6px; border-radius: var(--r-chip); background: var(--accent-soft); color: var(--accent-on-soft);
@@ -21,15 +21,28 @@
 .panel-empty { flex: 1; display: grid; place-items: center; color: var(--faint); }
 .panel-empty .ic { width: 34px; height: 34px; }
 
-.panel ul { margin: 0; padding: 0; list-style: none; overflow: auto; flex: 1; }
+.panel-list { margin: 0; padding: 0; list-style: none; overflow-y: auto; flex: 1; min-height: 0; scrollbar-gutter: stable; }
+/* the drawer's own sort row: pinned under the head, above the scrolling list, never in the foot */
+.panel-sortrow { flex: none; display: flex; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--surface-2); }
+.drawer-sort {
+  display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 5px 12px;
+  border: 1px solid var(--line-strong); border-radius: var(--r-ctl); background: var(--surface); color: var(--ink);
+  font-size: 12px; font-weight: 700; cursor: pointer;
+  transition: background var(--m-hover), border-color var(--m-hover), color var(--m-hover);
+}
+.drawer-sort:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-on-soft-hi); }
+.drawer-sort .ic { width: 16px; height: 16px; }
 /* 12px on the left gutter, 8px on the right: the thumb starts the row and the delete button ends it. */
 .panel li {
   display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 8px 6px 12px;
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
+  /* No content-visibility here, deliberately: skipped rows report empty text (innerText and
+     potentially the accessibility tree), which breaks off-screen row reading for a saving of
+     ~65px boxes that cost nothing next to their canvases. Row memoization + lazy thumbs carry
+     the render win instead. */
 }
 .panel li:hover { background: var(--surface-2); }
-.panel li.is-selected { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
-.panel li.is-selected .panel-thumb { border-color: var(--accent-line); }
+.panel li.is-selected { background: var(--accent-soft); }
 
 .panel-name { flex: 1; min-width: 0; min-height: 40px; padding: 0; display: flex; align-items: center; border: 0; background: none; text-align: left; cursor: pointer; }
 /* the art itself stays on the board; the row carries a square copy of it, and the grid is only the
@@ -37,61 +50,59 @@
 .panel-thumb {
   flex: none; position: relative; width: 34px; height: 34px; padding: 0; box-sizing: border-box;
   display: block; overflow: hidden; cursor: pointer;
-  border: 1px solid var(--border); border-radius: var(--r-chip); background-color: var(--surface-2);
-  background-image: repeating-linear-gradient(0deg, color-mix(in srgb, var(--text) 8%, transparent) 0 1px, transparent 1px 6px),
-    repeating-linear-gradient(90deg, color-mix(in srgb, var(--text) 8%, transparent) 0 1px, transparent 1px 6px);
-  transition: border-color var(--m-hover);
+  border: 0; border-radius: 0; background-color: var(--surface-2);
+  background-image: repeating-linear-gradient(0deg, color-mix(in srgb, var(--ink) 8%, transparent) 0 1px, transparent 1px 6px),
+    repeating-linear-gradient(90deg, color-mix(in srgb, var(--ink) 8%, transparent) 0 1px, transparent 1px 6px);
 }
-/* while a fresh copy is being taken the placeholder lines warm up (accent, never cyan); an old
+/* while a fresh copy is being taken the placeholder lines warm up (accent, never the changed colour); an old
    picture stays on top and simply dims until the new one is ready */
 .panel-thumb.is-loading {
   background-image: repeating-linear-gradient(0deg, color-mix(in srgb, var(--accent) 30%, transparent) 0 1px, transparent 1px 6px),
     repeating-linear-gradient(90deg, color-mix(in srgb, var(--accent) 30%, transparent) 0 1px, transparent 1px 6px);
 }
-.panel-thumb:hover { border-color: var(--border-strong); }
 .panel-thumb:focus-visible { outline-offset: 2px; }
 .panel-thumb.is-ready { background-image: none; }
 .panel-thumb-canvas { display: block; width: 100%; height: 100%; opacity: 0; transition: opacity var(--m-hover) var(--ease); }
 .panel-thumb.is-ready .panel-thumb-canvas { opacity: 1; }
 .panel-thumb.is-loading .panel-thumb-canvas { opacity: 0.5; }
 .panel-main { min-width: 0; display: grid; gap: 1px; }
-.panel-title { font-size: 12px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.panel-title { font-size: 12px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .panel-meta { font-size: 10px; color: var(--faint); font-variant-numeric: tabular-nums; }
 
 /* The foot ends the list: a hairline, then the undo line and the one destructive action. Without it the
    rows would run into the delete button and read as if the list had no end. */
 .panel-foot {
   flex: none; display: grid; gap: 6px; padding: 10px 12px 12px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--line);
 }
 .panel-undo {
   display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 10px;
-  border: 1px solid var(--border); border-radius: var(--r-ctl); background: var(--surface-2);
-  color: var(--accent-line); font-size: 11.5px; font-weight: 600; cursor: pointer;
+  border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--surface-2);
+  color: var(--accent-on-soft-hi); font-size: 11.5px; font-weight: 600; cursor: pointer;
 }
 .panel-undo .ic { width: 15px; height: 15px; }
 .panel-undo span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: line-through; opacity: 0.8; }
-.panel-undo:hover { background: var(--surface-3); border-color: var(--border-strong); }
+.panel-undo:hover { background: var(--surface-3); border-color: var(--line-strong); }
 
 /* the one centred line in the drawer: delete everything. It is a quiet row, not a second box: no
    border or fill of its own, so the foot's hairline ends the list instead of framing a button. */
 .panel-clear {
   display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 32px; padding: 0 10px;
   border: 0; border-radius: var(--r-ctl); background: none;
-  color: var(--danger); font-size: 11.5px; font-weight: 600; cursor: pointer;
+  color: var(--danger-on-soft); font-size: 11.5px; font-weight: 600; cursor: pointer;
   transition: background var(--m-hover), color var(--m-hover);
 }
 .panel-clear .ic { width: 15px; height: 15px; }
-.panel-clear:hover { background: var(--danger-soft); color: var(--danger); }
+.panel-clear:hover { background: var(--danger-soft); color: var(--danger-on-soft); }
 /* A quiet line under the foot's actions: evidence this browser has the board. */
 .panel-saved { margin: 0; padding-top: 2px; color: var(--faint); font-size: 10px; text-align: center; font-variant-numeric: tabular-nums; }
 
 /* The memory meter: a flat solid fill on a real <progress>, tone by class, state always written out.
    In the panel foot it sits above Delete all, ruled off; in the upload dialog the same classes carry
    it without the rule (see the .upload-memory rule in modals.css). */
-.memory { display: grid; gap: 6px; padding: 1px 0 10px; margin-bottom: 1px; border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent); }
+.memory { display: grid; gap: 6px; padding: 1px 0 10px; margin-bottom: 1px; border-bottom: 1px solid color-mix(in srgb, var(--line) 65%, transparent); }
 .memory-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.memory-title { font-size: 11.5px; font-weight: 650; color: var(--text); }
+.memory-title { font-size: 11.5px; font-weight: 650; color: var(--ink); }
 .memory-value { font-size: 10.5px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .memory-bar {
   display: block; width: 100%; height: 6px; margin: 0; padding: 0; border: 0; border-radius: 3px;
@@ -107,20 +118,20 @@
 .memory-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 18px; }
 .memory-free { font-size: 10px; color: var(--faint); font-variant-numeric: tabular-nums; }
 .memory-state {
-  padding: 2px 6px; border-radius: var(--r-chip); background: var(--ok-soft); color: var(--ok);
+  padding: 2px 6px; border-radius: var(--r-chip); background: var(--ok-soft); color: var(--ok-on-soft);
   font-size: 9.5px; font-weight: 700; line-height: 1.25; white-space: nowrap;
 }
-.memory.tone-warn .memory-state { background: var(--warn-soft); color: var(--warn); }
-.memory.tone-danger .memory-state { background: var(--danger-soft); color: var(--danger); }
+.memory.tone-warn .memory-state { background: var(--warn-soft); color: var(--warn-on-soft); }
+.memory.tone-danger .memory-state { background: var(--danger-soft); color: var(--danger-on-soft); }
 
 .icon-btn {
   display: grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0;
   border: 1px solid transparent; border-radius: var(--r-ctl); background: none; color: var(--muted); cursor: pointer;
   transition: background var(--m-hover), color var(--m-hover), border-color var(--m-hover);
 }
-.icon-btn:hover { background: var(--surface-2); color: var(--text); }
+.icon-btn:hover { background: var(--surface-2); color: var(--ink); }
 .icon-btn:disabled { opacity: 0.45; cursor: default; }
-.icon-btn.danger:hover { color: var(--danger); background: var(--danger-soft); }
+.icon-btn.danger:hover { color: var(--danger-on-soft); background: var(--danger-soft); }
 .panel-head .icon-btn { width: 30px; height: 30px; }
 .panel li .icon-btn { width: 28px; height: 28px; }
 .panel li .icon-btn .ic { width: 15px; height: 15px; }
@@ -128,6 +139,7 @@
 @media (pointer: coarse) {
   .panel-head .icon-btn, .panel li .icon-btn { width: 44px; height: 44px; }
   .panel-undo, .panel-clear { height: 44px; }
+  .drawer-sort { min-height: 44px; }
 }
 /* On a phone the drawer is a card in the middle of the screen, like the dialogs: it never reaches
    the bottom edge where the phone keeps its navigation buttons, and the keyboard's band (--kb-inset)
@@ -139,7 +151,7 @@
     left: max(6px, env(safe-area-inset-left)); right: max(6px, env(safe-area-inset-right));
     bottom: auto; width: auto;
     max-height: calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--kb-inset, 0px));
-    border-radius: var(--r-card-lg);
+    border-radius: var(--r-sheet);
     opacity: 0;
     transform: translateY(calc(-50% + 24px));
     transition: transform var(--m-panel) var(--ease), opacity var(--m-panel) linear, visibility 0s var(--m-panel);
@@ -149,4 +161,10 @@
     transform: translateY(-50%);
     transition: transform var(--m-panel) var(--ease), opacity var(--m-panel) linear, visibility 0s;
   }
+}
+/* Touch targets: generic .icon-btn and the drawer thumbnails, after their base rules above (the
+   panel-scoped coarse block earlier in this file still wins where it is more specific). */
+@media (pointer: coarse) {
+  .icon-btn { width: 44px; height: 44px; }
+  .panel-thumb { width: 44px; height: 44px; }
 }

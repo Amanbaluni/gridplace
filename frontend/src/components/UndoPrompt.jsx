@@ -6,17 +6,28 @@ import { ArrowIcon, UndoIcon } from "./Icons.jsx";
 // bold }, or null. It lives in the status rail, which only mounts it while there is a question, so
 // there is no stale copy to animate out.
 //
-// A question takes keyboard focus while it is open, and hands focus back to whatever had it before.
+// A question from this tab's own action takes keyboard focus while it is open (one Enter to
+// answer), and hands focus back to whatever had it before. A remote adoption ("replaced") never
+// takes focus — it is announced by the rail's live region only — and neither does any question
+// that arrives while the user is typing or a dialog is open: stealing focus mid-keystroke loses
+// input, and the question remains one Tab away either way.
 export default function UndoPrompt({ notice, onConfirm, onClose }) {
   const goRef = useRef(null);
   useEffect(() => {
-    const opener = document.activeElement;
+    const active = document.activeElement;
+    const typing = active && ((active instanceof HTMLInputElement && active.type !== "checkbox" && active.type !== "radio")
+      || active instanceof HTMLTextAreaElement || active instanceof HTMLSelectElement || active.isContentEditable);
+    const dialogOpen = !!document.querySelector(".modal-backdrop");
+    if (notice?.kind === "replaced" || typing || dialogOpen) return undefined;
+    const opener = active;
     goRef.current?.focus({ preventScroll: true });
     return () => {
       if (opener instanceof HTMLElement && opener !== document.body && document.contains(opener)) {
         opener.focus({ preventScroll: true });
       }
     };
+    // Mount-only: the kind is fixed for this prompt's lifetime.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   if (!notice) return null;
@@ -28,7 +39,6 @@ export default function UndoPrompt({ notice, onConfirm, onClose }) {
     <StatusPlate
       className="undo-prompt open"
       role="group"
-      live="polite"
       label={notice.title}
       icon={<UndoIcon />}
       title={notice.title}

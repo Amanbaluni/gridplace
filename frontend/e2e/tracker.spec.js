@@ -10,9 +10,10 @@ const FILES = {
   "/": { type: "text/html", body: "<!doctype html><meta charset=\"utf-8\"><title>tracker</title>" },
   "/changeTracker.js": { type: "text/javascript", file: "../src/utils/changeTracker.js" },
   "/workQueue.js": { type: "text/javascript", file: "../src/utils/workQueue.js" },
-  // changeTracker's memory-model imports, resolved against the root like workQueue above
+  // changeTracker's memory-model and theme-store imports, resolved against the root like workQueue above
   "/board/model/limits.js": { type: "text/javascript", file: "../src/board/model/limits.js" },
   "/board/model/memory.js": { type: "text/javascript", file: "../src/board/model/memory.js" },
+  "/theme/themeStore.js": { type: "text/javascript", file: "../src/theme/themeStore.js" },
 };
 
 let server;
@@ -88,7 +89,12 @@ async function runTracker(page) {
       const overlay = tracker.overlay;
       const { data } = overlay.getContext("2d").getImageData(0, 0, overlay.width, overlay.height);
       let marked = 0;
-      for (let i = 0; i < data.length; i += 4) if (data[i + 1] > 150) marked++;
+      // Marked pixels are the per-theme change tint on black: saturated in every theme's hue.
+      for (let i = 0; i < data.length; i += 4) {
+        const hi = Math.max(data[i], data[i + 1], data[i + 2]);
+        const lo = Math.min(data[i], data[i + 1], data[i + 2]);
+        if (hi > 120 && hi - lo > 80) marked++;
+      }
       return marked;
     };
 
@@ -244,7 +250,10 @@ test("one changed pixel in a 2-million-pixel art is found", async ({ page }) => 
     const { data } = overlay.getContext("2d").getImageData(0, 0, overlay.width, overlay.height);
     const points = [];
     for (let p = 0; p < data.length / 4; p++) {
-      if (data[p * 4 + 1] > 150) points.push([p % overlay.width, Math.floor(p / overlay.width)]);
+      const i = p * 4;
+      const hi = Math.max(data[i], data[i + 1], data[i + 2]);
+      const lo = Math.min(data[i], data[i + 1], data[i + 2]);
+      if (hi > 120 && hi - lo > 80) points.push([p % overlay.width, Math.floor(p / overlay.width)]);
     }
     tracker.dispose();
 
@@ -291,7 +300,12 @@ test("a missing tile that loads later is a baseline, not a change", async ({ pag
       const overlay = tracker.overlay;
       const { data } = overlay.getContext("2d").getImageData(0, 0, overlay.width, overlay.height);
       let marked = 0;
-      for (let i = 0; i < data.length; i += 4) if (data[i + 1] > 150) marked++;
+      // Marked pixels are the per-theme change tint on black: saturated in every theme's hue.
+      for (let i = 0; i < data.length; i += 4) {
+        const hi = Math.max(data[i], data[i + 1], data[i + 2]);
+        const lo = Math.min(data[i], data[i + 1], data[i + 2]);
+        if (hi > 120 && hi - lo > 80) marked++;
+      }
       return marked;
     };
 

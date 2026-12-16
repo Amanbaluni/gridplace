@@ -12,7 +12,7 @@ export function useBoardChrome({
 }) {
   const focusRef = useRef({ id: null, on: false, hold: false, shownId: null });
   const backLayer = useRef(null);      // while zoomed in: removes the Back-button layer again
-  const leaving = useRef(null);        // while Back is zooming out: { z } of the latest frame
+  const leavingRef = useRef(null);        // while Back is zooming out: { z } of the latest frame
   const badgeRef = useRef(null);
   const badgeTimer = useRef(0);
   const latest = useLatest({
@@ -53,13 +53,13 @@ export function useBoardChrome({
   // Zoomed in, the Back button (a phone's or the browser's) zooms out instead of leaving the page.
   function syncBackLayer(v = view.get()) {
     const zoomed = v.z > 1.001;
-    const out = leaving.current;
-    if (!zoomed || (out && v.z > out.z)) leaving.current = null;   // arrived, or zooming in again
+    const out = leavingRef.current;
+    if (!zoomed || (out && v.z > out.z)) leavingRef.current = null;   // arrived, or zooming in again
     else if (out) out.z = v.z;
-    if (zoomed && !backLayer.current && !leaving.current) {
+    if (zoomed && !backLayer.current && !leavingRef.current) {
       backLayer.current = openLayer(() => {
         backLayer.current = null;   // Back has used up this layer: the next zoom needs a new one
-        leaving.current = { z: latest.current.view.get().z };   // but not while still gliding out
+        leavingRef.current = { z: latest.current.view.get().z };   // but not while still gliding out
         latest.current.glideTo(WHOLE_BOARD);
       });
     } else if (!zoomed && backLayer.current) { backLayer.current(); backLayer.current = null; }
@@ -70,6 +70,12 @@ export function useBoardChrome({
   // The badge is a button only while it is on screen. When it fades it also stops being focusable,
   // so Tab never lands on an invisible control and a screen reader is not told about a hidden one.
   function paintBadge(badge, on) {
+    // Hiding a focused badge would disable it under the user's hands and drop focus to <body>:
+    // hand focus to the board first (the same fallback panel closes use).
+    if (!on && document.activeElement === badge) {
+      const board = latest.current.boardRef.current;
+      if (board && document.contains(board)) board.focus({ preventScroll: true });
+    }
     badge.classList.toggle("on", on);
     badge.disabled = !on;
     badge.tabIndex = on ? 0 : -1;
@@ -108,7 +114,7 @@ export function useBoardChrome({
     const t = a.targetsRef.current.get(id);
     if (!t) return;
     const { w, h } = a.sizeRef.current;
-    leaving.current = null;
+    leavingRef.current = null;
     focusRef.current.id = id;       // dim the others from the moment the zoom starts
     focusRef.current.hold = true;
     a.glideTo(fitView(t, w, h));
@@ -120,5 +126,5 @@ export function useBoardChrome({
     backLayer.current?.();
   }, []);
 
-  return { focusRef, leaving, badgeRef, syncFocus, syncBackLayer, syncBadge, flashName, zoomToArt };
+  return { focusRef, leavingRef, badgeRef, syncFocus, syncBackLayer, syncBadge, flashName, zoomToArt };
 }

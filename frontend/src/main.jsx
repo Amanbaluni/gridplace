@@ -2,13 +2,23 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App.jsx";
 import { startSession } from "./services/persistence.js";
+import { applyInitialTheme } from "./hooks/useTheme.js";
+import { installErrorLog } from "./utils/errorLog.js";
 import "./styles/tokens.css";
+import "./styles/themes.css";
 import "./styles/board.css";
 import "./styles/panels.css";
 import "./styles/modals.css";
 
 // Before anything reads the saved board: wipe it if nobody came back for 30 days, otherwise renew the deadline.
 startSession();
+
+// The saved theme/mode, applied synchronously before the first render so a dark-OS visit
+// never flashes light (no inline script in index.html — the CSP forbids it).
+applyInitialTheme();
+
+// Uncaught errors land in a small in-memory ring the crash screen can show and copy (L-18).
+installErrorLog();
 
 // Offline support and "install app". Only in the production build, where the files are stable.
 if ("serviceWorker" in navigator && import.meta.env.PROD) {

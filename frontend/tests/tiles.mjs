@@ -218,23 +218,45 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
 }
 
 {
-  // reset() is the test seam for a shared service: it drops the queue, the cache and the pins
-  const { loader, finish } = fakeLoader();
+  // clear() is generation-scoped (L-03): the cache empties at once, in-flight callers still get
+  // their picture, but a load that started before the clear must not re-cache its result.
+  const { calls, loader, finish } = fakeLoader();
   const service = createTileService({ concurrency: 2, loadImage: loader });
   const one = service.tile(4, 4, "v1");
   finish(0);
   await one;
-  service.hold("4/4:v1");
-  service.tile(5, 5, "v1");             // in flight, never finished
-  eq(service.stats().cached, 1, "one tile is cached");
-  eq(service.stats().held, 1, "and one is pinned by a draw");
-  eq(service.stats().active, 1, "the second request holds the only live slot");
+  const inFlight = service.tile(5, 5, "v1");
+  eq(service.stats().cached, 1, "one tile is cached before the clear");
+  service.clear();
+  eq(service.stats().cached, 0, "clear drops the cache at once");
+  finish(1);
+  ok(await inFlight, "the in-flight caller still receives its picture");
+  eq(service.stats().cached, 0, "but the pre-clear load does not re-cache");
+  const again = service.tile(5, 5, "v1");
+  eq(calls.length, 3, "asking again after the clear really re-requests");
+  finish(2);
+  await again;
+  eq(service.stats().cached, 1, "and the fresh load caches normally");
+}
 
-  service.reset();
-  eq(service.stats(), { cached: 0, bytes: 0, active: 0, waiting: 0, paused: [], held: 0 },
-    "the cache, the pins, the queue and the in-flight load are all dropped");
-  service.reset();
-  eq(service.stats().active, 0, "a second reset is harmless");
+{
+  // Releasing the last pin brings an over-budget cache back inside the budget at once (L-03),
+  // instead of waiting for the next load to trigger eviction. Over-budget happens when held
+  // tiles alone exceed it: eviction can skip pinned entries but finds no victim until release.
+  const { loader, finish } = fakeLoader();
+  const tileBytes = TILE_SIZE * TILE_SIZE * 4;
+  const service = createTileService({ concurrency: 4, maxBytes: tileBytes, loadImage: loader });
+  service.hold("1/1");
+  service.hold("2/2");
+  const one = service.tile(1, 1);
+  const two = service.tile(2, 2);
+  finish(0); await one;
+  finish(1); await two;
+  eq(service.stats().cached, 2, "both pinned tiles stay cached, over the one-tile budget");
+  service.release("1/1");
+  eq(service.stats().cached, 1, "releasing a pin evicts back to budget immediately");
+  ok(service.stats().bytes <= tileBytes, "and the byte budget holds again");
+  service.release("2/2");
 }
 
 {
@@ -268,6 +290,46 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
   ok(!covers({ naturalWidth: 1000, naturalHeight: 40 }, job), "a tile cut off at the bottom does not");
   ok(!covers(null, job), "a failed tile does not");
   ok(covers({ width: 1000, height: 1000 }, job), "an image that reports width/height instead of natural ones works too");
+}
+
+// ---------- priority aging (L-02): a far tile passed over repeatedly is promoted, and a tile
+// waiting past the hard deadline goes first outright (FIFO among its new peers) ----------
+{
+  const { calls, loader, finish } = fakeLoader();
+  const service = createTileService({ concurrency: 1, loadImage: loader });
+  const blocker = service.tile(0, 0, "", 0);              // running
+  const far = service.tile(9, 9, "", 2);                  // waiting from the start
+  const nearJobs = Array.from({ length: 9 }, (_, i) => service.tile(20 + i, 0, "", 1));
+  finish(0); await tick();                                // blocker done; a near tile starts (far passed over)
+  eq(calls[1].url, TILE_URL(20, 0, ""), "near tiles go before a freshly queued far tile");
+  for (let i = 1; i <= 8; i++) { finish(i); await tick(); }
+  eq(calls.length, 10, "one request at a time throughout");
+  eq(calls[9].url, TILE_URL(9, 9, ""), "after 8 passes the far tile is promoted ahead of the remaining near tile");
+  finish(9); await tick();
+  eq(calls[10].url, TILE_URL(28, 0, ""), "the last near tile runs after the promoted far tile");
+  finish(10);
+  await Promise.all([blocker, far, ...nearJobs]);
+}
+
+{
+  const realNow = performance.now;
+  let fakeNow = 1000;
+  performance.now = () => fakeNow;
+  try {
+    const { calls, loader, finish } = fakeLoader();
+    const service = createTileService({ concurrency: 1, loadImage: loader });
+    const blocker = service.tile(0, 0, "", 0);
+    const far = service.tile(9, 9, "", 2);
+    const onScreen = service.tile(1, 1, "", 0);
+    fakeNow += 6000;                                      // far has now waited past the hard deadline
+    finish(0); await tick();
+    eq(calls[1].url, TILE_URL(9, 9, ""), "a far tile waiting past the deadline goes before a fresh on-screen tile");
+    finish(1); await tick();
+    finish(2);
+    await Promise.all([blocker, far, onScreen]);
+  } finally {
+    performance.now = realNow;
+  }
 }
 
 console.log(`${pass} tile checks passed`);

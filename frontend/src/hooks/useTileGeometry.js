@@ -80,8 +80,16 @@ export function useTileGeometry({ view, sizeRef, targets, liveRef, gesture, sync
       if (!t || id === lv?.dragId) continue;   // the art being dragged follows the pointer instead
       const prev = g.get(id);
       if (sameRect(prev, t)) continue;
-      running.get(id)?.cancel();
-      running.delete(id);
+      // Sub-half-pixel moves during a glide are not worth restarting anything for: the stored
+      // rect stays the drawn one, so the lag is bounded by the epsilon and the next larger move
+      // (or the drop commit, which runs unanimated-exact) lands everything exactly.
+      if (animate && prev && Math.abs(t.x - prev.x) < 0.5 && Math.abs(t.y - prev.y) < 0.5
+        && Math.abs(t.w - prev.w) < 0.5 && Math.abs(t.h - prev.h) < 0.5) continue;
+      const existing = running.get(id);
+      if (!existing || !animate) {
+        existing?.cancel();
+        if (existing) running.delete(id);
+      }
       el.style.setProperty("width", `${t.w}px`);
       el.style.setProperty("height", `${t.h}px`);
       el.style.setProperty("transform", `translate(${t.x}px, ${t.y}px)`);
@@ -89,13 +97,21 @@ export function useTileGeometry({ view, sizeRef, targets, liveRef, gesture, sync
       if (!animate || !prev || id === lv?.resizeId) continue;
       if (!isNearScreen(prev, v, W, H, margin) && !isNearScreen(t, v, W, H, margin)) continue;
       const from = visual.get(id) ?? prev;
-      const anim = el.animate(
-        [
-          { transform: `translate(${from.x}px, ${from.y}px) scale(${from.w / t.w}, ${from.h / t.h})` },
-          { transform: `translate(${t.x}px, ${t.y}px) scale(1, 1)` },
-        ],
-        { duration, easing: FLIP_EASE },
-      );
+      const keyframes = [
+        { transform: `translate(${from.x}px, ${from.y}px) scale(${from.w / t.w}, ${from.h / t.h})` },
+        { transform: `translate(${t.x}px, ${t.y}px) scale(1, 1)` },
+      ];
+      // Reuse a running glide instead of cancel+create per frame: repoint its keyframes at the new
+      // target from wherever the tile visibly is and restart its clock. Same trajectory as a fresh
+      // animation (from the computed visual position, full duration), without the object churn.
+      if (existing) {
+        existing.effect.setKeyframes(keyframes);
+        if (existing.effect.getTiming().duration !== duration) existing.effect.updateTiming({ duration });
+        existing.play();
+        existing.currentTime = 0;
+        continue;
+      }
+      const anim = el.animate(keyframes, { duration, easing: FLIP_EASE });
       running.set(id, anim);
       anim.onfinish = anim.oncancel = () => {
         if (running.get(id) === anim) {

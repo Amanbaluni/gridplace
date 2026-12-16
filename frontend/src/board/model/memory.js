@@ -1,28 +1,34 @@
 // The whole-app memory budget: pure arithmetic over arts and a device class, no DOM at import, so
-// Node can test it. Usage is the committed worst case for full functionality (board picture plus
-// Compare for every art), not a live reading — it must not jump while tiles load.
+// Node can test it. `boardMemory` prices the committed, always-resident cost (fixed reserves plus
+// every art's display canvas) — not a live reading, and not the Compare-on worst case: Compare's
+// canvases are charged only for the arts pickTracked actually selects, in that function's own
+// accounting (changeTracker.js), so the meter neither jumps while tiles load nor assumes Compare
+// is on for boards that cannot afford it. A max-legal 40M-px board therefore fits every tier on
+// committed pricing; Compare on such a board tracks what fits alongside.
 
 import {
-  ART_STEADY_BYTES_PER_PIXEL,
   ART_WORKSPACE_BYTES_PER_PIXEL,
+  DISPLAY_BYTES_PER_PIXEL,
   MEMORY_LIMIT_PC_BASE,
   MEMORY_LIMIT_PC_UPPER,
   MEMORY_LIMIT_PHONE_BASE,
   MEMORY_LIMIT_PHONE_UPPER,
   SHELL_RESERVE_BYTES,
   TILE_CACHE_RESERVE_BYTES,
+  TILE_CACHE_RESERVE_BYTES_PC,
 } from "./limits.js";
 
 const MB = 1024 * 1024;
-export const FIXED_MEMORY_BYTES = SHELL_RESERVE_BYTES + TILE_CACHE_RESERVE_BYTES;
 
 export function artPixels(art) {
   const { width, height } = art ?? {};
   return Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0 ? width * height : 0;
 }
 
+// The always-resident cost of one art: its display canvas. Compare's two canvases per tracked art
+// are not steady state — they exist only while Compare is on, and only for tracked arts.
 export function artSteadyBytes(art) {
-  return ART_STEADY_BYTES_PER_PIXEL * artPixels(art);
+  return DISPLAY_BYTES_PER_PIXEL * artPixels(art);
 }
 
 // The one comparison workspace this art would need if it were the largest being compared.
@@ -50,45 +56,78 @@ export function detectDeviceClass(env) {
   return { formFactor, tier, limitBytes: memoryLimitFor({ formFactor, tier }) };
 }
 
+// Resolves any accepted device-class shape to { formFactor, tier }. A raw pinned limit carries no
+// class: priced at the phone tier (the smaller fixed reserves), which keeps pinned-limit tests
+// conservative for Compare headroom. Strings match whole tokens only ("upper" means upper; an
+// "8" anywhere in the string does not).
+function resolveClass(deviceClass) {
+  if (typeof deviceClass === "string") {
+    const name = deviceClass.toLowerCase();
+    return { formFactor: name.includes("phone") ? "phone" : "pc", tier: name.includes("upper") ? "upper" : "base" };
+  }
+  if (deviceClass && (deviceClass.formFactor || deviceClass.tier)) {
+    return {
+      formFactor: deviceClass.formFactor === "phone" ? "phone" : "pc",
+      tier: deviceClass.tier === "upper" ? "upper" : "base",
+    };
+  }
+  if (deviceClass && Number.isFinite(deviceClass.limitBytes) && deviceClass.limitBytes > 0) {
+    return { formFactor: "phone", tier: "base" };
+  }
+  return detectDeviceClass();
+}
+
+// The tile cache's share of the fixed reserves for a class: the same function tileService's
+// default budget resolves through, so the accounting and the cache cannot drift apart (R-05).
+export function tileCacheReserveBytes(deviceClass) {
+  return resolveClass(deviceClass).formFactor === "pc" ? TILE_CACHE_RESERVE_BYTES_PC : TILE_CACHE_RESERVE_BYTES;
+}
+
+export function fixedMemoryBytes(deviceClass) {
+  return SHELL_RESERVE_BYTES + tileCacheReserveBytes(deviceClass);
+}
+
 // Accepts what detectDeviceClass returns, a plain { formFactor, tier } or limitBytes object, a
 // "phone"/"pc" string, or a raw byte number — so callers and tests can pin a class without a browser.
 export function memoryLimitFor(deviceClass) {
   if (typeof deviceClass === "number" && Number.isFinite(deviceClass) && deviceClass > 0) return deviceClass;
-  if (typeof deviceClass === "string") {
-    const name = deviceClass.toLowerCase();
-    return name.includes("phone")
-      ? (name.includes("upper") || name.includes("8") ? MEMORY_LIMIT_PHONE_UPPER : MEMORY_LIMIT_PHONE_BASE)
-      : (name.includes("upper") || name.includes("8") ? MEMORY_LIMIT_PC_UPPER : MEMORY_LIMIT_PC_BASE);
-  }
   if (deviceClass && Number.isFinite(deviceClass.limitBytes) && deviceClass.limitBytes > 0) return deviceClass.limitBytes;
-  const cls = deviceClass ?? detectDeviceClass();
+  const cls = resolveClass(deviceClass);
   if (cls.formFactor === "phone") return cls.tier === "upper" ? MEMORY_LIMIT_PHONE_UPPER : MEMORY_LIMIT_PHONE_BASE;
   return cls.tier === "upper" ? MEMORY_LIMIT_PC_UPPER : MEMORY_LIMIT_PC_BASE;
 }
 
-// Thresholds on the raw ratio; `percent` is the rounded figure for display.
+// Thresholds on the raw ratio; `percent` is the rounded figure for display, or null when it
+// cannot be computed (no positive limit) instead of a misleading 0/NaN. Non-finite or negative
+// inputs clamp to zero used: a broken reading must never report "Over limit" or a calm NaN%.
 export function memoryState(usedBytes, limitBytes) {
-  const limit = limitBytes > 0 ? limitBytes : 0;
-  const percent = limit ? Math.round((100 * usedBytes) / limit) : 0;
+  const used = Number.isFinite(usedBytes) && usedBytes > 0 ? usedBytes : 0;
+  const limit = Number.isFinite(limitBytes) && limitBytes > 0 ? limitBytes : 0;
+  const percent = limit ? Math.round((100 * used) / limit) : null;
   let tone, state;
-  if (usedBytes > limit) { tone = "danger"; state = "Over limit"; }
-  else if (usedBytes === limit) { tone = "danger"; state = "At limit"; }
-  else if (limit && usedBytes / limit >= 0.9) { tone = "danger"; state = "Almost full"; }
-  else if (limit && usedBytes / limit >= 0.75) { tone = "warn"; state = "Getting full"; }
+  if (used > limit && limit) { tone = "danger"; state = "Over limit"; }
+  else if (limit && used === limit) { tone = "danger"; state = "At limit"; }
+  else if (limit && used / limit >= 0.9) { tone = "danger"; state = "Almost full"; }
+  else if (limit && used / limit >= 0.75) { tone = "warn"; state = "Getting full"; }
   else { tone = "ok"; state = "Comfortable"; }
   return { tone, state, percent };
 }
 
+// The committed cost of a board: fixed reserves plus every art's display canvas. Compare's
+// steady canvases and the one comparison workspace are NOT included — they exist only while
+// Compare is on, only for tracked arts, and are accounted exactly in changeTracker.pickTracked.
+// `workspaceBytes` is still reported (the largest art's would-be workspace) for callers that
+// show or test it, but it no longer inflates every board's committed figure.
 export function boardMemory(arts, deviceClass) {
   const list = arts ?? [];
   const limit = memoryLimitFor(deviceClass);
-  const fixedBytes = FIXED_MEMORY_BYTES;
+  const fixedBytes = fixedMemoryBytes(deviceClass);
   let artBytes = 0, workspaceBytes = 0;
   for (const art of list) {
     artBytes += artSteadyBytes(art);
     workspaceBytes = Math.max(workspaceBytes, artPeakBytes(art));
   }
-  const usedBytes = fixedBytes + artBytes + workspaceBytes;
+  const usedBytes = fixedBytes + artBytes;
   const { tone, state, percent } = memoryState(usedBytes, limit);
   return {
     limit, limitBytes: limit, fixedBytes, artBytes, workspaceBytes, usedBytes,
@@ -97,15 +136,16 @@ export function boardMemory(arts, deviceClass) {
   };
 }
 
-// What the board would cost after adding: the combined list decides the workspace, so an addition
-// larger than every current art also raises the single workspace.
+// What the board would cost after adding, on the same committed pricing: an import is blocked
+// only when the always-resident cost itself exceeds the tier.
 export function projectMemory(currentArts, additions, deviceClass) {
   return boardMemory([...(currentArts ?? []), ...(additions ?? [])], deviceClass);
 }
 
 // MB (MiB) below 1024 MB, GB at 1024 MB and above with one decimal, trailing ".0" dropped.
 export function formatMemory(bytes) {
-  if (!Number.isFinite(bytes) || bytes <= 0) return "0 MB";
+  if (!Number.isFinite(bytes)) return bytes > 0 ? ">999 GB" : "0 MB";
+  if (bytes <= 0) return "0 MB";
   const mb = bytes / MB;
   if (mb < 1024) return `${Math.round(mb)} MB`;
   const text = (mb / 1024).toFixed(1);

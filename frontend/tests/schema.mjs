@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { parseBoardDocument } from "../src/board/model/schema.js";
+import { cleanRect, parseBoardDocument } from "../src/board/model/schema.js";
 import { parseBoardFile } from "../src/services/boardFile.js";
 import { locateArt } from "../src/board/model/location.js";
 import { isValidArt } from "../src/utils/artValidation.js";
@@ -235,6 +235,100 @@ t("locateArt output always passes isValidArt", () => {
   assert.ok(isValidArt({ ...located, _id: "located" }));
   assert.throws(() => locateArt({ name: "t", bounds: { north: 0, south: -0.0001, west: 179.99995, east: 180 } }), /invalid bounds/i);
   assert.throws(() => locateArt({ name: "t", bounds: { north: 85, south: -85, west: 10, east: 11 } }), /too large/i);
+});
+
+// --- H-02/M-06/M-07/S-07 (Batch A): layout salvage, rect sums, ratio band, budgets ---
+
+const leafIds = (node, out = []) => {
+  if (!node || typeof node !== "object") return out;
+  if (node.id !== undefined) out.push(node.id);
+  else { leafIds(node.a, out); leafIds(node.b, out); }
+  return out;
+};
+
+t("cleanRect rejects rects extending outside the board, accepts exact-boundary ones", () => {
+  assert.equal(cleanRect([0.9, 0.9, 0.5, 0.5]), null);
+  assert.equal(cleanRect([0.5, 0, 0.5, 1]).length, 4);
+  assert.equal(cleanRect([0, 0.5, 1, 0.5]).length, 4);
+  assert.ok(cleanRect([0.1, 0.1, 0.8, 0.8]));
+});
+
+t("a bad leaf no longer discards the whole layout (salvage + warning)", () => {
+  const layout = { dir: "h", f: 0.5, a: leaf("a0", 0, 0, 0.5, 1), b: leaf("a1", 0.5, 0, 0.5, 0) };
+  const result = stored(board([art(0), art(1)], { layout }));
+  assert.ok(result.document.layout);
+  assert.deepEqual(leafIds(result.document.layout), ["a0"]);
+  assert.equal(result.warnings.length, 1);
+  assert.equal(result.warnings[0].code, "layout-dropped");
+});
+
+t("leaves under a bad branch still salvage", () => {
+  const layout = { dir: "sideways", f: 2, a: leaf("a0", 0, 0, 0.5, 1), b: leaf("a1", 0.5, 0, 0.5, 1) };
+  const result = stored(board([art(0), art(1)], { layout }));
+  assert.deepEqual(leafIds(result.document.layout).sort(), ["a0", "a1"]);
+  assert.equal(result.warnings.length, 1);
+});
+
+t("duplicate and over-long layout leaf ids are dropped, siblings kept", () => {
+  const layout = { dir: "h", f: 0.5, a: leaf("a0", 0, 0, 0.4, 1), b: { dir: "h", f: 0.5, a: leaf("a0", 0.4, 0, 0.3, 1), b: leaf("x".repeat(MAX_ID_LENGTH + 10), 0.7, 0, 0.3, 1) } };
+  const result = stored(board([art(0)], { layout }));
+  assert.deepEqual(leafIds(result.document.layout), ["a0"]);
+  assert.equal(result.warnings.length, 1);
+});
+
+t("ratio is clamped to a sane band", () => {
+  assert.equal(stored(board([art()], { ratio: 1e308 })).document.ratio, null);
+  assert.equal(stored(board([art()], { ratio: 0.01 })).document.ratio, null);
+  assert.equal(stored(board([art()], { ratio: 20 })).document.ratio, 20);
+  assert.equal(stored(board([art()], { ratio: 0.05 })).document.ratio, 0.05);
+});
+
+t("a layout with vastly more nodes than arts is dropped whole, quickly", () => {
+  let node = leaf("a0", 0, 0, 1, 1);
+  for (let i = 0; i < 13; i++) node = { dir: "h", f: 0.5, a: node, b: node };
+  const result = stored(board([art(0), art(1)], { layout: node }));
+  assert.equal(result.document.layout, null);
+  assert.equal(result.warnings.length, 1);
+});
+
+t("stored parsing stops after a bounded number of excluded arts", () => {
+  const junk = Array.from({ length: 5000 }, () => ({ name: "junk" }));
+  const result = stored(board([art(0), ...junk]));
+  assert.equal(result.document.arts.length, 1);
+  assert.ok(result.excluded.length <= 500, `excluded=${result.excluded.length}`);
+});
+
+t("file mode surfaces a layout warning; a clean file has none", () => {
+  const bad = parseBoardFile(JSON.stringify({
+    type: "gridplace-board", version: 1, arts: [art()], ratio: 1.5,
+    layout: { dir: "h", f: 0.5, a: leaf("a0", 0, 0, 0, 1), b: null },
+  }));
+  assert.equal(bad.layout, null);
+  assert.ok(typeof bad.warning === "string" && bad.warning.length > 0);
+  const good = parseBoardFile(JSON.stringify({ type: "gridplace-board", version: 1, arts: [art()], ratio: 1.5, layout: null }));
+  assert.equal(good.warning, null);
+});
+
+t("pathologically deep JSON text is refused readably, never a crash", () => {
+  const deep = `{"type":"gridplace-board","version":1,"arts":[],"layout":${"{\"a\":".repeat(20000)}1${"}".repeat(20000)}}`;
+  let message = null;
+  try {
+    const parsed = parseBoardFile(deep);
+    assert.equal(parsed.layout, null);
+    message = parsed.warning;
+  } catch (error) {
+    message = error.message;
+  }
+  assert.ok(typeof message === "string" && message.length > 0);
+});
+
+t("name truncation never splits a surrogate pair (L-13)", () => {
+  const name = `${"a".repeat(99)}\u{1F600}${"tail"}`;
+  const result = stored(board([art(0, { name })]));
+  const kept = result.document.arts[0].name;
+  assert.equal([...kept].length, MAX_NAME_LENGTH, "100 code points kept");
+  assert.ok(kept.isWellFormed(), "no lone surrogates in the kept name");
+  assert.ok(kept.endsWith("\u{1F600}"));
 });
 
 console.log(`\n${ok} schema tests passed`);

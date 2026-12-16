@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import TileLayer from "./board/TileLayer.jsx";
 import OverlayLayer from "./board/OverlayLayer.jsx";
+import { CORNERS } from "../utils/geometry.js";
 import EmptyState from "./board/EmptyState.jsx";
 import { useCanvasView } from "../hooks/useCanvasView.js";
 import { useBoardKeyboard } from "../hooks/useBoardKeyboard.js";
@@ -8,7 +9,8 @@ import { useBoardChrome } from "../hooks/useBoardChrome.js";
 import { useTileGeometry } from "../hooks/useTileGeometry.js";
 import { useReducedMotion } from "../hooks/useReducedMotion.js";
 import { DRAG_MS, GUIDE_POOL, createDragSession } from "./board/DragSession.js";
-import { aspectMap, computeRects, fitRect, moveLeafSmart, resizeLeafSmart } from "../utils/layout.js";
+import { aspectMap, computeRects, fitRect, moveLeafSmart, refitBand, resizeLeafSmart } from "../utils/layout.js";
+import { SNAP } from "../board/model/layout/snap.js";
 import { arrange } from "../utils/arrangements.js";
 import { holdWork } from "../utils/workQueue.js";
 import { WHOLE_BOARD, clampView, fitView } from "../utils/viewMath.js";
@@ -16,9 +18,9 @@ import { WHOLE_BOARD, clampView, fitView } from "../utils/viewMath.js";
 const DRAG_THRESHOLD = 4;     // pixels a press has to move before it counts as a drag
 const TOUCH_THRESHOLD = 10;
 const SNAP_PX = 9;            // how close (on screen) an edge has to be to stick to another
+const PREVIEW_MS = 8;         // drag-preview layout budget per frame; the drop commit is exact
 const MODE_MS = 520, LAYOUT_MS = 340;   // how long arts take to glide to a new place (drag: DRAG_MS)
 
-const CORNERS = ["tl", "tr", "bl", "br"];   // top-left, top-right, bottom-left, bottom-right: each can resize the art
 const LONG_PRESS_MS = 450;    // a finger held this long on an art (free layout) shows its resize grips
 
 // The board is a fixed window onto a bigger, zoomable board. Four arrangements:
@@ -30,21 +32,50 @@ const LONG_PRESS_MS = 450;    // a finger held this long on an art (free layout)
 //  * every art's size and place is set from here, and changes glide with transform animations
 //    (they run on the GPU), so nothing re-renders or re-layouts while arts move
 
-function Board({ arts, tracked, tree, mode, ratio, seed, firstRun, highlightedId, showChanges, focus, sortBy, onSelect, onCommit, onAdd, onBoardPress, onNameFlash }) {
+/**
+ * @typedef {Object} BoardProps
+ * @property {Array<{_id:string,name:string,tx:number,ty:number,px:number,py:number,width:number,height:number}>} arts
+ * @property {Set<string>} tracked - ids pickTracked selected for Compare overlays.
+ * @property {string} tintKey - `${theme}/${resolvedMode}`; recolours overlays when it changes.
+ * @property {Object|null} tree - the saved free tree refitted to this window (null when empty).
+ * @property {string} mode - "free" | "grid" | "sorted" | "collage".
+ * @property {number} ratio - viewport width/height the shown tree is laid out in.
+ * @property {number} homeRatio - shape the saved tree was made for (the refit band derives from it).
+ * @property {number} seed - collage shuffle seed.
+ * @property {boolean} firstRun - teaching state (empty-state hints).
+ * @property {string|null} highlightedId - art with the fading accent outline (visual only).
+ * @property {string|null} selectedId - persistent selection behind the AT attributes.
+ * @property {boolean} showChanges - Compare overlays visible.
+ * @property {{id:string,n:number}|null} focus - asks the board to zoom to an art (n increments per ask).
+ * @property {string} sortBy - sorted arrangement's order ("name" | "newest" | "size").
+ * @property {(id:string)=>void} onSelect
+ * @property {(tree:Object, change:{id:string,type:string})=>void} onCommit - one commit per drop.
+ * @property {()=>void} onAdd - open the upload dialog.
+ * @property {()=>boolean} onBoardPress - true when the press closed the tray (suppresses picking).
+ * @property {(text:string)=>void} onNameFlash - status-rail name/grab announcements.
+ * @property {()=>void} [onGripsShown] - first touch long-press showed the resize grips.
+ * @param {BoardProps} props
+ */
+function Board({ arts, tracked, tintKey, tree, mode, ratio, homeRatio, seed, firstRun, highlightedId, selectedId, showChanges, focus, sortBy, onSelect, onCommit, onAdd, onBoardPress, onNameFlash, onGripsShown }) {
   const boardRef = useRef(null);   // the window onto the board: fixed size, never transformed
   const viewRef = useRef(null);    // the board itself: moved and scaled
   const sizeRef = useRef({ w: window.innerWidth, h: window.innerHeight });
-  const [size, setSize] = useState(sizeRef.current);
+  const [size, setSize] = useState(() => ({ w: window.innerWidth, h: window.innerHeight }));
   const reducedMotion = useReducedMotion();
   const reducedRef = useRef(reducedMotion);
-  reducedRef.current = reducedMotion;
+  useLayoutEffect(() => { reducedRef.current = reducedMotion; }, [reducedMotion]);
 
   const gesture = useRef(null);        // a drag or resize of an art (free mode)
   const touchStart = useRef(null);     // where and when a finger went down, to tell a swipe from a slow drag
   const press = useRef(null);          // a press on an art that may turn out to be a click
   const renders = useRef(0);           // proves a gesture paints without re-rendering React (read by e2e)
   const frame = useRef(0);
+  const hoverFrame = useRef(0);       // rAF id for coalesced hover-tag positioning
+  const hoverPoint = useRef(null);    // latest pointer position awaiting that frame
+  const boardRect = useRef(null);     // cached .board rect for the tag; invalidated on resize
+  const tagSize = useRef({ id: null, w: 0, h: 0 });   // the tag's measured size for its current art
   const hover = useRef({ id: null });
+  const hideHover = () => { if (grips.current === null) setHover(null, null); };
   const overlay = useRef({ handles: {} });   // outline / handle / name tag elements, filled by OverlayLayer
   const refocus = useRef(null);        // after the window changes shape: { id, until } the art to keep in view
   const grips = useRef(null);          // touch screens: the art whose resize grips are showing
@@ -103,12 +134,19 @@ function Board({ arts, tracked, tree, mode, ratio, seed, firstRun, highlightedId
   // One gesture at a time. It paints the tiles, ghost and guides itself and leaves React alone until
   // the drop is committed (see board/DragSession.js).
   const sessionRef = useRef(null);
-  if (!sessionRef.current) {
-    sessionRef.current = createDragSession({
-      els, liveRef, targets: targetsRef, view, sizeRef, artsRef, reducedRef,
-      ghost: ghostRef, guides: guideRefs, applyGeometry, syncOverlays,
-    });
-  }
+  // Created once, after mount: the session captures this render's geometry functions, which read
+  // everything through refs/overrides thereafter (see DragSession), so first-render closures stay
+  // correct for the session's life — the same lifetime the old lazy-ref init gave it.
+  useLayoutEffect(() => {
+    if (!sessionRef.current) {
+      sessionRef.current = createDragSession({
+        els, liveRef, targets: targetsRef, view, sizeRef, artsRef, reducedRef,
+        ghost: ghostRef, guides: guideRefs, applyGeometry, syncOverlays,
+      });
+    }
+    // Create-once: later renders' closures must not replace the live session.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Arts that are about to come into view are shown first and the glide starts two frames later:
   // the browser's one-off cost of painting them lands while nothing is moving yet, instead of as
@@ -127,7 +165,7 @@ function Board({ arts, tracked, tree, mode, ratio, seed, firstRun, highlightedId
   }
 
   const {
-    focusRef, leaving, badgeRef,
+    focusRef, leavingRef, badgeRef,
     syncFocus, syncBackLayer, syncBadge, flashName, zoomToArt,
   } = useBoardChrome({
     boardRef, els, sizeRef, targetsRef, view,
@@ -138,11 +176,18 @@ function Board({ arts, tracked, tree, mode, ratio, seed, firstRun, highlightedId
     boardRef, targetsRef, sizeRef, view, focusRef,
     onSelect, zoomToArt, flashName, glideTo,
     cancelGesture, hasGesture: () => !!gesture.current,
+    isGrabbed, grabToggle, grabStep, grabCycle, grabDrop, grabCancel,
   });
 
   // The name shown on hover and in the single-art bar.
   function labelFor(id) {
     return artById.get(id)?.name ?? "";
+  }
+
+  // The hover name tag carries the art's dimensions as well as its name.
+  function tagLabelFor(id) {
+    const art = artById.get(id);
+    return art ? `${art.name} · ${art.width} × ${art.height}` : "";
   }
 
   const prevMode = useRef({ mode, seed });
@@ -182,17 +227,22 @@ function Board({ arts, tracked, tree, mode, ratio, seed, firstRun, highlightedId
   // the window changed size: keep the view legal
   useEffect(() => {
     const el = boardRef.current;
+    let raf = 0;
     const observer = new ResizeObserver(([entry]) => {
       const w = Math.round(entry.contentRect.width), h = Math.round(entry.contentRect.height);
       if (!w || !h || (w === sizeRef.current.w && h === sizeRef.current.h)) return;
       // single-art view: remember which art, so it is brought back into view once the arts have been rearranged
       if (focusRef.current.on && focusRef.current.id) refocus.current = { id: focusRef.current.id, until: performance.now() + 800 };
       sizeRef.current = { w, h };
+      boardRect.current = null;   // the hover tag's cached board rect no longer matches
       view.set(clampView(view.get(), w, h));
-      setSize({ w, h });
+      // The React commit is rAF-throttled (at most one render per frame, always landing the latest
+      // size): a window drag fires this observer dozens of times a second, and sizeRef above has
+      // already moved the view synchronously, so nothing user-visible waits on the commit.
+      if (!raf) raf = requestAnimationFrame(() => { raf = 0; setSize({ w: sizeRef.current.w, h: sizeRef.current.h }); });
     });
     observer.observe(el);
-    return () => observer.disconnect();
+    return () => { observer.disconnect(); if (raf) cancelAnimationFrame(raf); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -291,23 +341,137 @@ function Board({ arts, tracked, tree, mode, ratio, seed, firstRun, highlightedId
       eachHandle((el) => { el.classList.toggle("on", !!id && handleVisible()); el.classList.toggle("touch", touch); });
       if (o.tag) {
         o.tag.classList.toggle("on", !!id && !touch);
-        if (id) o.tag.textContent = labelFor(id);
+        if (id) o.tag.textContent = tagLabelFor(id);
       }
       if (id) syncOverlays();
     }
     if (id && !touch && e && o.tag) {
-      const box = boardRef.current.getBoundingClientRect();
-      const tw = o.tag.offsetWidth, th = o.tag.offsetHeight;
-      let x = e.clientX - box.left + 14, y = e.clientY - box.top + 18;
-      if (x + tw > box.width - 8) x = e.clientX - box.left - tw - 14;
-      if (y + th > box.height - 8) y = e.clientY - box.top - th - 14;
-      o.tag.style.transform = `translate(${Math.max(4, x)}px, ${Math.max(4, y)}px)`;
+      // Coalesced to one rAF: pointermove can fire hundreds of times a second, and each frame
+      // needs at most one board-rect read (cached across frames, dropped on resize) and, when
+      // the hovered art changes, one tag-size measure. The tag follows within the same frame.
+      hoverPoint.current = { x: e.clientX, y: e.clientY, id };
+      if (!hoverFrame.current) {
+        hoverFrame.current = requestAnimationFrame(() => {
+          hoverFrame.current = 0;
+          const pt = hoverPoint.current, tag = overlay.current.tag;
+          if (!pt || !tag || hover.current.id !== pt.id) return;
+          boardRect.current ??= boardRef.current.getBoundingClientRect();
+          const box = boardRect.current;
+          if (tagSize.current.id !== pt.id) {
+            tagSize.current = { id: pt.id, w: tag.offsetWidth, h: tag.offsetHeight };
+          }
+          const { w: tw, h: th } = tagSize.current;
+          let x = pt.x - box.left + 14, y = pt.y - box.top + 18;
+          if (x + tw > box.width - 8) x = pt.x - box.left - tw - 14;
+          if (y + th > box.height - 8) y = pt.y - box.top - th - 14;
+          tag.style.transform = `translate(${Math.max(4, x)}px, ${Math.max(4, y)}px)`;
+        });
+      }
     }
   }
 
-  const hideHover = () => { if (grips.current === null) setHover(null, null); };
+  // ---- keyboard grab (U-04): Space picks the selected art up, arrows move it, Shift+arrows
+  // resize it (aspect kept, like the pointer), [ ] choose the anchored corner, PageDown/PageUp
+  // repeat the last step fivefold, Space/Enter drops (one commit, one undo step), Esc cancels.
+  // Plain arrows keep their listbox navigation role while nothing is grabbed. Previews paint
+  // through the same DragSession as pointer drags (budgeted); the drop recomputes exact.
+  const grab = useRef(null);
+  const GRAB_CORNERS = ["br", "bl", "tl", "tr"];
+  const CORNER_LABELS = { br: "bottom-right", bl: "bottom-left", tl: "top-left", tr: "top-right" };
 
-  // the yellow outline of the selected art: shown, then it fades out by itself
+  function isGrabbed() { return !!grab.current; }
+
+  function grabPreview(g, exact = false) {
+    const band = refitBand(homeRatio, ratio);
+    const budget = exact ? null : { ms: 8 };
+    return g.kind === "resize"
+      ? resizeLeafSmart(g.base, g.id, g.size.w, g.size.h, SNAP, g.corner, ratio, band, budget)
+      : moveLeafSmart(g.base, g.id, g.center, SNAP, ratio, band, budget);
+  }
+
+  function grabPaint(g, result) {
+    g.latest = result.tree;
+    sessionRef.current.paint(result.tree, { id: g.id, kind: g.kind, guides: result.guides, ratio });
+    // The grabbed tile itself: paint() leaves it to the pointer transform on pointer drags, so a
+    // keyboard grab writes its landing rect directly (the drop's React render lands identically).
+    const el = els.current.get(g.id), t = targetsRef.current.get(g.id);
+    if (el && t) {
+      el.style.setProperty("width", `${t.w}px`);
+      el.style.setProperty("height", `${t.h}px`);
+      el.style.setProperty("transform", `translate(${t.x}px, ${t.y}px)`);
+    }
+  }
+
+  function grabToggle() {
+    if (grab.current) { grabDrop(); return true; }
+    const id = selectedRef.current;
+    if (mode !== "free" || !id) return false;
+    const cell = computeRects(tree).get(id);
+    if (!cell) return false;
+    grab.current = {
+      id, base: tree,
+      center: { u: cell.x + cell.w / 2, v: cell.y + cell.h / 2 },
+      size: { w: cell.w, h: cell.h },
+      corner: "br", kind: "move", latest: null, lastDir: "right", lastResize: false,
+    };
+    showGrips(id);
+    onNameFlash?.(`Grabbed ${labelFor(id)} — arrows move, Shift+arrows resize, [ ] corner, Space drops`);
+    return true;
+  }
+
+  function grabStep(dir, resize, largeDir) {
+    const g = grab.current;
+    if (!g) return;
+    const stepV = largeDir ? 0.05 : 0.01;
+    const stepU = stepV / ratio;
+    let dx = 0, dy = 0;
+    if (dir) {
+      g.lastDir = dir;
+      g.lastResize = resize;
+      dx = dir === "right" ? stepU : dir === "left" ? -stepU : 0;
+      dy = dir === "down" ? stepV : dir === "up" ? -stepV : 0;
+    } else {
+      dx = (g.lastDir === "right" ? stepU : g.lastDir === "left" ? -stepU : 0) * largeDir;
+      dy = (g.lastDir === "down" ? stepV : g.lastDir === "up" ? -stepV : 0) * largeDir;
+      resize = g.lastResize;
+    }
+    if (resize) {
+      g.kind = "resize";
+      g.size = { w: Math.max(0.02, g.size.w + dx), h: Math.max(0.02, g.size.h + dy) };
+    } else {
+      g.kind = "move";
+      g.center = { u: g.center.u + dx, v: g.center.v + dy };
+    }
+    grabPaint(g, grabPreview(g));
+  }
+
+  function grabCycle(delta) {
+    const g = grab.current;
+    if (!g) return;
+    const i = GRAB_CORNERS.indexOf(g.corner);
+    g.corner = GRAB_CORNERS[(i + delta + GRAB_CORNERS.length) % GRAB_CORNERS.length];
+    onNameFlash?.(`Resize corner: ${CORNER_LABELS[g.corner]}`);
+    if (g.kind === "resize") grabPaint(g, grabPreview(g));
+  }
+
+  function grabDrop() {
+    const g = grab.current;
+    if (!g) return;
+    grab.current = null;
+    const exact = grabPreview(g, true);
+    sessionRef.current.end({ keep: true });
+    hideGrips();
+    if (exact.tree && exact.tree !== g.base) onCommit(exact.tree, { id: g.id, type: g.kind });
+  }
+
+  function grabCancel() {
+    if (!grab.current) return;
+    grab.current = null;
+    sessionRef.current.end({ keep: false });
+    hideGrips();
+  }
+
+  // the accent outline of the selected art: shown, then it fades out by itself
   useEffect(() => {
     const o = overlay.current;
     if (!o.select) return;
@@ -336,6 +500,7 @@ function Board({ arts, tracked, tree, mode, ratio, seed, firstRun, highlightedId
 
   function cancelGesture() {
     stopFrame();
+    if (grab.current) grabCancel();
     if (gesture.current) dropTile(gesture.current);
     gesture.current = null;
     sessionRef.current.end();
@@ -361,17 +526,18 @@ function Board({ arts, tracked, tree, mode, ratio, seed, firstRun, highlightedId
 
   function onPointerDown(e) {
     if (view.isPinching() || e.button !== 0) return;
+    if (grab.current) grabCancel();   // a pointer press abandons a keyboard grab (restores base)
     touchStart.current = e.pointerType === "touch" ? { x: e.clientX, y: e.clientY, t: performance.now() } : null;
     const target = e.target;
     if (target.closest(".empty-add")) return;   // a real button: leave it alone
-    if (onBoardPress()) {   // this press closed the dock: it may move the board, but never picks an art
+    if (onBoardPress()) {   // this press closed the tray: it may move the board, but never picks an art
       e.preventDefault();
       view.startPan(e);
       press.current = null;
       touchStart.current = null;
       return;
     }
-    leaving.current = null;   // a new touch or click takes over from a zoom-out in progress
+    leavingRef.current = null;   // a new touch or click takes over from a zoom-out in progress
     const handle = target.closest(".resize-handle");
     const tileEl = target.closest(".art-tile");
     clearTimeout(longPress.current);
@@ -404,6 +570,7 @@ function Board({ arts, tracked, tree, mode, ratio, seed, firstRun, highlightedId
           pressed.long = true;
           navigator.vibrate?.(12);
           showGrips(id);
+          onGripsShown?.();
         }, LONG_PRESS_MS);
       }
       if (!handle) {
@@ -449,11 +616,15 @@ function Board({ arts, tracked, tree, mode, ratio, seed, firstRun, highlightedId
     setHover(tileEl ? tileEl.dataset.id : handle ? hover.current.id : null, e);
   }
 
-  function step() {
+  function step(final = false) {
     const g = gesture.current;
     if (!g || !g.pointer) return;
     const { w: W, h: H } = sizeRef.current;
     const z = view.get().z;
+    const budget = final ? null : { ms: PREVIEW_MS };
+    // Where the saved layout sits on this window shape; drags and resizes stay inside it so the
+    // committed home rect can never land in the letterbox margin.
+    const band = refitBand(homeRatio, ratio);
     const dx = g.pointer.x - g.x0, dy = g.pointer.y - g.y0;
     const snap = SNAP_PX / (z * H);   // in board heights
 
@@ -463,13 +634,17 @@ function Board({ arts, tracked, tree, mode, ratio, seed, firstRun, highlightedId
       g.moved = true;
       // where the art's centre is now, so it doesn't jump when you grab it near a corner
       const point = { u: g.start.x + g.start.w / 2 + dx / (W * z), v: g.start.y + g.start.h / 2 + dy / (H * z) };
-      const result = moveLeafSmart(g.base, g.id, point, snap, ratio);
+      const result = moveLeafSmart(g.base, g.id, point, snap, ratio, band, budget);
       g.latest = result.tree;
       // the tile follows the pointer itself; everything else glides to make room
       const start = geom.current.get(g.id) ?? targetsRef.current.get(g.id);
       if (!g.origin) g.origin = start;
       const el = els.current.get(g.id);
       const at = { ...g.origin, x: g.origin.x + dx / z, y: g.origin.y + dy / z };
+      if (band) {
+        at.x = Math.min(Math.max(at.x, band.offX * W), (band.offX + band.scaleX) * W - g.origin.w);
+        at.y = Math.min(Math.max(at.y, band.offY * H), (band.offY + band.scale) * H - g.origin.h);
+      }
       el.style.transform = `translate(${at.x}px, ${at.y}px)`;
       geom.current.set(g.id, at);
       sessionRef.current.paint(result.tree, { id: g.id, kind: "move", guides: result.guides, ratio });
@@ -483,7 +658,7 @@ function Board({ arts, tracked, tree, mode, ratio, seed, firstRun, highlightedId
       const k = ((sx * dx) / (visW * W * z) + (sy * dy) / (visH * H * z)) / 2;
       const scale = Math.max(0.05, 1 + k);
       g.moved = true;
-      const result = resizeLeafSmart(g.base, g.id, visW * scale, visH * scale, snap, g.corner, ratio);
+      const result = resizeLeafSmart(g.base, g.id, visW * scale, visH * scale, snap, g.corner, ratio, band, budget);
       g.latest = result.tree;
       sessionRef.current.paint(result.tree, { id: g.id, kind: "resize", guides: result.guides, ratio });
     }
@@ -507,7 +682,7 @@ function Board({ arts, tracked, tree, mode, ratio, seed, firstRun, highlightedId
     const swiped = view.isPanning() && swipe(e);
     view.endPan();
     stopFrame();
-    step();                 // apply the final pointer position before letting go
+    step(true);             // apply the final pointer position before letting go (exact, unbudgeted)
     const g = gesture.current, p = press.current;
     gesture.current = null;
     press.current = null;
@@ -578,14 +753,16 @@ function Board({ arts, tracked, tree, mode, ratio, seed, firstRun, highlightedId
         tabIndex={0}
         role="listbox"
         aria-label="Board"
-        aria-activedescendant={highlightedId ? `art-${highlightedId}` : undefined}
+        aria-activedescendant={selectedId ? `art-${selectedId}` : undefined}
       >
+        <div className="crt-lines" aria-hidden="true" />
         <div className="board-view" ref={viewRef}>
           <TileLayer
             arts={arts}
             tracked={tracked}
+            tintKey={tintKey}
             showChanges={showChanges}
-            selectedId={highlightedId}
+            selectedId={selectedId}
             register={register}
             ghost={ghostRef}
           />

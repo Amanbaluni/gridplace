@@ -14,7 +14,19 @@ export { MAX_ART_SIDE, MAX_BOARD_ARTS, MAX_BOARD_PIXELS, MAX_NAME_LENGTH, TILE_C
 
 const ART_NUMBER_FIELDS = ["tx", "ty", "px", "py", "width", "height"];
 
-export const artPixels = (art) => art.width * art.height;
+// The one pixel count, guarded (invalid art counts 0, never NaN/negative): defined in
+// board/model/memory.js and re-exported here for the modules that have always imported it from
+// this file, so schema budgets and tracker pricing share exactly one definition.
+import { artPixels } from "../board/model/memory.js";
+export { artPixels };
+
+// Cuts a string to at most `max` Unicode code points. String.slice counts UTF-16 code units and
+// can split a surrogate pair in half (99 ascii + one emoji kept a lone surrogate); spreading
+// iterates code points, so astral characters are never torn. One home for every name cap.
+export function truncateByCodePoints(str, max) {
+  const chars = [...str];
+  return chars.length <= max ? str : chars.slice(0, max).join("");
+}
 
 // True when `art` is a usable { _id, name, tx, ty, px, py, width, height } that lies entirely
 // on the wplace canvas. Used for saved boards and imported files, which could be damaged.
@@ -35,7 +47,7 @@ export function isValidArt(art) {
 export function sanitizeArt(art) {
   if (!isValidArt(art)) return null;
   const { _id, name, tx, ty, px, py, width, height } = art;
-  return { _id, name: name.slice(0, MAX_NAME_LENGTH), tx, ty, px, py, width, height };
+  return { _id, name: truncateByCodePoints(name, MAX_NAME_LENGTH), tx, ty, px, py, width, height };
 }
 
 // Which of `items` (new arts, in order) still fit on a board that already holds `existing`, within

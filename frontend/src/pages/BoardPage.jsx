@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useBoard } from "../hooks/useBoard.js";
+import { useToolsFocus } from "../hooks/useToolsFocus.js";
+import { useThemePopover } from "../hooks/useThemePopover.js";
+import { useUndoPrompt } from "../hooks/useUndoPrompt.js";
 import { useViewportRatio } from "../hooks/useViewportRatio.js";
-import { useBackLayer } from "../hooks/useBackLayer.js";
 import { useLatest } from "../hooks/useLatest.js";
 import { useKeyboardInset } from "../hooks/useKeyboardInset.js";
 import { useToast } from "../hooks/useToast.js";
+import { useTheme } from "../hooks/useTheme.js";
+import ThemePopover from "../components/ThemePopover.jsx";
 import Board from "../components/Board.jsx";
 import MyArtsPanel from "../components/MyArtsPanel.jsx";
 import StatusRail from "../components/StatusRail.jsx";
@@ -13,15 +17,16 @@ import DataModal from "../components/DataModal.jsx";
 import ConfirmDialog from "../components/ConfirmDialog.jsx";
 import { keepAlive, loadMode, saveMode, loadSort, saveSort, takeSessionNotice, takeLoadReport,
   getSaveState, subscribeSaveState, retrySave, restoreSavedBoard, discardQuarantine, releaseExcluded,
-  hasSeenHint, markHintSeen } from "../services/persistence.js";
+  hasSeenHint, markHintSeen, hasSeenGripHint, markGripHintSeen } from "../services/persistence.js";
 import { downloadJson } from "../services/boardFile.js";
 import QuarantineDialog from "../components/QuarantineDialog.jsx";
 import ExcludedArtsDialog from "../components/ExcludedArtsDialog.jsx";
 import { MODE_IDS, SORT_KEYS } from "../utils/arrangements.js";
 import { pickTracked } from "../utils/changeTracker.js";
-import { CollageIcon, DiffIcon, FitIcon, FolderIcon, FreeIcon, GripIcon, GridIcon, LayersIcon, PlusIcon, SortNameIcon, SortNewestIcon, SortSizeIcon, SortedIcon, TidyIcon, UndoIcon } from "../components/Icons.jsx";
+import { CollageIcon, FreeIcon, GripIcon, GridIcon, SortNameIcon, SortNewestIcon, SortSizeIcon, SortedIcon } from "../components/Icons.jsx";
+import HandleTray from "../components/HandleTray.jsx";
 
-// the arrangements, in the order the dock button cycles through them (keys 1-4 jump straight to one)
+// the arrangements, in the order the tray button cycles through them (keys 1-4 jump straight to one)
 const MODE_INFO = {
   grid: { label: "Grid", Icon: GridIcon },
   sorted: { label: "Sorted", Icon: SortedIcon },
@@ -30,12 +35,18 @@ const MODE_INFO = {
 };
 
 const SORT_LABELS = { name: "A–Z", newest: "Newest", size: "Largest" };
-// One glyph per order: the cycling button shows its state in the icon, which is all a phone has.
+const SORT_FULL = { name: "A to Z", newest: "newest first", size: "largest first" };
+// One glyph per order, shown in the sorted strip's three segments.
 const SORT_ICONS = { name: SortNameIcon, newest: SortNewestIcon, size: SortSizeIcon };
 
-const HIGHLIGHT_MS = 1100;   // how long the yellow outline of a picked art stays before it fades
-const DOCK_HIDE_GRACE_MS = 500;   // matches the CSS hide (300ms pause + 180ms slide): an inert shell can't be re-hovered, so `inert` must not land first
-const UNDO_NOTE_MS = 6000;   // how long "deleted · undo" stays in the list
+// Static tray tables, built once at module load: rebuilding them per render handed HandleTray
+// fresh arrays/objects every time, defeating Board's memo for no reason.
+const trayModes = MODE_IDS.map((id) => ({ id, label: MODE_INFO[id].label, Icon: MODE_INFO[id].Icon }));
+const sortOptions = SORT_KEYS.map((id) => ({
+  id, label: SORT_LABELS[id], full: SORT_FULL[id], Icon: SORT_ICONS[id],
+}));
+
+const HIGHLIGHT_MS = 1100;   // how long the accent outline of a picked art stays before it fades
 const WARNING_MS = 9000;     // a warning the user has to act on stays longer
 const SAVE_WARNING = "This board can't be saved in this browser. Export a backup to keep it.";
 
@@ -44,23 +55,31 @@ export default function BoardPage() {
   const { toast, showToast, hideToast } = useToast();
   // a warning the user has to act on: without it the board would be lost on reload without them knowing
   const warnSaveFailed = useCallback(() => showToast(SAVE_WARNING, WARNING_MS), [showToast]);
-  const { arts, tree, addArts, changesLayout, removeArt, removeAll, updateLayout, tidy, undo, undoStep, exportBoard,
+  const { arts, tree, addArts, changesLayout, removeArt, removeAll, updateLayout, tidy, undo, undoStep, homeRatio, exportBoard,
     saveNow, shownCoverage, refitLost, adoption, dismissAdoption } = useBoard(viewportRatio, warnSaveFailed);
   const tracked = useMemo(() => pickTracked(arts), [arts]);   // the arts whose changes can be shown
+  const handleBtnRef = useRef(null);   // the handle button (theme popover + panel close return focus here)
+  const artsBtnRef = useRef(null);     // the panel's Arts button (drawer close returns focus here)
   const [isPanelOpen, setIsPanelOpen] = useState(false);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [imported, setImported] = useState(null);       // a backup whose arts are being picked: { arts, layout, ratio }
   const [isClearing, setIsClearing] = useState(false);  // asking about "delete all"
   const [isDataOpen, setIsDataOpen] = useState(false);
-  const [isDockOpen, setIsDockOpen] = useState(false);   // only matters on touch screens; a mouse uses hover
-  const [dockHover, setDockHover] = useState(false);     // a mouse is on the dock: it is shown (see 6.2)
-  const [dockFocus, setDockFocus] = useState(false);     // the keyboard is inside the dock (or coming back to it)
+  const [toolsOpen, setToolsOpen] = useState(false);   // the handle click toggles the panel; it then stays open
+  const { theme, modeSetting, resolvedMode, setTheme, cycleMode } = useTheme();
+  const tintKey = `${theme}/${resolvedMode}`;   // recolours live change overlays when the theme changes
+  // The handle's theme popover: hold / middle-click / Alt+T gestures and hint (useThemePopover).
+  const {
+    themeOpen, themeHintSeen, themeAutoFocus, toggleThemePopover, closeThemePopover, pickTheme, consumeClick,
+    onHandlePointerDown, onHandlePointerMove, onHandleAuxClick, cancelHold,
+  } = useThemePopover({ handleBtnRef, setToolsOpen, setTheme });
   const [isShowingChanges, setIsShowingChanges] = useState(false);
-  const [firstRun, setFirstRun] = useState(() => !hasSeenHint());   // the dock and the empty state teach once
+  const [firstRun, setFirstRun] = useState(() => !hasSeenHint());   // the panel (with arts) and the empty state teach once
   const [nameFlash, setNameFlash] = useState(null);      // { n, text }: the art the keyboard just moved to
   const [highlightedArtId, setHighlightedArtId] = useState(null);
-  const [undoNote, setUndoNote] = useState(null);        // the name of the art just deleted, while it can still be brought back
-  const [asked, setAsked] = useState(null);              // the change Undo is asking about
+  // The persistent selection behind the AT attributes (aria-selected/activedescendant): set on
+  // every pick, never timer-cleared — only the visible outline (highlightedArtId) fades.
+  const [selectedArtId, setSelectedArtId] = useState(null);
   const [mode, setMode] = useState(loadMode);
   const [sortBy, setSortBy] = useState(loadSort);
   const [seed, setSeed] = useState(1);      // which random collage
@@ -94,6 +113,8 @@ export default function BoardPage() {
     const notice = takeSessionNotice();
     if (notice?.kind === "cleared") {
       showToast("Your saved board was cleared after 30 days without a visit. Export a backup to keep one.", WARNING_MS);
+    } else if (notice?.kind === "renewed") {
+      showToast("Your saved board's expiry date was unreadable, so it was renewed for 30 days.", WARNING_MS);
     } else if (notice?.kind === "expiring") {
       // eslint-disable-next-line react/set-state-in-effect -- a one-shot notice read from storage after mount
       setExpiryNotice(notice);
@@ -132,77 +153,64 @@ export default function BoardPage() {
 
   // A saved layout can fill much less of the screen after a phone turns or a window gets another
   // shape. The saved arrangement is deliberately kept (see useBoard), so this says so once and the
-  // Tidy chip beside the dock offers the one-click, undoable fix.
-  const fitNoticed = useRef(false);
+  // Tidy chip beside the tray offers the one-click, undoable fix.
+  // Noticed per (home -> viewport) shape pair for the session: rotating portrait<->landscape
+  // repeatedly must not re-toast the same explanation every turn (the Fit chip stays visible
+  // while the layout is lost, so the persistent affordance is never the toast).
+  const fitNoticedKey = useRef(null);
   const fitPercent = Math.round(shownCoverage * 100);
   useEffect(() => {
-    if (!refitLost || mode !== "free" || !arts.length) { fitNoticed.current = false; return; }
-    if (fitNoticed.current || toast) return;   // don't talk over another message
+    if (!refitLost || mode !== "free" || !arts.length) return;
+    const key = `${homeRatio.toFixed(3)}>${viewportRatio.toFixed(3)}`;
+    if (fitNoticedKey.current === key) return;
+    fitNoticedKey.current = key;
+    if (toast) return;   // don't talk over another message (the chip still shows the fix)
     const timer = setTimeout(() => {
-      fitNoticed.current = true;
       showToast(`This layout fills ${fitPercent}% of this screen's shape. Fit repacks it; Undo brings the old layout back.`, WARNING_MS);
     }, 700);
     return () => clearTimeout(timer);
-  }, [refitLost, mode, arts.length, fitPercent, toast, showToast]);
-
-  // the Back button of a phone or browser folds away what is open, newest first (the zoomed-in view is
-  // another layer, see Board.jsx), instead of leaving the page
-  useBackLayer(isDockOpen, () => setIsDockOpen(false));
-
-  // Closing the drawer hands the keyboard back to the cell that opened it, like the dialogs do.
-  // `dockFocus` is raised first: a closed dock is inert (6.2), so the cell could not take the focus.
-  const artsBtnRef = useRef(null);
-  const returnFocusToDock = useRef(false);
-  const closePanel = useCallback(() => {
-    setIsPanelOpen(false);
-    returnFocusToDock.current = true;
-    setDockFocus(true);
-  }, []);
-  useEffect(() => {
-    if (!returnFocusToDock.current) return;
-    returnFocusToDock.current = false;
-    const button = artsBtnRef.current;
-    if (!button) return;
-    button.focus({ preventScroll: true });
-    if (document.activeElement !== button) setDockFocus(false);   // nothing to hold the dock out for
-  }, [isPanelOpen]);
-  useBackLayer(isPanelOpen, closePanel);
-
-  // The dock is "shown" whenever it is really in front of the user: opened by hand, held out by the
-  // first-run teaching state, hovered by a mouse, or holding the keyboard. Only then are its cells in
-  // the tab order and the accessibility tree; at rest the handle is the way in.
-  const dockShown = isDockOpen || firstRun || dockHover || dockFocus;
-
-  // Leaving the zone starts a grace timer instead of dropping `dockHover` at once: the CSS already waits
-  // 300ms before sliding away, and an inert shell (see `dockShown`) is excluded from hit-testing, so an
-  // instant drop would make the dock unrecoverable until the pointer finds the handle again (6.2).
-  const dockHoverTimer = useRef(0);
-  function onDockPointerEnter(e) {
-    if (e.pointerType !== "mouse") return;
-    clearTimeout(dockHoverTimer.current);
-    setDockHover(true);
-  }
-  function onDockPointerLeave(e) {
-    if (e.pointerType !== "mouse") return;
-    clearTimeout(dockHoverTimer.current);
-    dockHoverTimer.current = setTimeout(() => setDockHover(false), DOCK_HIDE_GRACE_MS);
-  }
-
-  const highlightTimer = useRef(0);
-  const undoTimer = useRef(0);
-  const nameTimer = useRef(0);
-  const nameCount = useRef(0);
-  const firstRunRef = useLatest(firstRun);
-  useEffect(() => () => { clearTimeout(dockHoverTimer.current); clearTimeout(highlightTimer.current); clearTimeout(undoTimer.current); clearTimeout(nameTimer.current); }, []);
+  }, [refitLost, mode, arts.length, fitPercent, toast, showToast, homeRatio, viewportRatio]);
 
   // The first real use of a tool ends the teaching state for good. A hint flag that is prefixed, so
   // `wipeSaved()` clears it along with the board.
+  const firstRunRef = useLatest(firstRun);
   const firstToolUse = useCallback(() => {
     if (!firstRunRef.current) return;
     firstRunRef.current = false;
     markHintSeen();
     setFirstRun(false);
   }, [firstRunRef]);
+
+  // The panel is shown when opened by hand, or held out by the first-run teaching state — but not
+  // on an empty board, where the empty state owns the screen. Only then are its cells in the tab
+  // order and the accessibility tree; at rest the handle is the way in. The theme popover replaces it.
+  // The undo question and the deleted-art note (useUndoPrompt): owns the asked step, the note
+  // timer, and the rail notice derivation for restore/layout/replaced questions.
+  const { notice, undoNote, undoHidden, asked, applyUndo, undoLast, closePrompt, confirmPrompt, noteDeleted, clearAsked } = useUndoPrompt({
+    undo, undoStep, mode, adoption, dismissAdoption, firstToolUse, showToast, hideToast, chooseMode, arts,
+  });
+
+  const toolsShown = !themeOpen && (toolsOpen || (firstRun && arts.length > 0));
+
+  // Panel closing rules + focus return (extracted to useToolsFocus): the panel closes on the
+  // handle click, a board press, Esc/Back, a key pressed on the board, or focus leaving it.
+  const { closeTools, closePanel } = useToolsFocus({
+    toolsOpen, toolsShown, isPanelOpen, handleBtnRef, artsBtnRef, firstToolUse, setToolsOpen, setIsPanelOpen,
+  });
+
+  // The handle click toggles the tray; the theme hook's gestures (hold/middle-click) claim the
+  // click that follows them via consumeClick, and a click while the popover is open closes it.
+  function onHandleClick() {
+    if (consumeClick()) return;
+    if (themeOpen) { closeThemePopover(); return; }
+    if (toolsShown) closeTools();
+    else setToolsOpen(true);
+  }
+
+  const highlightTimer = useRef(0);
+  const nameTimer = useRef(0);
+  const nameCount = useRef(0);
+  useEffect(() => () => { clearTimeout(highlightTimer.current); clearTimeout(nameTimer.current); }, []);
 
   // The rail owns the DOM and the timer; the board only says which art it moved to.
   const flashArtName = useCallback((text) => {
@@ -213,139 +221,100 @@ export default function BoardPage() {
 
   const openUpload = useCallback(() => { firstToolUse(); setIsUploadOpen(true); }, [firstToolUse]);   // steady, so the board isn't redrawn for it
 
-  // While the dock is open, a press on the board closes it. The board is told, so that press doesn't
+  // While the panel is open, a press on the board closes it. The board is told, so that press doesn't
   // also open an art. (No sheet over the board: that blocked dragging and let a pinch zoom the page.)
-  const dockOpenRef = useLatest(isDockOpen);
-  const closeDockOnPress = useCallback(() => {
-    if (!dockOpenRef.current) return false;
-    setIsDockOpen(false);
+  const toolsOpenRef = useLatest(toolsOpen);
+  const closeToolsOnPress = useCallback(() => {
+    if (!toolsOpenRef.current) return false;
+    closeTools();
     return true;
-  }, [dockOpenRef]);
+  }, [toolsOpenRef, closeTools]);
 
   // Only the latest selection may switch the highlight off, so an older timer can't cut it short.
   const selectArt = useCallback((id) => {
+    setSelectedArtId(id);
     setHighlightedArtId(id);
     clearTimeout(highlightTimer.current);
     highlightTimer.current = setTimeout(() => setHighlightedArtId(null), HIGHLIGHT_MS);
   }, []);
 
+  // The first time a finger long-press shows the resize grips, say what they are for (once ever).
+  const gripHint = useCallback(() => {
+    if (hasSeenGripHint()) return;
+    markGripHintSeen();
+    showToast("Corner grips shown — drag a corner to resize this art.", WARNING_MS);
+  }, [showToast]);
+
+  // A selected art that leaves the board takes the selection with it (the highlight timer would
+  // only fade the outline; the AT selection must not point at a missing option). Derived during
+  // render rather than synced by effect: if the art comes back (undo), so does its selection.
+  const liveSelectedId = selectedArtId && arts.some((a) => a._id === selectedArtId) ? selectedArtId : null;
+
   // picking an art in the list also takes you to it
-  function pickFromList(id) {
+  const pickFromList = useCallback((id) => {
     selectArt(id);
     setFocus((f) => ({ id, n: (f?.n ?? 0) + 1 }));
-  }
+  }, [selectArt]);
 
   // pick an arrangement; every visit to the collage is a fresh shuffle
   function chooseMode(next) {
     if (next === mode) return;
     firstToolUse();
-    setAsked(null);
+    clearAsked();
     if (next === "collage") setSeed((s) => s + 1);
     setMode(next);
     saveMode(next);
   }
   const modeIndex = Math.max(0, MODE_IDS.indexOf(mode));
-  const nextMode = MODE_IDS[(modeIndex + 1) % MODE_IDS.length];
-  const { Icon: ModeIcon, label: modeLabel } = MODE_INFO[mode];
+  const nextMode = MODE_IDS[(modeIndex + 1) % MODE_IDS.length];   // keyboard M only; the panel picks directly
 
-  // A touch folds the dock away after a tool is used (the arrangement button stays so it can be tapped
-  // again). A mouse click hands the keyboard back to the board, so the arrow keys keep selecting arts
-  // instead of stepping through the dock's buttons.
-  function onDockClick(e) {
+  // The panel stays open after a tool is used; only the handle, Esc/Back, a board press, or the
+  // keyboard moving to the board closes it. A mouse click hands the keyboard back to the board,
+  // so the arrow keys keep selecting arts instead of stepping through the panel's buttons.
+  // Dialogs and the drawer float above the open panel and return focus to its button on close.
+  function onToolsClick(e) {
     const button = e.target.closest("button");
     if (!button) return;
     firstToolUse();
-    if (!button.hasAttribute("data-keep-open")) setIsDockOpen(false);
     if (e.detail > 0) button.blur();
   }
 
-  // On a phone the dock's cells carry no labels, so a press on the mode's own setting has to say what
-  // it just did; with a mouse the label already flipped and a toast would only repeat it.
-  function announceSetting(text) {
-    if (window.matchMedia("(max-width: 640px)").matches) showToast(text);
-  }
-
-  // the sorted gallery's order button: cycles A–Z / newest / size
-  const nextSort = SORT_LABELS[SORT_KEYS[(SORT_KEYS.indexOf(sortBy) + 1) % SORT_KEYS.length]];
-  const SortGlyph = SORT_ICONS[sortBy] ?? SortNameIcon;
-  function cycleSort(e) {
-    const next = SORT_KEYS[(SORT_KEYS.indexOf(sortBy) + 1) % SORT_KEYS.length];
+  // the sorted strip's three segments: pick an order directly (its label is on the segment)
+  function chooseSort(next) {
     setSortBy(next);
     saveSort(next);
-    announceSetting(`Order: ${SORT_LABELS[next]}`);
-    if (e.detail > 0) e.currentTarget.blur();
   }
-  // the free arrangement's chip: packs every art tightly again
+  // the free strip's action: packs every art tightly again (or fits a layout the screen shape lost)
   function tidyFromChip(e) {
     firstToolUse();
     tidy();
-    announceSetting(refitLost ? "Fitted the layout to this screen" : "Packed the layout tightly");
     if (e.detail > 0) e.currentTarget.blur();
   }
-
-  // The user finished dragging or resizing: this is a tool use too.
-  function commitLayout(shown, change) {
+  // the collage strip's action: the same fresh shuffle a visit to the collage deals (seed is shown)
+  function reshuffleCollage(e) {
+    firstToolUse();
+    setSeed((s) => s + 1);
+    if (e.detail > 0) e.currentTarget.blur();
+  }
+  // The user finished dragging or resizing: this is a tool use too. Stable identity (deps are
+  // themselves stable) so Board's memo survives unrelated BoardPage state changes (toasts et al).
+  const commitLayout = useCallback((shown, change) => {
     firstToolUse();
     updateLayout(shown, change);
-  }
+  }, [firstToolUse, updateLayout]);
 
   // No question asked: the list offers to bring it back (and so does Ctrl+Z).
-  function deleteArt(art) {
+  const deleteArt = useCallback((art) => {
     firstToolUse();
     removeArt(art._id, art.name);
-    setUndoNote(art.name);
-    clearTimeout(undoTimer.current);
-    undoTimer.current = setTimeout(() => setUndoNote(null), UNDO_NOTE_MS);
-  }
-
-  function applyUndo() {
-    firstToolUse();
-    setAsked(null);
-    setUndoNote(null);
-    clearTimeout(undoTimer.current);
-    undo();
-    showToast(`Undid: ${undoStep.label}`);
-  }
-
-  // Undo from the dock or Ctrl+Z. Two kinds of change are asked about first: bringing back a deleted
-  // art, and a drag, resize or tidy while another arrangement is showing (it could not be seen there).
-  function undoLast() {
-    if (!undoStep) return;
-    if (undoStep.restores || (undoStep.freeOnly && mode !== "free")) {
-      hideToast();   // it would sit under the question on a narrow screen
-      setAsked(undoStep);
-    }
-    else applyUndo();
-  }
-  const undoHidden = !!undoStep?.freeOnly && mode !== "free";   // the next undo changes something this arrangement doesn't show
-  // the question goes away by itself if the change it is about is no longer the next one to undo
-  const prompt = asked && asked === undoStep && !(asked.freeOnly && mode === "free") ? asked : null;
-  const closePrompt = () => { setAsked(null); if (adoption) dismissAdoption(); };
-  useBackLayer(!!prompt || !!adoption, closePrompt);
-  let notice = null;
-  if (adoption) {
-    notice = { kind: "replaced", title: `Board replaced by ${adoption.label}`, detail: "Undo brings back this tab's version.", bold: "" };
-  } else if (prompt?.restores) notice = { kind: "restore", title: "Restore art?", detail: "Deleted", bold: `“${prompt.name}”` };
-  else if (prompt) {
-    const name = arts.find((a) => a._id === prompt.id)?.name;
-    notice = name
-      ? { kind: "layout", title: "Go to free layout?", detail: prompt.type === "resize" ? "Resized" : "Moved", bold: `“${name}”` }
-      : { kind: "layout", title: "Go to free layout?", detail: "Tidied the layout", bold: "" };
-  }
-
-  // The arrow only switches the view to free; pressing Undo there is what undoes. On the other
-  // questions the same arrow restores the art (or this tab's board).
-  function confirmPrompt() {
-    if (adoption) { applyUndo(); return; }
-    if (!prompt) return;
-    if (!prompt.restores) { closePrompt(); chooseMode("free"); }
-    else applyUndo();
-  }
+    noteDeleted(art.name);
+  }, [firstToolUse, removeArt, noteDeleted]);
 
   // A backup never goes straight onto the board: its arts are listed first, like any other add.
   function handleImport(backup) {
     setImported(backup);
     setIsUploadOpen(true);
+    if (backup.warning) showToast(backup.warning, WARNING_MS);
   }
   function closeUpload() {
     setIsUploadOpen(false);
@@ -358,12 +327,11 @@ export default function BoardPage() {
     removeAll(name);
     setIsClearing(false);
     setHighlightedArtId(null);
-    setUndoNote(name);
-    clearTimeout(undoTimer.current);
-    undoTimer.current = setTimeout(() => setUndoNote(null), UNDO_NOTE_MS);
+    setSelectedArtId(null);
+    noteDeleted(name);
   }
 
-  // say what the cyan marks mean at the moment they are switched on
+  // say what the changed-colour marks mean at the moment they are switched on
   function toggleChanges() {
     firstToolUse();
     if (!isShowingChanges) {
@@ -371,26 +339,41 @@ export default function BoardPage() {
       const left = overBudget.length
         ? ` (not tracked: ${overBudget.length} ${overBudget.length === 1 ? "art" : "arts"} — this board is over this device's memory limit; see My arts)`
         : "";
-      showToast(`Cyan shows pixels that changed since you turned Compare on${left}`);
+      showToast(`The changed colour shows pixels that changed since you turned Compare on${left}`);
     }
     setIsShowingChanges(!isShowingChanges);
   }
 
-  // ---- keyboard: the whole app can be driven without the dock
+  // ---- keyboard: the whole app can be driven without the panel
   //   N add art   M next arrangement   1-4 pick one   T tidy   C recent changes   L my arts   Ctrl+Z undo
-  const keys = useLatest({ toggleChanges, chooseMode, nextMode, mode, tidy, undoLast, firstToolUse, asked });
+  const keys = useLatest({ toggleChanges, chooseMode, nextMode, mode, tidy, undoLast, firstToolUse, asked, toggleThemePopover, closeTools, toolsShown });
   useEffect(() => {
     const onKey = (e) => {
       if (!e.key) return;   // some autofill events have no key
       const k = keys.current;
-      if (e.target.closest?.("input, textarea, select, [contenteditable], .status-rail, .panel, .dock-zone")
+      // Alt+T is checked before the broad guard below (which excludes the tray zone the popover
+      // lives in, so a focused handle/mode toggle could never close it), but never while typing
+      // or under a modal — the same guards the other shortcuts obey.
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "t" && !k.asked
+        && !e.target.closest?.("input, textarea, select, [contenteditable]")
+        && !document.querySelector(".modal-backdrop")) {
+        e.preventDefault();
+        k.toggleThemePopover({ focusModeToggle: true, returnFocus: true });
+        return;
+      }
+      // A key pressed on the board takes the panel away first, so a focused or selected art is
+      // never hidden behind it (WCAG 2.2 2.4.11); the key itself then acts as usual below.
+      if (k.toolsShown && e.target.closest?.(".board")
+        && !e.target.closest?.("input, textarea, select, [contenteditable]")
+        && !document.querySelector(".modal-backdrop")) k.closeTools();
+      if (e.target.closest?.("input, textarea, select, [contenteditable], .status-rail, .panel, .handle-zone")
         || document.querySelector(".modal-backdrop")) return;
       // a question owns the keyboard: a stray shortcut must not throw the undo question away
       if (k.asked) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey) { e.preventDefault(); k.undoLast(); return; }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const key = e.key.toLowerCase();
-      // Every branch is a tool use, so the first one ends the teaching state (the dock hides at rest).
+      // Every branch is a tool use, so the first one ends the teaching state (the panel hides at rest).
       if (key === "n") { e.preventDefault(); k.firstToolUse(); setIsUploadOpen(true); }
       else if (key === "m") { k.firstToolUse(); k.chooseMode(k.nextMode); }
       else if (key === "t" && k.mode === "free") { k.firstToolUse(); k.tidy(); }
@@ -404,24 +387,31 @@ export default function BoardPage() {
 
   return (
     <>
+      <h1 className="visually-hidden">Gridplace board</h1>
+      <main>
       <Board
         arts={arts}
         tree={tree}
         mode={mode}
         sortBy={sortBy}
         ratio={viewportRatio}
+        homeRatio={homeRatio}
         seed={seed}
         firstRun={firstRun}
         highlightedId={highlightedArtId}
+        selectedId={liveSelectedId}
         tracked={tracked.ids}
+        tintKey={tintKey}
         showChanges={isShowingChanges}
         focus={focus}
         onSelect={selectArt}
         onCommit={commitLayout}
         onAdd={openUpload}
         onNameFlash={flashArtName}
-        onBoardPress={closeDockOnPress}
+        onGripsShown={gripHint}
+        onBoardPress={closeToolsOnPress}
       />
+      </main>
 
       {/* One message at a time, in priority order: a lost board, a deadline, a question, a toast,
           then the name of the art the keyboard moved to. */}
@@ -450,104 +440,74 @@ export default function BoardPage() {
         <ExcludedArtsDialog excluded={excluded} onClose={closeExcluded} />
       )}
 
-      {/* Hidden below the screen edge. A mouse reveals it by hovering the bottom edge; a finger taps the handle. */}
+      {/* The handle zone: clicking the handle opens the tools panel above it (click only, it
+          stays open). Panel and popover are absolute overlays above the handle, so opening
+          either never moves the handle or the arts. */}
       <div
-        className={isDockOpen ? "dock-zone shown" : "dock-zone"}
+        className={`handle-zone${toolsShown ? " shown" : ""}${themeOpen ? " theme-open" : ""}`}
         data-first-run={firstRun ? "" : undefined}
-        onPointerEnter={onDockPointerEnter}
-        onPointerLeave={onDockPointerLeave}
       >
         <button
-          className="dock-handle"
-          aria-label={isDockOpen ? "Hide tools" : "Show tools"}
-          aria-expanded={isDockOpen}
-          onClick={() => setIsDockOpen((open) => !open)}
-        ><span className="handle-bars"><GripIcon /></span></button>
-        <div
-          className="dock-shell"
-          inert={!dockShown}
-          aria-hidden={!dockShown}
-          onFocus={() => setDockFocus(true)}
-          onBlur={() => setDockFocus(false)}
-        >
-          <nav className="dock" aria-label="Board tools" onClick={onDockClick}>
-            {/* A mode with a setting of its own hangs one block off the row's left edge: Tidy in the
-                free layout, the sort order in Sorted. It sits outside the bar, so the six tools keep
-                their places and the dock never shifts when the setting appears or leaves. */}
-            {mode === "sorted" && (
-              <button
-                className="dock-btn dock-context"
-                data-keep-open
-                data-tip={`Order: ${SORT_LABELS[sortBy]}`}
-                aria-label={`Sorted ${SORT_LABELS[sortBy]}. Change to ${nextSort}`}
-                onClick={cycleSort}
-              ><SortGlyph /><small>{SORT_LABELS[sortBy]}</small></button>
-            )}
-            {mode === "free" && (
-              <button
-                className="dock-btn dock-context"
-                data-keep-open
-                data-tip={refitLost ? `Fit to screen · fills ${fitPercent}% now · T` : "Tidy up · T"}
-                aria-label={refitLost
-                  ? `Fit to this screen: the layout fills ${fitPercent}% now. Pack every art tightly`
-                  : "Tidy up: pack every art tightly"}
-                disabled={arts.length < 2}
-                onClick={tidyFromChip}
-              >{refitLost ? <FitIcon /> : <TidyIcon />}<small>{refitLost ? "Fit" : "Tidy"}</small></button>
-            )}
-
-            <button
-              className="dock-btn mode-btn"
-              data-keep-open
-              data-tip={`${modeLabel} · M`}
-              aria-label={`Arrangement: ${modeLabel}. Switch to ${MODE_INFO[nextMode].label}`}
-              onClick={() => chooseMode(nextMode)}
-            ><ModeIcon /><small>{modeLabel}</small></button>
-
-            <button
-              className={isShowingChanges ? "dock-btn is-on" : "dock-btn"}
-              data-tip="Compare · C"
-              aria-label="Compare recent changes"
-              aria-pressed={isShowingChanges}
-              data-keep-open
-              onClick={toggleChanges}
-            ><DiffIcon /><small>Compare</small></button>
-            <button
-              className="dock-btn"
-              data-tip={undoStep ? `Undo: ${undoStep.label} · Ctrl+Z` : "Nothing to undo"}
-              aria-label={undoStep ? `Undo ${undoStep.label}${undoHidden ? " (free layout)" : ""}` : "Undo"}
-              data-keep-open
-              disabled={!undoStep}
-              onClick={undoLast}
-            >
-              <UndoIcon /><small>Undo</small>
-              {undoHidden && <span className="hint" />}
-            </button>
-            <button
-              ref={artsBtnRef}
-              className="dock-btn"
-              data-tip="My arts · L"
-              aria-label="My arts"
-              aria-expanded={isPanelOpen}
-              onClick={() => setIsPanelOpen((open) => !open)}
-            >
-              <LayersIcon /><small>My arts</small>
-              {arts.length > 0 && <span className="badge">{arts.length}</span>}
-            </button>
-            <button className="dock-btn" data-tip="Files · export or import" aria-label="Export or import board" onClick={() => setIsDataOpen(true)}>
-              <FolderIcon /><small>Files</small>
-            </button>
-            <button className="dock-btn is-add" data-tip="Add art · N" aria-label="Add art" onClick={openUpload}>
-              <PlusIcon /><small>Add</small>
-            </button>
-          </nav>
-        </div>
+          ref={handleBtnRef}
+          type="button"
+          className="handle"
+          data-testid="handle"
+          aria-label={themeOpen ? "Hide theme menu" : toolsShown ? "Hide tools" : "Show tools"}
+          aria-haspopup="dialog"
+          aria-controls="tools-panel theme-popover"
+          aria-expanded={toolsShown || themeOpen}
+          title="Hold, middle-click or Alt+T for themes"
+          onClick={onHandleClick}
+          onPointerDown={onHandlePointerDown}
+          onPointerMove={onHandlePointerMove}
+          onPointerUp={cancelHold}
+          onPointerCancel={cancelHold}
+          onPointerLeave={cancelHold}
+          onAuxClick={onHandleAuxClick}
+          onContextMenu={(e) => e.preventDefault()}
+        ><span className="handle-bars"><span className="handle-bar" aria-hidden="true"><i /></span><GripIcon /></span></button>
+        {!themeHintSeen && <span className="handle-hint">Hold handle for theme</span>}
+        <ThemePopover
+          open={themeOpen}
+          theme={theme}
+          modeSetting={modeSetting}
+          onPickTheme={pickTheme}
+          onCycleMode={cycleMode}
+          autoFocusModeToggle={themeAutoFocus}
+        />
+        <HandleTray
+          shown={toolsShown}
+          artsCount={arts.length}
+          isPanelOpen={isPanelOpen}
+          modes={trayModes}
+          mode={mode}
+          refitLost={refitLost}
+          fitPercent={fitPercent}
+          seed={seed}
+          tidyDisabled={arts.length < 2}
+          comparing={isShowingChanges}
+          undoStep={undoStep}
+          undoHidden={undoHidden}
+          artsBtnRef={artsBtnRef}
+          sortBy={sortBy}
+          sortOptions={sortOptions}
+          onAdd={openUpload}
+          onToggleArts={() => setIsPanelOpen((open) => !open)}
+          onChooseMode={chooseMode}
+          onChooseSort={chooseSort}
+          onTidy={tidyFromChip}
+          onReshuffle={reshuffleCollage}
+          onCompare={toggleChanges}
+          onFiles={() => setIsDataOpen(true)}
+          onUndo={undoLast}
+          onToolsClick={onToolsClick}
+        />
       </div>
 
       <MyArtsPanel
         open={isPanelOpen}
         arts={arts}
-        selectedId={highlightedArtId}
+        selectedId={liveSelectedId}
         savedAt={saveState.savedAt}
         undoNote={undoStep?.name === undoNote ? undoNote : null}
         onUndo={applyUndo}

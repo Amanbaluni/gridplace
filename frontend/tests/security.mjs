@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { join, sep } from "node:path";
 import { CHANGE_TINT_FALLBACK } from "../src/utils/changeTracker.js";
 import { TILE_HOST } from "../src/services/tileService.js";
+import { THEMES } from "../src/theme/themeStore.js";
 
 // Phase 7 — the parts of the security posture that can be checked without a Vercel deployment:
 // the headers file, the self-hosted font, no third-party font link, no React inline styles (so
@@ -61,7 +62,7 @@ const reduce = (tokens.match(/@media \(prefers-reduced-motion: reduce\) \{([\s\S
 ok(/\.spinner[^{]*\{[^}]*infinite/.test(reduce), "reduced motion keeps the spinner turning");
 ok(/\.art-tile\.loading::after[^{]*\{[^}]*animation:\s*none/.test(reduce), "and stills the loading sweep");
 
-// The tracker tints changed pixels from `--change`; the fallback it uses where there is no document
+// The tracker tints changed pixels from `--changed`; the fallback it uses where there is no document
 // has to be the same colour, or the board would show one tint and the tests another.
 const asRgb = (value) => {
   const text = value.trim();
@@ -70,8 +71,17 @@ const asRgb = (value) => {
   const n = parseInt(hex[1], 16);
   return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
 };
-const changeToken = (tokens.match(/--change:\s*([^;]+);/) || [])[1] || "";
-ok(asRgb(changeToken) === CHANGE_TINT_FALLBACK, `tokens.css --change is the tracker's tint (found "${changeToken.trim()}")`);
+const changeToken = (tokens.match(/--changed:\s*([^;]+);/) || [])[1] || "";
+ok(asRgb(changeToken) === CHANGE_TINT_FALLBACK, `tokens.css --changed is the tracker's tint (found "${changeToken.trim()}")`);
+
+// Theme hexes live only in the tokens.css fallback and themes.css; component stylesheets speak in
+// semantic tokens exclusively, so a theme restyle can never sneak a raw colour into panels/board.
+const componentCss = ["board.css", "panels.css", "modals.css", "arttile.css"]
+  .map((name) => read(`src/styles/${name}`))
+  .join("\n");
+ok(!/#[0-9a-f]{3,8}\b/i.test(componentCss), "no hex colours outside tokens.css fallback + themes.css");
+const themesCss = read("src/styles/themes.css");
+ok((themesCss.match(/html\[data-theme="[^"]+"\]\[data-mode="[^"]+"\] \{/g) || []).length === THEMES.length * 2, `themes.css defines all ${THEMES.length * 2} theme/mode blocks (${THEMES.length} themes)`);
 
 // CSP `style-src 'self'` covers <style> and style attributes. React's `style={{}}` would be the one
 // construct that needs 'unsafe-inline'; everything must go through a class or the CSSOM instead.
@@ -122,7 +132,7 @@ for (const path of services) {
 ok(keys.length === 0, `every storage key in src/services is prefixed (${keys.join(", ") || "all prefixed"})`);
 
 const sw = read("public/sw.js");
-ok((sw.match(/event\.waitUntil\(remember\(/g) || []).length === 2, "both cache writes are inside event.waitUntil");
+ok((sw.match(/event\.waitUntil\(remember\(/g) || []).length >= 2, "every remember() cache write is inside event.waitUntil");
 ok(!/^\s+remember\(/m.test(sw), "no fire-and-forget cache write");
 ok(sw.includes("/offline.html"), "the service worker caches the offline page");
 ok(sw.includes("/offline.css"), "and the stylesheet it needs (style-src 'self')");

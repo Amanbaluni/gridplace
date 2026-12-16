@@ -33,6 +33,12 @@ export const MAX_FILE_ARTS = MAX_BOARD_ARTS;
 // only exists to stop a hostile file from nesting forever.
 export const MAX_LAYOUT_DEPTH = 256;
 
+// A stored ratio outside this band cannot be a real window shape (viewports run roughly 0.2..4):
+// accepting it would pack arts to nothing or poison every rect fraction. Out-of-band ratios are
+// treated as absent (the board then falls back to the viewport ratio).
+export const MIN_BOARD_RATIO = 0.05;
+export const MAX_BOARD_RATIO = 20;
+
 // Whole-app memory budget (see board/model/memory.js). Browsers report RAM coarsely — Chromium caps
 // `deviceMemory` at 8 GB and iOS Safari reports nothing — so each tier is sized for the smallest RAM
 // in its class: an upper tier raised for 16 GB would also apply on 8 GB devices and risk the crash
@@ -44,12 +50,19 @@ export const MEMORY_LIMIT_PC_BASE = 320 * MB;      // PC, 4 GB
 export const MEMORY_LIMIT_PC_UPPER = 512 * MB;     // PC, 8 GB and above
 
 // Fixed reserves counted once for every board: the shell/board state, and the tile cache. The tile
-// cache reserve must match tileService's budget — it imports this constant, so they cannot drift.
+// cache reserve must match tileService's budget — both resolve it through
+// memory.js#tileCacheReserveBytes for the same device class, so they cannot drift. PC tiers carry
+// the larger reserve (R-05): 24 tiles resident instead of 12, affordable only where the tier
+// limits are larger; phones keep 48 MB so their Compare headroom survives.
 export const SHELL_RESERVE_BYTES = 24 * MB;
 export const TILE_CACHE_RESERVE_BYTES = 48 * MB;
+export const TILE_CACHE_RESERVE_BYTES_PC = 96 * MB;
 
-// Per-pixel costs. Steady: the display canvas (4) plus Compare's previous picture and overlay (8).
-// Workspace: the three canvases of the one comparison in flight, counted once for the largest art.
+// Per-pixel costs. Display (4) is always resident for every art; Compare's previous picture and
+// overlay (8) are charged only for arts Compare actually tracks (see memory.js boardMemory and
+// changeTracker pickTracked). Workspace: the three canvases of the one comparison in flight,
+// counted once for the largest tracked art. ART_STEADY_BYTES_PER_PIXEL (12) remains as the
+// "everything tracked" figure some callers still quote for a single art.
 export const DISPLAY_BYTES_PER_PIXEL = 4;
 export const COMPARE_BYTES_PER_PIXEL = 8;
 export const ART_STEADY_BYTES_PER_PIXEL = DISPLAY_BYTES_PER_PIXEL + COMPARE_BYTES_PER_PIXEL;

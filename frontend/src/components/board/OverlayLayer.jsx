@@ -5,7 +5,7 @@
 // Like the ghost, the guides are always mounted (hidden) and positioned by DragSession, so a drag
 // never has to re-render React for them. The ref maps are stable (see Board.jsx), so a re-render
 // never detaches the elements.
-const CORNERS = ["tl", "tr", "bl", "br"];   // top-left, top-right, bottom-left, bottom-right: each can resize the art
+import { CORNERS } from "../../utils/geometry.js";
 
 export default function OverlayLayer({ setOverlay, setHandle, setGuide, guideCount }) {
   return (

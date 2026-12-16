@@ -10,10 +10,13 @@
 //     tiles" means nothing next to a budget
 //   * paused while the tab is hidden, offline or on a metered connection; resumed on the matching
 //     event, without losing the queue
-//   * a wave can be cancelled as a whole (`abortAll`), which is what a fresh refresh does: the old
-//     pictures are dropped instead of racing the new ones
+//   * a wave can be cancelled as a whole (`abortAll`: queued and in-flight jobs answer null at
+//     once and their slots free up, so a stuck load cannot stall the queue) or the cache flushed
+//     generation-scoped (`clear`: in-flight callers still get their picture, nothing re-caches).
+//     The app's refresh path cancels by version + isCurrent in ArtTile today; these remain the
+//     service-level guarantees the suite pins.
 
-import { TILE_CACHE_RESERVE_BYTES } from "../board/model/limits.js";
+import { tileCacheReserveBytes } from "../board/model/memory.js";
 
 export const TILE_SIZE = 1000;
 export const TILE_HOST = "https://backend.wplace.live";
@@ -22,10 +25,11 @@ export const TILE_URL = (tx, ty, version = "") =>
 // The cache key for one tile. One definition, so a draw can pin exactly the keys it is using.
 export const tileKey = (tx, ty, version = "") => `${tx}/${ty}${version ? `:${version}` : ""}`;
 
-// 48 MB (the memory model's tile-cache reserve, so the budget and the accounting cannot drift):
-// a 2048 px art spans 3 x 3 tiles (36 MB decoded), so a smaller budget could not keep one art's
-// picture for the length of a refresh wave — let alone share a tile between two arts.
-const DEFAULT_MAX_BYTES = TILE_CACHE_RESERVE_BYTES;
+// The memory model's tile-cache reserve for this device (48 MB phone / 96 MB PC tiers, R-05), so
+// the budget and the accounting cannot drift: a 2048 px art spans 3 x 3 tiles (36 MB decoded), so
+// a smaller budget could not keep one art's picture for the length of a refresh wave — let alone
+// share a tile between two arts.
+const DEFAULT_MAX_BYTES = tileCacheReserveBytes();
 // A request that neither loads nor errors (a dropped connection, a carrier handoff, a proxy that never
 // answers) would otherwise hold one of the four slots for ever.
 const LOAD_TIMEOUT_MS = 15_000;
@@ -66,7 +70,7 @@ export function createTileService({
   const held = new Map();           // key -> how many draws are using it right now
   let active = 0;
   let used = 0;
-  let generation = 0;               // bumped by abortAll: jobs from an older generation never start
+  let generation = 0;               // bumped by abortAll/clear: older-generation jobs never cache or start
 
   // A tile a draw is waiting for must survive the budget until the draw has painted it; without this,
   // fetching the next slice of a big art evicts the slice before it. Counted, because arts share tiles.
@@ -76,7 +80,8 @@ export function createTileService({
   function release(key) {
     const count = held.get(key);
     if (count === undefined) return;
-    if (count <= 1) held.delete(key); else held.set(key, count - 1);
+    if (count <= 1) { held.delete(key); evict(); }   // last pin gone: budget wins again at once
+    else held.set(key, count - 1);
   }
 
   function evict() {
@@ -111,11 +116,28 @@ export function createTileService({
     return entry.img;
   }
 
+  // Aging: a far (priority 2) job passed over this many times while newer work ran is promoted
+  // to near (1); one that has simply waited too long at all goes to the front outright (0, where
+  // FIFO among equals still puts older on-screen work first). Without this, a continuous pan
+  // could starve off-screen tiles and thumbnails indefinitely.
+  const PROMOTE_SKIPS = 8;
+  const PROMOTE_WAIT_MS = 5000;
+  const effectivePriority = (job, now) => {
+    if (job.priority !== 2) return job.priority;
+    if (now - job.enqueuedAt >= PROMOTE_WAIT_MS) return 0;
+    return job.skips >= PROMOTE_SKIPS ? 1 : 2;
+  };
+
   function pump() {
     while (!pauses.size && active < concurrency && waiting.length) {
-      // the lowest priority number wins; ties stay in the order they were asked for
-      let pick = 0;
-      for (let i = 1; i < waiting.length; i++) if (waiting[i].priority < waiting[pick].priority) pick = i;
+      // the lowest effective priority wins; ties stay in the order they were asked for
+      const now = performance.now();
+      let pick = 0, pickPriority = effectivePriority(waiting[0], now);
+      for (let i = 1; i < waiting.length; i++) {
+        const p = effectivePriority(waiting[i], now);
+        if (p < pickPriority) { pick = i; pickPriority = p; }
+      }
+      for (let i = 0; i < waiting.length; i++) if (i !== pick) waiting[i].skips = (waiting[i].skips || 0) + 1;
       const job = waiting.splice(pick, 1)[0];
       if (job.generation !== generation) { job.settle(null); continue; }
       start(job);
@@ -138,7 +160,7 @@ export function createTileService({
     if (hit) return Promise.resolve(hit);
     const pending = inflight.get(key);
     if (pending) {
-      if (priority < pending.priority) pending.priority = priority;   // a nearer art needs it too
+      if (priority < pending.priority) { pending.priority = priority; pending.skips = 0; }   // a nearer art needs it too
       return pending.promise;
     }
     let job;
@@ -156,7 +178,7 @@ export function createTileService({
         resolve(img);
         pump();
       };
-      job = { key, url: url(tx, ty, version), priority, generation, started: false, settle };
+      job = { key, url: url(tx, ty, version), priority, generation, started: false, settle, skips: 0, enqueuedAt: performance.now() };
     });
     job.promise = promise;
     inflight.set(key, job);
@@ -191,16 +213,17 @@ export function createTileService({
     return { cached: cache.size, bytes: used, active, waiting: waiting.length, paused: [...pauses], held: held.size };
   }
 
-  // Test seam: drop the queue and the cache without touching the environment holds (hidden, offline,
-  // save-data). The app never calls this; a suite that shares the module singleton can start clean.
-  function reset() {
-    abortAll();
+  // Drops the cache at once and generation-scopes it: loads already in flight still answer
+  // their callers, but their results are not cached (the generation check on settle), and queued
+  // jobs from before the clear settle null when the pump reaches them. Unlike abortAll this
+  // never settles anyone early or frees slots — it is a cache flush, not a wave cancel.
+  function clear() {
+    generation++;
     cache.clear();
     used = 0;
-    held.clear();
   }
 
-  return { tile, hold, release, pause, resume, abortAll, reset, stats, clear: () => { cache.clear(); used = 0; } };
+  return { tile, hold, release, pause, resume, abortAll, stats, clear };
 }
 
 // The board's own service. Built here so every art, preview and list shares one queue; the browser

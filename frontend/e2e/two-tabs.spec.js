@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { FIXTURE, openBoard, openSecondTab, watchErrors } from "./helpers.js";
+import { FIXTURE, openBoard, openSecondTab, openToolsPanel, watchErrors } from "./helpers.js";
 
 // Two tabs share one saved board. There is no merge: the newer revision wins, the tab it replaced is
 // told which tab did it, and Undo brings its own version back (ADR-07).
@@ -10,9 +10,10 @@ test("a newer board from another tab is adopted with the tab's name and can be u
   const tab2 = await openSecondTab(page);
   const errors2 = watchErrors(tab2);
   await expect(tab2.locator(".art-tile")).toHaveCount(FIXTURE.arts.length);
+  await page.locator(".board").focus();   // Tab 1 is working on the board when the news arrives
 
   // Tab 2 empties the board. This is a real document change, so Tab 1 must notice it.
-  await tab2.locator(".dock-handle").hover();
+  await openToolsPanel(tab2);
   await tab2.getByRole("button", { name: "My arts" }).click();
   await tab2.getByRole("button", { name: "Delete all" }).click();
   await tab2.locator(".confirm-card").getByRole("button", { name: "Delete all" }).click();
@@ -23,8 +24,10 @@ test("a newer board from another tab is adopted with the tab's name and can be u
   // undo without claiming focus it does not keep.
   const notice = page.getByRole("group", { name: "Board replaced by Tab 2" });
   await expect(notice).toBeVisible();
-  await expect(notice).toHaveAttribute("aria-live", "polite");
   await expect(notice).toContainText("Undo brings back this tab's version");
+  // The announcement rides the rail's always-mounted live region, and focus stays where it was.
+  await expect(page.locator('[role="status"]')).toContainText("Board replaced by Tab 2");
+  await expect(page.locator(".board")).toBeFocused();
 
   // Undo is memory only and re-saves this tab's version, so the board comes back and stays saved.
   await page.getByRole("button", { name: "Undo board replacement" }).click();

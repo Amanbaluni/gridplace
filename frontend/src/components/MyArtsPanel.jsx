@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CloseIcon, LayersIcon, TrashIcon, UndoIcon } from "./Icons.jsx";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CloseIcon, LayersIcon, SortNameIcon, SortNewestIcon, SortSizeIcon, TrashIcon, UndoIcon } from "./Icons.jsx";
 import { enqueue } from "../utils/workQueue.js";
 import { getThumbSource } from "../utils/thumbSource.js";
 import { captureThumb } from "../utils/thumbCapture.js";
@@ -108,35 +108,85 @@ function savedLabel(at) {
   return sameDay ? `Last saved ${time}` : `Last saved ${date.toLocaleDateString([], { day: "numeric", month: "short" })}, ${time}`;
 }
 
+// The drawer's own list order: one local toggle (A–Z / Newest / Largest) that reorders only these
+// rows. It is deliberately unrelated to the board's persisted arrangement sort — it never reads or
+// writes `sortBy`/`saveSort`. An art carries no date field (sanitizeArt keeps only id, name, spot
+// and size), so "Newest" is reverse insertion order, exactly as the sorted arrangement defines it
+// (arts are added to the end of the list); "Largest" is width × height, biggest first.
+const DRAWER_SORTS = ["name", "newest", "size"];
+const DRAWER_SORT_LABELS = { name: "A–Z", newest: "Newest", size: "Largest" };
+const DRAWER_SORT_ICONS = { name: SortNameIcon, newest: SortNewestIcon, size: SortSizeIcon };
+const drawerCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
+function sortDrawerArts(arts, key) {
+  const decorated = arts.map((art, idx) => ({ art, idx }));
+  if (key === "newest") decorated.sort((p, q) => q.idx - p.idx);
+  else if (key === "size") decorated.sort((p, q) => (q.art.width * q.art.height) - (p.art.width * p.art.height) || p.idx - q.idx);
+  else decorated.sort((p, q) => drawerCollator.compare(p.art.name, q.art.name) || p.idx - q.idx);
+  return decorated.map(({ art }) => art);
+}
+
 // One ruled row per art: a thumbnail, the name, one line of metadata, and the delete button. The
-// selection is a fill on the row plus an accent edge on the thumbnail — no coloured stripe down the
-// side. The thumbnail updates itself from the board, so it is a button of its own beside the name
-// (never nested): clicking the name selects the art, clicking the picture refreshes it.
+// thumbnail updates itself from the board, so it is a button of its own beside the name
+// (never nested): clicking the name selects the art, clicking the picture refreshes it. Memoized:
+// the panel re-renders on unrelated board state, and a hundred rows must not follow it. Thumbs
+// (canvas + capture timers) mount only after the drawer has been opened once; before that the
+// row carries the same-sized placeholder box, so a never-opened drawer costs no canvases.
+const PanelRow = memo(function PanelRow({ art, selected, open, mountThumbs, onSelect, onDelete }) {
+  return (
+    <li className={selected ? "is-selected" : undefined}>
+      {mountThumbs ? <PanelThumb id={art._id} name={art.name} open={open} /> : <span className="panel-thumb" aria-hidden="true" />}
+      <button className="panel-name" title={art.name} onClick={() => onSelect(art._id)}>
+        <span className="panel-main">
+          <span className="panel-title">{art.name}</span>
+          <span className="panel-meta">{art.width} × {art.height} px</span>
+        </span>
+      </button>
+      <button className="icon-btn danger" aria-label={`Delete ${art.name}`} onClick={() => onDelete(art)}><TrashIcon /></button>
+    </li>
+  );
+});
+
 export default function MyArtsPanel({ open, arts, selectedId, savedAt, undoNote, onUndo, onSelect, onDelete, onDeleteAll, onClose }) {
   const saved = savedLabel(savedAt);
   const memory = useMemo(() => boardMemory(arts), [arts]);
+  // Once opened, thumbs stay mounted (capture pauses while shut). Adjusted during render — the
+  // documented derived-state pattern — rather than synced by an effect after first paint.
+  const [hasOpened, setHasOpened] = useState(false);
+  if (open && !hasOpened) setHasOpened(true);
+  const mountThumbs = hasOpened;
+  const [drawerSort, setDrawerSort] = useState("name");
+  const shownArts = useMemo(() => sortDrawerArts(arts, drawerSort), [arts, drawerSort]);
+  const SortGlyph = DRAWER_SORT_ICONS[drawerSort] ?? SortNameIcon;
+  const cycleDrawerSort = () => setDrawerSort((current) => DRAWER_SORTS[(DRAWER_SORTS.indexOf(current) + 1) % DRAWER_SORTS.length]);
   const hasFoot = undoNote || arts.length > 0 || saved || memory;
   return (
-    <aside className={open ? "panel open" : "panel"} aria-hidden={!open} aria-label="My arts">
+    <aside className={open ? "panel open" : "panel"} aria-hidden={!open} inert={!open} aria-label="My arts">
       <div className="panel-head">
         <h2>My arts<span>{arts.length}</span></h2>
         <button className="icon-btn" aria-label="Close" onClick={onClose}><CloseIcon /></button>
       </div>
+      {arts.length > 0 && (
+        <div className="panel-sortrow">
+          <button
+            type="button"
+            className="drawer-sort"
+            data-testid="drawer-sort"
+            aria-label={`Sort my arts: ${DRAWER_SORT_LABELS[drawerSort]}. Activate to change the order.`}
+            title="Sort my arts"
+            onClick={cycleDrawerSort}
+          >
+            <SortGlyph /><span>{DRAWER_SORT_LABELS[drawerSort]}</span>
+          </button>
+        </div>
+      )}
       {arts.length === 0 ? (
         <div className="panel-empty" aria-hidden="true"><LayersIcon /></div>
       ) : (
-        <ul>
-          {arts.map((a) => (
-            <li key={a._id} className={a._id === selectedId ? "is-selected" : undefined}>
-              <PanelThumb id={a._id} name={a.name} open={open} />
-              <button className="panel-name" title={a.name} onClick={() => onSelect(a._id)}>
-                <span className="panel-main">
-                  <span className="panel-title">{a.name}</span>
-                  <span className="panel-meta">{a.width} × {a.height} px</span>
-                </span>
-              </button>
-              <button className="icon-btn danger" aria-label={`Delete ${a.name}`} onClick={() => onDelete(a)}><TrashIcon /></button>
-            </li>
+        <ul className="panel-list">
+          {shownArts.map((a) => (
+            <PanelRow key={a._id} art={a} selected={a._id === selectedId} open={open}
+              mountThumbs={mountThumbs} onSelect={onSelect} onDelete={onDelete} />
           ))}
         </ul>
       )}

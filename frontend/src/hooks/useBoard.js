@@ -7,10 +7,8 @@ import {
   isQuarantined,
   loadBoard,
   saveBoard,
-  subscribeSaveState,
-  subscribeWipe,
 } from "../services/persistence.js";
-import { startSync } from "../services/syncChannel.js";
+import { useBoardSync } from "./useBoardSync.js";
 import {
   HISTORY,
   STEPS,
@@ -19,16 +17,14 @@ import {
   buildBoard,
   clearBoard,
   coverage,
-  createArtId,
+  planBoardAdditions,
   removeArtFromBoard,
   sameBoard,
   tidyBoard,
+  wouldChangeLayout,
 } from "../board/state/boardReducer.js";
-import { isValidArt, splitByRoom } from "../utils/artValidation.js";
-import { planAdditions } from "../utils/artDuplicates.js";
-import { formatMemory, projectMemory } from "../board/model/memory.js";
 import { useLatest } from "./useLatest.js";
-import { computeRects, reconcile, refitTree, unrefitTree } from "../utils/layout.js";
+import { refitTree, unrefitTree } from "../utils/layout.js";
 
 // Owns the arts and the layout, keeps both saved, remembers earlier states for undo, and adopts a
 // newer board written by another tab. `viewportRatio` is the window's width / height; the board
@@ -42,7 +38,6 @@ export function useBoard(viewportRatio, onSaveFailed) {
   // Commands must plan against the latest committed document, not the one this render happened to
   // see: a fast second add or another tab's write can land between two clicks (R4, R6).
   const boardRef = useRef(board);
-  const syncRef = useRef(null);
   const [adoption, setAdoption] = useState(null);   // { label, rev } of a board another tab replaced
   useEffect(() => { boardRef.current = board; }, [board]);
 
@@ -82,33 +77,7 @@ export function useBoard(viewportRatio, onSaveFailed) {
     setAdoption({ label: label || "another tab", rev });
   }, [ratioRef]);
 
-  // Started before the save effect below, so this tab's first write can be announced.
-  useEffect(() => {
-    const sync = startSync({ onRemote: applyRemote });
-    syncRef.current = sync;
-    return () => {
-      sync.stop();
-      syncRef.current = null;
-    };
-  }, [applyRemote]);
-
-  // Every successful write is announced, not just the ones the save effect makes: a retry after a
-  // failed save (`retrySave`) also makes this tab the newest writer, and the other tabs must hear it.
-  const published = useRef(0);
-  useEffect(() => subscribeSaveState((state) => {
-    if (!state.ok || state.rev <= published.current) return;
-    published.current = state.rev;
-    syncRef.current?.publish(state.rev);
-  }), []);
-
-  // A board removed here (an expired board, or a quarantine the user discarded) is removed for the
-  // other tabs too, straight away.
-  useEffect(() => subscribeWipe(() => syncRef.current?.publishWipe()), []);
-
-  // A board that came from another tab is already saved: writing it back would only start a ping-pong
-  // between the tabs. A quarantined board is never overwritten either, and neither are the arts that
-  // the load had to leave out until the user has seen them.
-  const adopted = useRef(null);
+  const adopted = useRef(null);   // the board another tab handed us (already saved; see useBoardSync)
   const failing = useRef(false);   // so a streak of failed saves warns once, not at every drag
   const persist = useCallback(() => {
     if (isQuarantined() || isHoldingExcluded()) return false;
@@ -119,10 +88,9 @@ export function useBoard(viewportRatio, onSaveFailed) {
     return saved;
   }, [saveFailedRef]);
 
-  useEffect(() => {
-    if (board === adopted.current) return;
-    persist();
-  }, [board, persist]);
+  // Cross-tab sync + save-on-change effects, started before any save can run so this tab's first
+  // write can be announced.
+  useBoardSync({ board, adopted, persist, applyRemote });
 
   // Saves what is on screen now. Used when a hold ends (the "not loaded" arts have been seen), so the
   // board does not wait for the next edit before the excluded entries leave storage.
@@ -148,45 +116,19 @@ export function useBoard(viewportRatio, onSaveFailed) {
   // limits (checked again at commit). `restore` is the { layout, ratio } of a backup: on an empty
   // board the arts go back where they were. Returns { added, skipped }. Throws, adding nothing, if
   // an art can't be placed.
-  const addArts = (newArts, restore) => {
-    if (!newArts.every((art) => isValidArt({ ...art, _id: "new" }))) throw new Error("An art can't be placed on the canvas.");
-    const currentBoard = boardRef.current;
-    const plan = planAdditions(currentBoard.arts, newArts);
-    const reuseIds = !currentBoard.arts.length && !!restore?.layout;   // the saved layout knows the arts by id
-    const candidates = newArts
-      .map((art, i) => (plan[i].duplicateOf ? null : { ...art, name: plan[i].finalName, _id: (reuseIds && art._id) || createArtId() }))
-      .filter(Boolean);
-    const fresh = splitByRoom(currentBoard.arts, candidates).fits.map((i) => candidates[i]);
-    // Whole-batch memory guard, planned against the committed board: if the projected total is over
-    // this device's limit nothing is added (no partial import), including when the existing board is
-    // already over the limit — adding can only grow it. Existing arts are never removed here.
-    if (fresh.length) {
-      const projected = projectMemory(currentBoard.arts, fresh);
-      if (projected.usedBytes > projected.limit) {
-        throw new Error(
-          `Not enough memory: adding these arts would use ${formatMemory(projected.usedBytes)} of the ${formatMemory(projected.limit)} limit (${formatMemory(projected.overBytes)} over). Remove some arts first — nothing was added.`,
-        );
-      }
-    }
+  const addArts = useCallback((newArts, restore) => {
+    const { fresh, skipped } = planBoardAdditions(boardRef.current, newArts, restore);
     if (fresh.length) {
       commit((current) => addToBoard(current, fresh, { restore }), STEPS.add);
     }
-    return { added: fresh.length, skipped: newArts.length - fresh.length };
-  };
+    return { added: fresh.length, skipped };
+  }, [commit]);
 
   // Would adding these move or resize any art that is already in the free layout?
-  const changesLayout = (newArts) => {
-    const currentBoard = boardRef.current;
-    if (!currentBoard.arts.length) return false;
-    const plan = planAdditions(currentBoard.arts, newArts);
-    const fresh = newArts.filter((_, i) => !plan[i].duplicateOf).map((art, i) => ({ ...art, _id: `preview-${i}` }));
-    const before = computeRects(currentBoard.home);
-    const after = computeRects(reconcile(currentBoard.home, [...currentBoard.arts, ...fresh], currentBoard.homeRatio));
-    return [...before].some(([id, r]) => {
-      const next = after.get(id);
-      return !next || ["x", "y", "w", "h"].some((side) => Math.abs(next[side] - r[side]) > 1e-6);
-    });
-  };
+  const changesLayout = useCallback(
+    (newArts) => wouldChangeLayout(boardRef.current, newArts),
+    [],
+  );
 
   // Empties the board. `name` is what the undo question calls what was removed.
   const removeAll = useCallback((name) => {
@@ -225,10 +167,10 @@ export function useBoard(viewportRatio, onSaveFailed) {
   const dismissAdoption = useCallback(() => setAdoption(null), []);
 
   // The whole board as JSON text, ready to be saved as a file.
-  const exportBoard = () => {
+  const exportBoard = useCallback(() => {
     const latest = boardRef.current;
     return createBoardFile({ arts: latest.arts, layout: latest.home, ratio: latest.homeRatio });
-  };
+  }, []);
 
   const undoStep = past.length ? past[past.length - 1].step : null;   // what Undo would undo, or null
   return {
@@ -242,6 +184,7 @@ export function useBoard(viewportRatio, onSaveFailed) {
     tidy,
     undo,
     undoStep,
+    homeRatio: board.homeRatio,
     exportBoard,
     saveNow,
     shownCoverage,

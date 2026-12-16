@@ -1,4 +1,5 @@
-import { parseBoardDocument } from "../board/model/schema.js";
+import { DROP_DETAIL, DROP_REASONS, parseBoardDocument } from "../board/model/schema.js";
+import { MAX_NAME_LENGTH } from "../board/model/limits.js";
 import { MODE_IDS, SORT_KEYS } from "../utils/arrangements.js";
 
 // Everything is kept in localStorage, so the board is still there when the browser is closed and
@@ -18,7 +19,8 @@ const QUARANTINE_KEY = `${PREFIX}quarantine`;
 const EXCLUDED_KEY = `${PREFIX}excluded`;      // the raw entries of arts this version could not load
 const CLEARED_NOTE_KEY = `${PREFIX}cleared`;   // survives the reload that keepAlive() starts
 const PROBE_KEY = `${PREFIX}probe`;            // written and removed again to test that storage works
-const HINT_KEY = `${PREFIX}hint-seen`;         // the dock has been used once: stop teaching
+const HINT_KEY = `${PREFIX}hint-seen`;         // the tray has been used once: stop teaching
+const GRIP_HINT_KEY = `${PREFIX}grip-hint-seen`;   // the touch long-press grips have been shown once
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const KEEP_MS = 30 * DAY_MS;            // a board this old is deleted on the next visit
@@ -88,7 +90,9 @@ function setSaveState(patch) {
 // The state after a refused write. `blocked` is kept: a browser that refused the probe still can't
 // save, whatever the error object of the moment is called.
 function saveFailure(pendingWrite) {
-  const quota = lastWriteError?.name === "QuotaExceededError";
+  // Engine error names vary (QuotaExceededError, NS_ERROR_DOM_QUOTA_REACHED, message-only):
+  // match the word quota anywhere in name or message rather than one engine's exact name.
+  const quota = /quota/i.test(`${lastWriteError?.name ?? ""} ${lastWriteError?.message ?? ""}`);
   return {
     ok: false,
     pending: pendingWrite,
@@ -101,6 +105,9 @@ function saveFailure(pendingWrite) {
 // The page shows a persistent "not saved" banner while `ok` is false; a listener is called at once
 // with the current state so a component that mounts after the failure still sees it.
 export function getSaveState() { return saveState; }
+// The document whose write failed and is waiting to retry, or null. The crash screen's backup
+// prefers this over storage so it never silently downloads an older board than the screen showed.
+export const getPendingDocument = () => pending;
 export function subscribeSaveState(listener) {
   saveListeners.add(listener);
   return () => saveListeners.delete(listener);
@@ -128,12 +135,11 @@ function expiry() {
 // value must not hide a warning, and a negative one must not read as a normal visit.
 function deadline(now) {
   const at = expiry();
-  if (at === null) return { remaining: null, expired: false, clockMoved: false };
+  if (at === null) return { remaining: null, expired: false };
   const left = at - now;
   return {
     remaining: Math.max(0, Math.min(left, KEEP_MS)),
     expired: left <= 0,
-    clockMoved: left > KEEP_MS,
   };
 }
 
@@ -144,12 +150,16 @@ function renewExpiry(now = Date.now()) {
   write(EXPIRES_KEY, String(now + KEEP_MS));
 }
 
-// The first run teaches once: the dock stays out at rest and the empty board explains itself until
+// The first run teaches once: the tray stays out at rest and the empty board explains itself until
 // the user actually does something. The flag is prefixed, so `wipeSaved()` clears it with everything
 // else this app saved.
 export const hasSeenHint = () => read(HINT_KEY) === "1";
 export function markHintSeen() {
   write(HINT_KEY, "1");
+}
+export const hasSeenGripHint = () => read(GRIP_HINT_KEY) === "1";
+export function markGripHintSeen() {
+  write(GRIP_HINT_KEY, "1");
 }
 
 // Deletes everything this app saved, including the quarantine copy and a pending write. A board that
@@ -163,8 +173,8 @@ export function wipeSaved({ keepQuarantine = false } = {}) {
   pending = null;
   lastRev = 0;
   quarantineActive = false;
-  excludedHold = false;
   loadReport = { excluded: [], quarantine: null };
+  armExcludedHold(loadReport.excluded);
   setSaveState({ ok: true, pending: false, blocked: false, rev: 0, reason: null, savedAt: null });
   notifyWiped();
 }
@@ -226,20 +236,50 @@ let excludedHold = false;
 
 function rememberExcluded(excluded) {
   if (!excluded.length) return;
-  const raw = JSON.stringify(excluded.map((entry) => entry.art));
+  // Whole entries (name, reason, detail, art), not just the arts: several reasons are relative
+  // to the board they were excluded from (board-full, pixel-budget, duplicates), so re-deriving
+  // them later from the copy alone would call those arts valid and quietly lose them.
+  const raw = JSON.stringify(excluded);
   if (read(EXCLUDED_KEY) === raw) return;   // already kept: a second read must not write again
   write(EXCLUDED_KEY, raw);
 }
 
-// The kept copy, described the same way the first load described it. The entries are run through the
-// schema again, so nothing stored here can reach the page without being validated.
+// The one place the hold is armed or cleared. Invariant: after every load path (stored board,
+// missing board, quarantine, restore) `excludedHold` matches whether the current load report
+// lists excluded arts — a stale hold blocks all saving with no dialog to dismiss it, and a
+// missing hold lets the next save drop the kept arts for good.
+function armExcludedHold(excluded) {
+  if (excluded.length) rememberExcluded(excluded);
+  excludedHold = excluded.length > 0;
+}
+
+// The kept copy, described the same way the first load described it. Copies written by this
+// version carry their reason and detail, which are trusted after basic shape checks (the key is
+// this app's own storage; a tampered copy degrades to sane fallbacks, never to a crash). Copies
+// written by older versions hold raw arts only: those are run through the schema again, so
+// intrinsic exclusions are re-derived exactly as before (board-relative ones may lapse — that is
+// the documented legacy fallback, and such copies are rewritten in the new format on next load).
 function readExcludedCopy() {
   const raw = read(EXCLUDED_KEY);
   if (raw === null) return [];
   try {
-    const arts = JSON.parse(raw);
-    if (!Array.isArray(arts)) return [];
-    return parseBoardDocument({ arts }, { mode: "stored" }).excluded;
+    const entries = JSON.parse(raw);
+    if (!Array.isArray(entries)) return [];
+    if (entries.some((entry) => entry && typeof entry === "object" && "art" in entry)) {
+      const known = new Set(DROP_REASONS);
+      return entries
+        .filter((entry) => entry && typeof entry === "object" && entry.art && typeof entry.art === "object")
+        .map((entry) => {
+          const reason = known.has(entry.reason) ? entry.reason : "invalid";
+          return {
+            name: (typeof entry.name === "string" ? entry.name : typeof entry.art.name === "string" ? entry.art.name : "Untitled art").slice(0, MAX_NAME_LENGTH),
+            reason,
+            detail: typeof entry.detail === "string" && entry.detail ? entry.detail : DROP_DETAIL[reason],
+            art: entry.art,
+          };
+        });
+    }
+    return parseBoardDocument({ arts: entries }, { mode: "stored" }).excluded;
   } catch {
     return [];
   }
@@ -261,8 +301,9 @@ function readStoredBoard() {
   if (raw === null) {
     quarantineActive = false;
     lastRev = 0;
-    saveState = { ...saveState, savedAt: null };
+    setSaveState({ savedAt: null });
     loadReport = { excluded: [], quarantine: null };
+    armExcludedHold(loadReport.excluded);
     return { document: emptyDocument(), raw: null };
   }
 
@@ -273,22 +314,21 @@ function readStoredBoard() {
     if (read(QUARANTINE_KEY) === null) write(QUARANTINE_KEY, raw);
     quarantineActive = true;
     lastRev = 0;
-    saveState = { ...saveState, savedAt: null };
+    setSaveState({ savedAt: null });
     loadReport = { excluded: [], quarantine: { raw, errors: result.errors, at: Date.now() } };
+    armExcludedHold(loadReport.excluded);
     return { document: emptyDocument(), raw };
   }
 
   quarantineActive = false;
   lastRev = result.document.rev;
-  saveState = { ...saveState, savedAt: Number.isFinite(result.document.updatedAt) ? result.document.updatedAt : null };
+  setSaveState({ savedAt: Number.isFinite(result.document.updatedAt) ? result.document.updatedAt : null });
   loadReport = { excluded: result.excluded, quarantine: null };
-  if (result.excluded.length) {
-    rememberExcluded(result.excluded);
-  } else {
+  if (!result.excluded.length) {
     const kept = readExcludedCopy();
     if (kept.length) loadReport.excluded = kept;   // not dismissed yet: show them again
   }
-  excludedHold = loadReport.excluded.length > 0;
+  armExcludedHold(loadReport.excluded);
   return { document: result.document, raw };
 }
 
@@ -310,6 +350,11 @@ export function startSession(now = Date.now()) {
 
   if (expired && hadBoard) sessionNotice = { kind: "cleared" };
   else if (cleared) sessionNotice = { kind: "cleared" };
+  else if (!expired && remaining === null && hadBoard) {
+    // A board whose expiry key is missing/corrupt: renewing below rewrites a valid deadline, so
+    // the board is neither expired on a bookkeeping accident nor immortal — but say so once.
+    sessionNotice = { kind: "renewed" };
+  }
   else if (!expired && remaining !== null && remaining <= WARN_BEFORE_MS) {
     const days = Math.max(1, Math.ceil(remaining / DAY_MS));
     sessionNotice = { kind: "expiring", days, hours: Math.max(1, Math.ceil(remaining / 3_600_000)) };
@@ -385,12 +430,13 @@ function revIn(raw) {
 }
 
 // The revision currently in storage, even if this tab has not processed the message about it yet.
-// Unlike the read it replaces, it does not parse the whole board on every save: this tab's own
-// revision is the answer once it has read or written one, and every other tab's write arrives as an
-// event that adopts it.
+// Read on every save, like the retry path below: trusting the cached revision alone meant a save
+// landing inside the storage-event delivery window wrote a *lower* revision over a newer board
+// from another tab, and that tab then ignored the regressed write — silent divergence. The read
+// costs one parse of the stored document per save, which are user-paced, never per-frame.
 function storedRev() {
-  if (lastRev > 0) return lastRev;
-  lastRev = revIn(read(BOARD_KEY));
+  const rev = revIn(read(BOARD_KEY));
+  if (rev > lastRev) lastRev = rev;
   return lastRev;
 }
 
@@ -476,6 +522,7 @@ export function discardQuarantine() {
   lastRev = 0;
   pending = null;
   loadReport = { excluded: [], quarantine: null };
+  armExcludedHold(loadReport.excluded);
   setSaveState({ ok: true, pending: false, blocked: false, rev: 0, reason: null, savedAt: null });
   notifyWiped();
 }
@@ -502,6 +549,7 @@ export function restoreSavedBoard() {
   quarantineActive = false;
   lastRev = document.rev;
   loadReport = { excluded: result.excluded, quarantine: null };
+  armExcludedHold(loadReport.excluded);
   setSaveState({ ok: true, pending: false, blocked: false, rev: lastRev, reason: null, savedAt: document.updatedAt });
   return { ok: true };
 }

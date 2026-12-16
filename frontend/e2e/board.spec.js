@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { FIXTURE, findGrabbableTile, openBoard, openEmptyBoard, tileStyle, watchErrors } from "./helpers.js";
+import { FIXTURE, findGrabbableTile, openBoard, openEmptyBoard, openToolsPanel, tileStyle, watchErrors } from "./helpers.js";
 
 const COUNT = FIXTURE.arts.length;
 // Long enough that the prompt has to clip it: one unbroken run, the shape that used to spill out.
@@ -11,8 +11,8 @@ test("restores the real board from a backup file", async ({ page }) => {
   await openEmptyBoard(page);
   await expect(page.locator(".board-empty")).toBeVisible();
 
-  // The dock hides itself; moving the mouse to the bottom edge brings it back.
-  await page.locator(".dock-handle").hover();
+  // On an empty board the panel starts shut; clicking the handle brings it out.
+  await page.locator('[data-testid="handle"]').click();
   await page.getByRole("button", { name: "Export or import board" }).click();
   await page.locator('.modal input[type="file"]').setInputFiles({
     name: "gridplace-board-2026-12-11.json",
@@ -47,7 +47,7 @@ test("dragging an art changes the free layout and undo asks before leaving it", 
   await page.mouse.move(spot.x + 160, spot.y + 110, { steps: 12 });
   await page.mouse.up();
 
-  await expect(page.getByRole("button", { name: /^Undo/, includeHidden: true })).toBeEnabled();
+  await expect(page.locator('[data-testid="undo-btn"]')).toBeEnabled();
   const now = await tileStyle(page, spot.id);
   expect(now.transform).not.toBe(was.transform);
   await expect.poll(() =>
@@ -113,6 +113,63 @@ test("dragging an art changes the free layout and undo asks before leaving it", 
   expect(errors).toEqual([]);
 });
 
+// The ghost is repainted by DragSession every frame, so it must snap: no transition on its
+// geometry, a translucent fill in every skin (atelier light's --accent-soft is opaque hex), and
+// its on-screen rect already at the landing spot the moment a repaint lands — no glide to wait out.
+test("the drag ghost snaps to its landing spot with a translucent fill", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openBoard(page);
+
+  const ghostState = () => page.evaluate(() => {
+    const ghost = document.querySelector(".art-ghost");
+    const view = document.querySelector(".board-view");
+    const cs = getComputedStyle(ghost);
+    const parts = getComputedStyle(view).transform === "none"
+      ? [1, 0, 0, 1, 0, 0]
+      : getComputedStyle(view).transform.match(/[\d.-]+/g).map(Number);
+    const [, x, y] = /translate\(([\d.-]+)px,\s*([\d.-]+)px\)/.exec(ghost.style.transform) || [];
+    const rect = ghost.getBoundingClientRect();
+    return {
+      hidden: ghost.hidden,
+      transform: ghost.style.transform,
+      durations: cs.transitionDuration.split(",").map((d) => d.trim()),
+      background: cs.backgroundColor,
+      borderStyle: cs.borderTopStyle,
+      rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+      expected: {
+        left: parts[4] + Number(x) * parts[0],
+        top: parts[5] + Number(y) * parts[3],
+        width: parseFloat(ghost.style.width) * parts[0],
+        height: parseFloat(ghost.style.height) * parts[3],
+      },
+    };
+  });
+
+  const spot = await findGrabbableTile(page);
+  await page.mouse.move(spot.x, spot.y);
+  await page.mouse.down();
+  await page.mouse.move(spot.x + 140, spot.y + 100, { steps: 10 });
+  await expect.poll(async () => (await ghostState()).hidden, { timeout: 5_000 }).toBe(false);
+  const first = await ghostState();
+
+  // Drag the other way: the landing cell (and so the ghost's inline rect) must change.
+  await page.mouse.move(spot.x - 120, spot.y - 80);
+  await expect.poll(async () => (await ghostState()).transform, { timeout: 5_000 }).not.toBe(first.transform);
+  const state = await ghostState();
+  await page.mouse.up();
+
+  expect(state.durations, "the ghost never transitions its geometry").toEqual(["0s"]);
+  // Chromium serializes a color-mix() fill as color(srgb … / α), not rgba(…): accept either form.
+  const alpha = /rgba\(([^)]+)\)/.exec(state.background)?.[1].split(",").map((v) => Number(v.trim()))[3]
+    ?? Number(/\/\s*([\d.]+)\s*\)?$/.exec(state.background)?.[1]);
+  expect(alpha, "the ghost fill is translucent, so the art beneath stays visible").toBeCloseTo(0.16, 1);
+  expect(state.borderStyle, "the solid accent border carries the highlight").toBe("solid");
+  for (const key of ["left", "top", "width", "height"]) {
+    expect(Math.abs(state.rect[key] - state.expected[key]), `ghost ${key} is already at its landing spot`).toBeLessThanOrEqual(1.5);
+  }
+  expect(errors).toEqual([]);
+});
+
 test("resizing from a corner updates the saved layout", async ({ page }) => {
   const errors = watchErrors(page);
   await openBoard(page);
@@ -130,7 +187,7 @@ test("resizing from a corner updates the saved layout", async ({ page }) => {
   await page.mouse.move(grip.x + grip.width / 2 + 90, grip.y + grip.height / 2 + 70, { steps: 12 });
   await page.mouse.up();
 
-  await expect(page.getByRole("button", { name: /^Undo/, includeHidden: true })).toBeEnabled();
+  await expect(page.locator('[data-testid="undo-btn"]')).toBeEnabled();
   const now = await tileStyle(page, spot.id);
   expect(now.width).not.toBe(was.width);
   expect(errors).toEqual([]);
@@ -155,7 +212,7 @@ for (const [corner, dx, dy] of [["br", 70, 60], ["bl", -70, 60], ["tr", 70, -60]
     await page.mouse.move(grip.x + grip.width / 2 + dx, grip.y + grip.height / 2 + dy, { steps: 10 });
     await page.mouse.up();
 
-    await expect(page.getByRole("button", { name: /^Undo/, includeHidden: true })).toBeEnabled();
+    await expect(page.locator('[data-testid="undo-btn"]')).toBeEnabled();
     const now = await tileStyle(page, spot.id);
     expect(parseFloat(now.width), `${corner}: wider`).toBeGreaterThan(parseFloat(was.width));
     expect(parseFloat(now.height), `${corner}: taller`).toBeGreaterThan(parseFloat(was.height));
@@ -278,7 +335,7 @@ test("Escape abandons a drag and saves nothing", async ({ page }) => {
 
   await page.waitForTimeout(300);
   expect(await page.evaluate(() => localStorage.getItem("gridplace-board"))).toBe(before);
-  await expect(page.getByRole("button", { name: /^Undo/, includeHidden: true })).toBeDisabled();
+  await expect(page.locator('[data-testid="undo-btn"]')).toBeDisabled();
   expect(errors).toEqual([]);
 });
 
@@ -296,7 +353,7 @@ test("losing the window abandons a drag and saves nothing", async ({ page }) => 
 
   await page.waitForTimeout(300);
   expect(await page.evaluate(() => localStorage.getItem("gridplace-board"))).toBe(before);
-  await expect(page.getByRole("button", { name: /^Undo/, includeHidden: true })).toBeDisabled();
+  await expect(page.locator('[data-testid="undo-btn"]')).toBeDisabled();
   expect(errors).toEqual([]);
 });
 
@@ -305,6 +362,11 @@ test("a finger drags an art too", async ({ page, browserName }) => {
   const errors = watchErrors(page);
   await page.setViewportSize({ width: 844, height: 390 });
   await openBoard(page);
+
+  // At this height the first-run panel covers most of the board, so put it away first
+  // (one handle click); a touch that lands on the panel never reaches the art under it.
+  await page.locator('[data-testid="handle"]').click();
+  await expect(page.locator('[data-testid="tools-panel"]')).toHaveCSS("opacity", "0");
 
   const spot = await findGrabbableTile(page);
   const before = await tileStyle(page, spot.id);
@@ -317,7 +379,7 @@ test("a finger drags an art too", async ({ page, browserName }) => {
   await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 
   await expect.poll(async () => (await tileStyle(page, spot.id)).transform).not.toBe(before.transform);
-  await expect(page.getByRole("button", { name: /^Undo/, includeHidden: true })).toBeEnabled();
+  await expect(page.locator('[data-testid="undo-btn"]')).toBeEnabled();
   expect(errors).toEqual([]);
 });
 
@@ -343,18 +405,77 @@ test("keyboard zoom goes in with Enter and out with Esc", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test("Space grabs the selected art, arrows move it, and the drop commits for good", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openBoard(page);
+  const xy = (s) => {
+    const m = /translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)/.exec(s?.transform ?? "");
+    return m ? { x: parseFloat(m[1]), y: parseFloat(m[2]), w: parseFloat(s.width) } : null;
+  };
+
+  await page.locator(".board").focus();
+  await page.keyboard.press("Tab");     // first art in reading order
+  const desc = await page.locator(".board").getAttribute("aria-activedescendant");
+  const artId = desc.slice("art-".length);
+  const before = xy(await tileStyle(page, artId));
+  expect(before).not.toBeNull();
+
+  await page.keyboard.press("Space");   // grab
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  const during = xy(await tileStyle(page, artId));
+  expect(during.x, "the grabbed art follows the arrow steps").toBeGreaterThan(before.x + 5);
+  await page.keyboard.press("Space");   // drop: one commit
+  await expect.poll(async () => xy(await tileStyle(page, artId))?.x).toBeCloseTo(during.x, 0);
+
+  // The commit is the saved layout: a reload keeps the moved position.
+  await page.reload();
+  await expect(page.locator(".art-tile")).toHaveCount(COUNT);
+  await expect.poll(() => page.evaluate(() =>
+    [...document.querySelectorAll(".art-tile")].filter((t) => !t.hidden && t.classList.contains("loading")).length,
+  ), { timeout: 30_000 }).toBe(0);
+  const after = xy(await tileStyle(page, artId));
+  expect(Math.abs(after.x - during.x)).toBeLessThanOrEqual(1.5);
+  expect(errors).toEqual([]);
+});
+
+test("Shift+arrows resize a grabbed art, and Esc cancels the whole grab", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openBoard(page);
+  const widthOf = async (id) => parseFloat((await tileStyle(page, id)).width);
+
+  await page.locator(".board").focus();
+  await page.keyboard.press("Tab");
+  const artId = (await page.locator(".board").getAttribute("aria-activedescendant")).slice("art-".length);
+  const before = await widthOf(artId);
+
+  await page.keyboard.press("Space");
+  for (let i = 0; i < 4; i++) await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("Space");   // drop: exact commit applies the accumulated growth
+  await expect.poll(async () => widthOf(artId)).toBeGreaterThan(before + 5);
+  const grown = await widthOf(artId);
+
+  // A second grab, cancelled with Esc, leaves the committed size exactly as it was.
+  await page.keyboard.press("Space");
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("Escape");
+  await expect.poll(async () => widthOf(artId)).toBeCloseTo(grown, 0);
+  expect(errors).toEqual([]);
+});
+
 test("Compare mounts an overlay per art and takes them away again", async ({ page }) => {
   const errors = watchErrors(page);
   await openBoard(page);
 
   await page.locator(".board").focus();
   await page.keyboard.press("c");
-  await expect(page.getByRole("button", { name: "Compare recent changes", includeHidden: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator('[data-testid="compare-btn"]')).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".change-layer")).toHaveCount(COUNT);
-  await expect(page.locator(".toast")).toContainText("Cyan shows pixels that changed");
+  await expect(page.locator(".toast")).toContainText("The changed colour shows pixels that changed");
 
   await page.keyboard.press("c");
-  await expect(page.getByRole("button", { name: "Compare recent changes", includeHidden: true })).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator('[data-testid="compare-btn"]')).toHaveAttribute("aria-pressed", "false");
   await expect(page.locator(".change-layer")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
@@ -383,13 +504,48 @@ test("a portrait screen suggests the one-click fit, and the chip does it", async
   // The saved free layout was made for a wide window, so it fills only a slice of a tall one.
   await expect(page.locator(".toast")).toContainText(/fills \d+% of this screen/);
 
-  const chip = page.locator(".dock-context");
+  // On a phone the free strip is the same panel strip as on desktop: it reads "Fit" while the
+  // layout is lost, and its name says so.
+  await openToolsPanel(page);
+  const chip = page.locator("[data-testid=\"setting-btn\"]");
   await expect(chip).toContainText("Fit");
-  await expect(chip).toHaveAttribute("data-tip", /fills \d+% now/);
-  await page.locator(".dock-handle").hover();
+  await expect(chip).toHaveAttribute("aria-label", /Fit to this screen: the layout fills \d+% now/);
   await chip.click();
 
   await expect(chip).toContainText("Tidy");
-  await expect(page.getByRole("button", { name: /^Undo/, includeHidden: true })).toBeEnabled();
+  await expect(chip).toHaveAttribute("aria-label", /^Tidy up: pack every art tightly$/);
+  await expect(page.locator('[data-testid="undo-btn"]')).toBeEnabled();
+  expect(errors).toEqual([]);
+});
+
+test("the fit explanation does not repeat for the same screen shape", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openBoard(page);
+  await expect(page.locator(".toast")).toContainText(/fills \d+% of this screen/);
+
+  // Count later "fills" announcements on the rail's live region (the visible toast is the same
+  // text while it shows; the counter only needs transitions into a fills message).
+  await page.evaluate(() => {
+    const region = document.querySelector('[role="status"]');
+    window.__fills = 1;
+    let last = region.textContent;
+    new MutationObserver(() => {
+      const text = region.textContent;
+      if (text.includes("fills") && !last.includes("fills")) window.__fills += 1;
+      last = text;
+    }).observe(region, { childList: true, characterData: true, subtree: true });
+  });
+
+  // Turn the phone sideways and back: neither direction may re-explain what was already said.
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.waitForTimeout(1500);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(1500);
+  expect(await page.evaluate(() => window.__fills)).toBe(1);
+
+  // The persistent affordance is unaffected: the chip still offers the fit.
+  await openToolsPanel(page);
+  await expect(page.locator('[data-testid="setting-btn"]')).toContainText("Fit");
   expect(errors).toEqual([]);
 });

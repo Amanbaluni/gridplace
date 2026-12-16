@@ -6,7 +6,7 @@
 // before/after table in .agents/plan/06-performance.md so the comparison means something.
 
 import { readFileSync } from "node:fs";
-import { collageLayout } from "../src/utils/arrangements.js";
+import { arrange } from "../src/utils/arrangements.js";
 import { computeRects, moveLeafSmart, reconcile, resizeLeafSmart, tidyTree } from "../src/utils/layout.js";
 
 const board = JSON.parse(readFileSync(new URL("./fixtures/board-large.json", import.meta.url), "utf8"));
@@ -60,7 +60,7 @@ report("resizeLeafSmart (100 steps)", (i) => {
   const cell = rects.get(id) ?? { w: 0.2, h: 0.2 };
   return resizeLeafSmart(tree, id, cell.w * (0.6 + rand()), cell.h * (0.6 + rand()), 0.02, i % 2 ? "tl" : "br", ratio);
 }, 100);
-report("collageLayout", () => collageLayout(arts.map((a) => ({ id: a._id, a: a.width / a.height, s: a.width * a.height })), ratio, 3), 3);
+report("collageLayout", () => arrange("collage", arts, ratio, 3), 3);
 
 // Reconcile per added art against a board that already holds 60 of them: the import path.
 const half = reconcile(null, arts.slice(0, 60), ratio);

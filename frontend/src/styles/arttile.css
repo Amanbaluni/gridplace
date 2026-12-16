@@ -3,6 +3,9 @@
    has to be laid out again, however many arts there are. */
 .art-tile {
   position: absolute; left: 0; top: 0;
+  /* Borderless guarantee (R3): arts are flush pixel rects — no border, shadow or radius at rest.
+     The one exception is the transient dragged lift (.dragging below). */
+  border: 0; box-shadow: none; border-radius: 0;
   box-sizing: border-box;
   transform-origin: 0 0;
   overflow: hidden;
@@ -24,7 +27,7 @@
 }
 
 /* The tile is already exactly the art's own shape, so the canvas just fills it. */
-.art-canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; transition: opacity var(--m-panel) var(--ease); }
+.art-canvas { display: block; width: 100%; height: 100%; border: 0; box-shadow: none; border-radius: 0; image-rendering: pixelated; transition: opacity var(--m-panel) var(--ease); }
 
 /* Until the first picture is drawn: a soft placeholder with a light sweeping across it. This is the
    one decorative gradient in the app (see the token header): it means "still loading" and stops once
@@ -34,15 +37,19 @@
 .art-tile.loading .art-canvas { opacity: 0; }
 .art-tile.loading::after {
   content: ""; position: absolute; inset: 0;
-  background: linear-gradient(100deg, transparent 25%, color-mix(in srgb, var(--text) 8%, transparent) 50%, transparent 75%);
+  background: linear-gradient(100deg, transparent 25%, color-mix(in srgb, var(--ink) 8%, transparent) 50%, transparent 75%);
   animation: sweep 1.4s ease-in-out infinite;
 }
 @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 
+/* The swiss loading law is a flat fill plus this word (themes.css shows it only there, only while
+   loading); every other theme hides it. */
+.loading-label { display: none; }
+
 /* The overlay of changed pixels (see utils/changeTracker.js). It is in the tile only while Compare
-   is on: a black picture with every changed pixel in cyan, screen-blended so the black adds
-   nothing. Pixels stay cyan once they have changed, so this is everything changed since Compare was
-   switched on. */
+   is on: a black picture with every changed pixel in the theme's changed colour, screen-blended so
+   the black adds nothing. Pixels stay tinted once they have changed, so this is everything changed
+   since Compare was switched on. */
 .change-layer {
   position: absolute; inset: 0; width: 100%; height: 100%;
   image-rendering: pixelated; pointer-events: none;
@@ -50,13 +57,17 @@
   opacity: 0.95;
 }
 
-/* the spot the dragged art will land in */
+/* the spot the dragged art will land in: a translucent accent fill with an accent outline, no shadow.
+   It snaps instantly to the landing spot (never glides or trails — DragSession repaints it every
+   frame), and the fill is translucent in every skin so the art beneath stays visible; the border
+   carries the highlight. The border width is divided by the zoom (--z, set by Board on the dragged
+   tile only and 1 here by default) so the outline keeps the same screen thickness at any zoom, as
+   the old inset ring did. */
 .art-ghost {
   position: absolute; left: 0; top: 0; z-index: 5; box-sizing: border-box; pointer-events: none;
   transform-origin: 0 0;
-  box-shadow: inset 0 0 0 calc(2px / var(--z, 1)) var(--accent);
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
-  transition: transform var(--m-dialog) var(--ease), width var(--m-dialog) var(--ease), height var(--m-dialog) var(--ease);
+  border: calc(2px / var(--z, 1)) solid var(--accent); box-shadow: none; border-radius: 0;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
 /* while changes are shown: transparent parts of an art must show the board's colour, not the overlays' black */
 .art-tile.showing-changes { background: var(--bg); }

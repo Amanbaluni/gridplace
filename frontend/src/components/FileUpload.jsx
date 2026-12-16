@@ -152,26 +152,33 @@ export default function FileUpload({ existing, imported, onPreview, onUpload, pr
     ].filter(Boolean).join(", ");
 
     return (
-        <div>
+        <div className="upload-flow">
             <input ref={inputRef} type="file" accept=".wplace" multiple onChange={handleChange} hidden />
 
             <div
                 className={dragOver ? "dropzone is-over" : "dropzone"}
                 role="button"
                 tabIndex={0}
+                aria-busy={reading || undefined}
+                aria-label={dragOver ? "Release to add .wplace files" : "Add .wplace files"}
                 onClick={() => inputRef.current?.click()}
                 onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), inputRef.current?.click())}
                 onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
                 onDragLeave={() => setDragOver(false)}
                 onDrop={handleDrop}
             >
-                {reading ? <span className="spinner" /> : <UploadIcon />}
-                <strong>{reading ? "Reading…" : items.length ? "Add more" : "Drop .wplace files"}</strong>
+                {reading ? <span className="spinner" aria-hidden="true" /> : <UploadIcon />}
+                <span className="dz-text">
+                    <strong>{reading ? "Reading…" : items.length ? "Add more" : "Drop .wplace files"}</strong>
+                    <small>.wplace files</small>
+                </span>
             </div>
 
+            {items.length > 0 && preview}
+
             {items.length > 0 && (
-                <div>
-                    <ul className="upload-list">
+                <>
+                    <ul className="upload-list modal-scroll">
                         {items.map((item) => {
                             const result = plan.get(item.key);
                             const duplicate = result?.duplicateOf;
@@ -188,12 +195,16 @@ export default function FileUpload({ existing, imported, onPreview, onUpload, pr
                                                 maxLength={MAX_NAME_LENGTH}
                                                 placeholder="Name"
                                                 aria-label={`Name for ${item.fileName}`}
+                                                aria-invalid={!item.name.trim() || undefined}
+                                                aria-describedby={!item.name.trim() ? `upload-note-${item.key}` : undefined}
                                             />
                                         ) : (
                                             <strong className="upload-name">{item.fileName}</strong>
                                         )}
-                                        <small>
-                                            {item.error
+                                        <small id={`upload-note-${item.key}`}>
+                                            {!item.name.trim() && item.art && !duplicate && !item.error
+                                                ? "A name is required"
+                                                : item.error
                                                 ? item.error
                                                 : duplicate
                                                     ? `Already on the board as "${duplicate}"`
@@ -209,8 +220,13 @@ export default function FileUpload({ existing, imported, onPreview, onUpload, pr
                             );
                         })}
                     </ul>
-                    {preview}
-                    {toAdd.length > 0 && (
+                </>
+            )}
+
+            {(items.length > 0 || error) && (
+                <div className="upload-footzone">
+                    {error && <p className="error upload-error" role="alert">{error}</p>}
+                    {items.length > 0 && toAdd.length > 0 && (
                         <div className="upload-memory">
                             <MemoryMeter memory={projected} label="Memory after import" />
                             {memoryOver && (
@@ -220,19 +236,19 @@ export default function FileUpload({ existing, imported, onPreview, onUpload, pr
                             )}
                         </div>
                     )}
-                    <div className="upload-foot">
-                        <p className="upload-summary">{summary}</p>
-                        <div className="upload-actions">
-                            <button className="btn danger" onClick={() => setItems([])} disabled={uploading}>Clear list</button>
-                            <button className="btn primary" aria-label={`Add ${toAdd.length}`} onClick={handleUpload} disabled={uploading || !toAdd.length || unnamed || memoryOver}>
-                                {uploading ? <span className="spinner" /> : `Add ${toAdd.length}`}
-                            </button>
+                    {items.length > 0 && (
+                        <div className="upload-foot">
+                            <p className="upload-summary" role="status">{summary}</p>
+                            <div className="upload-actions">
+                                <button className="btn danger quiet" onClick={() => setItems([])} disabled={uploading}>Clear list</button>
+                                <button className="btn primary" aria-label={`Add ${toAdd.length}`} onClick={handleUpload} disabled={uploading || !toAdd.length || unnamed || memoryOver}>
+                                    {uploading ? <span className="spinner" aria-hidden="true" /> : `Add ${toAdd.length}`}
+                                </button>
+                            </div>
                         </div>
-                    </div>
+                    )}
                 </div>
             )}
-
-            {error && <p className="error" role="alert">{error}</p>}
         </div>
     );
 }

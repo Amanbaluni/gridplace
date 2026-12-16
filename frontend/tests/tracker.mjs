@@ -5,7 +5,7 @@
 //   node tests/tracker.mjs        (also part of `npm test`)
 
 import assert from "node:assert/strict";
-import { CHANGE_TINT_FALLBACK, createPendingFrames, pickTracked, trackingBudget } from "../src/utils/changeTracker.js";
+import { CHANGE_TINT_FALLBACK, createPendingFrames, pickTracked, resolveTint, trackingBudget } from "../src/utils/changeTracker.js";
 
 let pass = 0;
 const ok = (condition, label) => { assert.ok(condition, label); pass++; };
@@ -37,35 +37,51 @@ eq(none.ids.size, 0, "no arts, nothing tracked");
 eq(none.usedBytes, 0, "and no bytes used");
 
 // Without an explicit budget the whole-app memory model decides. On Node the detected class is
-// whatever this machine reports, so pin the class: four 3.8M-px arts fit a 4 GB PC's 320 MB limit
-// entirely (72 fixed + ~174 arts + ~44 workspace), where the old 96 MB budget stopped at three.
+// whatever this machine reports, so pin the class. Honest pricing (H-04 + R-05): PC fixed reserves
+// are 120 MB (24 shell + 96 tile cache), display for all four arts ~58 MB, then Compare canvases
+// and one workspace on top — three of the four 3.8M-px arts fit a 4 GB PC's 320 MB limit entirely,
+// the fourth is left out (where the old all-in pricing tracked all four against a 72 MB reserve).
 const pcBase = { formFactor: "pc", tier: "base" };
 const fitAll = pickTracked(
   Array.from({ length: 4 }, (_, i) => ({ _id: `f${i}`, width: 2000, height: 1900 })),
   { deviceClass: pcBase },
 );
-eq(fitAll.ids.size, 4, "a within-limit board tracks every art, however large");
-eq(fitAll.overBudget, [], "and leaves nothing out");
+eq(fitAll.ids.size, 3, "the smallest three fit the whole limit exactly accounted; the fourth is left out");
+eq(fitAll.overBudget, ["f3"], "and the largest (id-last on the tie) art is reported over budget");
 eq(fitAll.budgetBytes, 320 * 1024 * 1024, "the default budget reported is the device limit");
 
-// An over-limit legacy board keeps the smallest arts that still fit the limit as a whole:
+// A large board keeps the smallest arts that still fit the limit as a whole:
 // fixed reserves + display canvases for ALL arts + Compare canvases for the tracked ones + the
-// largest tracked art's workspace. 10 x 4M px on the 512 MB tier: 7 fit, 3 are left out.
+// largest tracked art's workspace. 10 x 4M px on the 512 MB tier: 6 fit, 4 are left out (was 7
+// under the old 72 MB fixed reserve; the PC tile reserve is now 96 MB, R-05).
 const legacy = Array.from({ length: 10 }, (_, i) => ({ _id: `l${i}`, width: 2000, height: 2000 }));
 const legacyPick = pickTracked(legacy, { deviceClass: { formFactor: "pc", tier: "upper" } });
-eq(legacyPick.ids.size, 7, "an over-limit legacy board tracks what fits, smallest first");
-eq(legacyPick.overBudget, ["l7", "l8", "l9"], "the rest are reported over budget, in smallest-first order");
-eq(legacyPick.usedBytes, 7 * 4_000_000 * 8, "used bytes are the Compare canvases of the tracked arts");
+eq(legacyPick.ids.size, 6, "a large board tracks what fits, smallest first");
+eq(legacyPick.overBudget, ["l6", "l7", "l8", "l9"], "the rest are reported over budget, in smallest-first order");
+eq(legacyPick.usedBytes, 6 * 4_000_000 * 8, "used bytes are the Compare canvases of the tracked arts");
 
 // trackingBudget() is the Compare share of the device limit: limit minus fixed reserves, display
 // canvases and the one workspace. With no arts the workspace assumes the largest allowed art.
 const deskBudget = trackingBudget(undefined, pcBase);
 ok(Number.isFinite(deskBudget.budgetBytes) && deskBudget.budgetBytes > 0, "a board gets a real byte budget");
 eq(deskBudget.transientBytes, 2048 * 2048 * 12, "the default transient is one workspace for the largest allowed art");
-eq(deskBudget.budgetBytes, 320 * 1024 * 1024 - 72 * 1024 * 1024 - 2048 * 2048 * 12, "the budget is the limit minus fixed reserves and that workspace");
+eq(deskBudget.budgetBytes, 320 * 1024 * 1024 - 120 * 1024 * 1024 - 2048 * 2048 * 12, "the budget is the limit minus PC fixed reserves (24 + 96) and that workspace");
 eq(deskBudget.limitBytes, 320 * 1024 * 1024, "the device limit travels with the budget");
 eq(trackingBudget([{ _id: "x", width: 2000, height: 1000 }], pcBase).transientBytes, 2_000_000 * 12, "with arts known, the transient is sized by the largest of them");
-ok(/^rgb\(46, 216, 255\)$/.test(CHANGE_TINT_FALLBACK), "the tint fallback is cyan");
+ok(/^rgb\(184, 15, 102\)$/.test(CHANGE_TINT_FALLBACK), "the tint fallback is the atelier-light --changed (#b80f66)");
+// The tint is resolved from the theme store per draw: every theme/mode answers its own --changed hex
+// (parity with themes.css is themes.mjs + security.mjs), auto follows the supplied system value, and
+// an unknown theme/mode falls back to atelier resolved the same way rather than throwing.
+eq(resolveTint({ theme: "atelier", mode: "auto" }, false), "#b80f66", "atelier auto on a light device is the light plum");
+eq(resolveTint({ theme: "atelier", mode: "auto" }, true), "#e84393", "atelier auto on a dark device is the dark pink");
+eq(resolveTint({ theme: "drafting", mode: "light" }, true), "#6f9e00", "an explicit light setting ignores the device");
+eq(resolveTint({ theme: "drafting", mode: "dark" }, false), "#b7f02a", "an explicit dark setting ignores the device");
+eq(resolveTint({ theme: "pixel", mode: "auto" }, false), "#ff2e88", "pixel light is its coral pink");
+eq(resolveTint({ theme: "pixel", mode: "auto" }, true), "#ff2e88", "pixel dark keeps the same pink");
+eq(resolveTint({ theme: "swiss", mode: "light" }, false), "#1e40ff", "swiss light is ultramarine");
+eq(resolveTint({ theme: "swiss", mode: "auto" }, true), "#5b7cff", "swiss auto on a dark device is the lighter blue");
+eq(resolveTint({ theme: "nope", mode: "nope" }, true), "#e84393", "an unknown pref falls back to atelier, still resolving auto");
+eq(resolveTint(), "#b80f66", "with no argument on Node (no device scheme) the tint is the atelier-light fallback");
 
 // A smaller device class gets a smaller Compare share of its (smaller) limit.
 ok(
@@ -89,5 +105,6 @@ slot.push("third", { loaded: [], missing: [] });
 eq(slot.count, 1, "only the newest frame waits");
 eq(slot.take(), { frame: "third", loaded: [], missing: [] }, "taking the frame hands out the newest one");
 eq(slot.count, 0, "and empties the slot");
+eq(released, ["first", "second"], "pushing over a waiting frame releases the overwritten one (no leaked canvas)");
 
 console.log(`${pass} tracker checks passed`);

@@ -25,14 +25,17 @@ export default function QuarantineDialog({ quarantine, error, onRestore, onDisca
   return (
     <>
       <div className="modal-backdrop">
-        <div ref={dialogRef} tabIndex={-1} className="modal" role="alertdialog" aria-modal="true" aria-label="Recover saved board">
-          <h2 className="modal-title">Saved board needs attention</h2>
-          <p className="modal-note">
+        <div ref={dialogRef} tabIndex={-1} className="modal" role="alertdialog" aria-modal="true" aria-labelledby="quarantine-dialog-title" aria-describedby="quarantine-dialog-detail">
+          <h2 className="modal-title" id="quarantine-dialog-title">Saved board needs attention</h2>
+          <div className="modal-scroll">
+          <p className="modal-note" id="quarantine-dialog-detail">
             The text gridplace saved in this browser can't be read. Nothing was overwritten. Export a copy, or
-            restore it once the text has been fixed.
+            restore it once the text has been fixed. Choose Export, Restore or Discard to continue
+            (Esc won't dismiss this).
           </p>
           {quarantine.errors?.length > 0 && <p className="error" role="alert">{quarantine.errors[0].message}</p>}
           {error && <p className="error" role="alert">{error}</p>}
+          </div>
           <div className="recovery-actions">
             <button className="btn primary" onClick={download}><DownloadIcon /><span>Export</span></button>
             <button className="btn" onClick={onRestore}><UndoIcon /><span>Restore</span></button>

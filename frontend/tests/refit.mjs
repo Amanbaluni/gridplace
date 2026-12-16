@@ -30,7 +30,9 @@ allGood = allGood && inverse;
 const portrait = shown(ROT);
 const dragged = arts[0]._id;
 const onto = L.computeRects(portrait).get(arts[1]._id);
-const moved = L.moveLeafSmart(portrait, dragged, { u: onto.x + onto.w / 2, v: onto.y + onto.h / 2 }, 0, ROT);
+// Board.jsx passes the refit band when the shown tree is a refit of a differently-shaped home, so
+// the preview and the commit agree even for arts the cascade pushes around during the drag.
+const moved = L.moveLeafSmart(portrait, dragged, { u: onto.x + onto.w / 2, v: onto.y + onto.h / 2 }, 0, ROT, L.refitBand(R0, ROT));
 // This is exactly what useBoard.updateLayout commits.
 const committed = L.unrefitTree(moved.tree, R0, ROT);
 const shownAgain = L.refitTree(committed, R0, ROT);
@@ -42,5 +44,48 @@ allGood = allGood && dragRoundTrip && notShrunk;
 
 // tidy
 const t=L.tidyTree(arts,9/19.5); console.log("tidy on portrait: coverage",(cov(t,9/19.5)*100).toFixed(0)+"% (was",(cov(shown(9/19.5),9/19.5)*100).toFixed(0)+"% scaled-down)");
+
+// --- H-01: a drag into the letterbox margin must never commit out-of-board home rects ---
+const inBoard=(tree)=>{ for(const c of L.computeRects(tree).values()){ if(!(c.x>=-1e-9&&c.y>=-1e-9&&c.x+c.w<=1+1e-9&&c.y+c.h<=1+1e-9)) return false; } return true; };
+// (A) commit clamp: even a margin drag committed without a band lands inside the home board.
+const marginDrag = L.moveLeafSmart(portrait, dragged, { u: 0.5, v: 0.02 }, 0, ROT);
+const marginCommitted = L.unrefitTree(marginDrag.tree, R0, ROT);
+const commitClamped = inBoard(marginCommitted);
+console.log("margin drag (portrait, above band) commits in-board home rects:", commitClamped);
+allGood = allGood && commitClamped;
+// (B) live band clamp: with the band, the dragged art itself never leaves the refit band.
+const bandP = L.refitBand(R0, ROT);
+const banded = L.moveLeafSmart(portrait, dragged, { u: 0.5, v: 0.02 }, 0, ROT, bandP);
+const bc = L.computeRects(banded.tree).get(dragged);
+const bandKept = !!bc && bc.y >= bandP.offY - 1e-9 && bc.y + bc.h <= bandP.offY + bandP.scale + 1e-9 && inBoard(L.unrefitTree(banded.tree, R0, ROT));
+console.log("band-clamped drag stays in band (portrait):", bandKept);
+allGood = allGood && bandKept;
+// Wide-window variant: band is horizontal (offX), drag to the far-left margin.
+const WIDE = 2.4, wideShown = shown(WIDE), bandW = L.refitBand(R0, WIDE);
+const wideBanded = L.moveLeafSmart(wideShown, dragged, { u: 0.02, v: 0.5 }, 0, WIDE, bandW);
+const wc = L.computeRects(wideBanded.tree).get(dragged);
+const wideKept = !!wc && wc.x >= bandW.offX - 1e-9 && wc.x + wc.w <= bandW.offX + bandW.scaleX + 1e-9 && inBoard(L.unrefitTree(wideBanded.tree, R0, WIDE));
+console.log("band-clamped drag stays in band (wide):", wideKept);
+allGood = allGood && wideKept;
+// reconcile sanitises a saved leaf that sits (partly) outside the board instead of preserving it.
+const corrupt = JSON.parse(JSON.stringify(home));
+(function walk(n){ if(!n) return; if(n.id===arts[0]._id){ n.r=[0.9,0.9,0.5,0.5]; return; } walk(n.a); walk(n.b); })(corrupt);
+const reconciled = L.reconcile(corrupt, arts, R0);
+const recKept = !!reconciled && inBoard(reconciled) && L.computeRects(reconciled).size === arts.length;
+console.log("reconcile clamps an out-of-board saved leaf, keeps every art:", recKept);
+allGood = allGood && recKept;
+
+// --- H-03 Phase 2: a spent preview budget abandons the search (base tree, no throw); an ample
+// budget changes nothing. The drop commit always runs unbounded (Board.jsx step(true)).
+const ontoC = { u: onto.x + onto.w / 2, v: onto.y + onto.h / 2 };
+const spent = L.moveLeafSmart(portrait, dragged, ontoC, 0.02, ROT, L.refitBand(R0, ROT), { ms: 0 });
+const spentOk = spent.tree === portrait;
+console.log("spent preview budget leaves the tree untouched:", spentOk);
+allGood = allGood && spentOk;
+const exactMove = L.moveLeafSmart(portrait, dragged, ontoC, 0.02, ROT, L.refitBand(R0, ROT));
+const ampleMove = L.moveLeafSmart(portrait, dragged, ontoC, 0.02, ROT, L.refitBand(R0, ROT), { ms: 10000 });
+const ampleOk = sig(ampleMove.tree) === sig(exactMove.tree);
+console.log("ample preview budget matches the unbounded result:", ampleOk);
+allGood = allGood && ampleOk;
 // A check that fails must fail the process: `npm test` and CI rely on the exit code.
 if (!allGood) process.exitCode = 1;

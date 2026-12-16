@@ -1,11 +1,13 @@
-import { artPixels, sanitizeArt } from "../../utils/artValidation.js";
+import { artPixels, sanitizeArt, truncateByCodePoints } from "../../utils/artValidation.js";
 import {
   MAX_ART_SIDE,
   MAX_BOARD_ARTS,
   MAX_BOARD_PIXELS,
+  MAX_BOARD_RATIO,
   MAX_ID_LENGTH,
   MAX_LAYOUT_DEPTH,
   MAX_NAME_LENGTH,
+  MIN_BOARD_RATIO,
 } from "./limits.js";
 
 // The exported backup file's shape. Stored boards are the same document without `type`/`exportedAt`.
@@ -23,7 +25,10 @@ const DROP = {
   PIXEL_BUDGET: "pixel-budget",
 };
 
-const DROP_DETAIL = {
+// Exported for the persistence layer, which restores kept excluded entries from storage: the
+// reason/detail wording has exactly one home here.
+export const DROP_REASONS = Object.freeze(Object.values(DROP));
+export const DROP_DETAIL = {
   [DROP.TOO_LARGE]: `Larger than ${MAX_ART_SIDE}px on a side`,
   [DROP.INVALID]: "Damaged art",
   [DROP.DUPLICATE_ID]: "Repeats another art's id",
@@ -32,41 +37,61 @@ const DROP_DETAIL = {
   [DROP.PIXEL_BUDGET]: "The board pixel limit was reached",
 };
 
-const fail = (code, message) => ({ document: null, excluded: [], errors: [{ code, message }] });
-const artName = (raw) => (typeof raw?.name === "string" ? raw.name.slice(0, MAX_NAME_LENGTH) : "Untitled art");
+const fail = (code, message) => ({ document: null, excluded: [], errors: [{ code, message }], warnings: [] });
+
+// Stored boards are this device's own writing, but a damaged one must not make the parser (or the
+// excluded-arts list the page renders) unbounded: after this many dropped arts the rest of a
+// stored board is left unread. File mode needs no such bound — it rejects oversized lists whole.
+const MAX_STORED_EXCLUDED = 500;
+const artName = (raw) => (typeof raw?.name === "string" ? truncateByCodePoints(raw.name, MAX_NAME_LENGTH) : "Untitled art");
 const spotKey = (art) => `${art.tx},${art.ty},${art.px},${art.py},${art.width},${art.height}`;
 
-// The one rule for a stored rect, shared with the layout engine's `parseTree`: inside 0..1 and a
-// real size. Returns a clean copy, or null when the rect is impossible.
+// The one rule for a stored rect, shared with the layout engine's `parseTree`: inside 0..1, a
+// real size, and actually contained in the board (x+w and y+h within it). Returns a clean copy, or
+// null when the rect is impossible. The containment tolerance only absorbs float round-trip noise
+// from refit/unrefit (measured ~1e-16); anything beyond it is genuinely outside.
 export function cleanRect(r) {
   if (!Array.isArray(r) || r.length !== 4) return null;
   if (!r.every((n) => Number.isFinite(n) && n >= 0 && n <= 1)) return null;
   if (!(r[2] > 0 && r[3] > 0)) return null;
+  if (r[0] + r[2] > 1 + 1e-9 || r[1] + r[3] > 1 + 1e-9) return null;
   return [...r];
 }
 
 // A stored layout is a chain of branches ({ dir, f, a, b }) ending in leaves ({ id, a, r }).
-// Returns the value plus a flag, because `null` is a valid child.
-function cleanLayout(node, depth) {
-  if (depth > MAX_LAYOUT_DEPTH) return { ok: false };
-  if (node === null) return { ok: true, value: null };
-  if (typeof node !== "object" || Array.isArray(node)) return { ok: false };
+// Salvage, mirroring the layout engine's `parseTree`: a bad leaf or branch drops only itself
+// (a branch with one surviving child collapses to that child; a branch whose very shape is bad
+// is repaired around its surviving children), so one corrupt node can never discard the whole
+// arrangement. `dropped` reports whether anything was lost, for the caller's warning. The node
+// budget bounds the work on a hostile tree: exhausting it marks the whole layout unusable rather
+// than returning a partial walk, and every later call short-circuits.
+function cleanLayout(node, depth, budget, seen) {
+  if (budget.exceeded) return { value: null, dropped: true };
+  if (--budget.remaining < 0) { budget.exceeded = true; return { value: null, dropped: true }; }
+  if (depth > MAX_LAYOUT_DEPTH) return { value: null, dropped: true };
+  if (node === null) return { value: null, dropped: false };
+  if (typeof node !== "object" || Array.isArray(node)) return { value: null, dropped: true };
 
   if (node.id !== undefined) {
     const { id, a } = node;
-    if (typeof id !== "string" || !id) return { ok: false };
+    if (typeof id !== "string" || !id || id.length > MAX_ID_LENGTH || seen.has(id)) return { value: null, dropped: true };
     const r = cleanRect(node.r);
-    if (!r) return { ok: false };
-    return { ok: true, value: { id, a: Number.isFinite(a) && a > 0 ? a : 1, r } };
+    if (!r) return { value: null, dropped: true };
+    seen.add(id);
+    return { value: { id, a: Number.isFinite(a) && a > 0 ? a : 1, r }, dropped: false };
   }
 
   const { dir, f } = node;
-  if (dir !== "h" && dir !== "v") return { ok: false };
-  if (!Number.isFinite(f) || f < 0 || f > 1) return { ok: false };
-  const a = cleanLayout(node.a ?? null, depth + 1);
-  const b = cleanLayout(node.b ?? null, depth + 1);
-  if (!a.ok || !b.ok) return { ok: false };
-  return { ok: true, value: { dir, f, a: a.value, b: b.value } };
+  const valid = (dir === "h" || dir === "v") && Number.isFinite(f) && f >= 0 && f <= 1;
+  const a = cleanLayout(node.a ?? null, depth + 1, budget, seen);
+  const b = cleanLayout(node.b ?? null, depth + 1, budget, seen);
+  const dropped = a.dropped || b.dropped || !valid;
+  if (a.value && b.value) return { value: { dir: valid ? dir : "h", f: valid ? f : 0.5, a: a.value, b: b.value }, dropped };
+  if (a.value && !b.dropped) return { value: { dir: valid ? dir : "h", f: valid ? f : 0.5, a: a.value, b: null }, dropped };
+  if (b.value && !a.dropped) return { value: { dir: valid ? dir : "h", f: valid ? f : 0.5, a: null, b: b.value }, dropped };
+  if (a.value) return { value: a.value, dropped: true };
+  if (b.value) return { value: b.value, dropped: true };
+  return { value: null, dropped };
 }
 
 function timestamp(value) {
@@ -87,15 +112,22 @@ function timestamp(value) {
 //   - a file is all-or-nothing: the first problem becomes an error, so a partial import is never
 //     silently applied.
 //
-// Returns { document, excluded, errors }. `document` is null only when the data is unusable as a
-// whole. `errors` is always empty for valid data. Nothing here touches storage or the DOM.
+// Returns { document, excluded, errors, warnings }. `document` is null only when the data is
+// unusable as a whole. `errors` is always empty for valid data; `warnings` carries non-fatal
+// losses the caller may want to mention (a partly unreadable layout). Nothing here touches
+// storage or the DOM.
 export function parseBoardDocument(raw, { mode = "stored" } = {}) {
   const file = mode === "file";
   let data = raw;
   if (typeof raw === "string") {
     try {
       data = JSON.parse(raw);
-    } catch {
+    } catch (error) {
+      // Some engines refuse pathologically nested JSON with a RangeError instead of a SyntaxError;
+      // the data may be well-formed, just deeper than the parser's stack. Say so plainly.
+      if (error instanceof RangeError) {
+        return fail("too-deep", file ? "This file is nested too deeply." : "The saved board is nested too deeply.");
+      }
       return fail("not-json", file ? "This file is not valid JSON." : "The saved board is not valid JSON.");
     }
   }
@@ -131,6 +163,7 @@ export function parseBoardDocument(raw, { mode = "stored" } = {}) {
   };
 
   for (const rawArt of data.arts) {
+    if (!file && excluded.length >= MAX_STORED_EXCLUDED) break;
     if (!rawArt || typeof rawArt !== "object") { invalid(rawArt, DROP.INVALID, "This file contains a damaged art."); continue; }
 
     // A side over the limit can't be sanitised, so it is checked first to say why it was dropped.
@@ -172,19 +205,31 @@ export function parseBoardDocument(raw, { mode = "stored" } = {}) {
     arts.push(art);
   }
 
-  if (errors.length) return { document: null, excluded, errors };
+  if (errors.length) return { document: null, excluded, errors, warnings: [] };
 
+  const warnings = [];
   let layout = null;
   if (data.layout !== undefined && data.layout !== null) {
-    const cleaned = cleanLayout(data.layout, 0);
-    layout = cleaned.ok ? cleaned.value : null;   // an impossible layout is dropped, not fatal
+    // A real layout has at most one node per art per branch level (2n-1 for n arts); the budget
+    // leaves generous headroom over that while bounding hostile trees. Exhausting it drops the
+    // layout whole — a partial walk of a tree that size would salvage nothing meaningful anyway.
+    const budget = { remaining: 4 * arts.length + 64, exceeded: false };
+    const cleaned = cleanLayout(data.layout, 0, budget, new Set());
+    if (budget.exceeded) {
+      warnings.push({ code: "layout-dropped", message: "The saved arrangement couldn't be read; its arts will be arranged automatically." });
+    } else {
+      layout = cleaned.value;
+      if (cleaned.dropped) {
+        warnings.push({ code: "layout-dropped", message: "Part of the saved arrangement couldn't be read; affected arts will be re-arranged automatically." });
+      }
+    }
   }
 
   return {
     document: {
       arts,
       layout,
-      ratio: Number.isFinite(data.ratio) && data.ratio > 0 ? data.ratio : null,
+      ratio: Number.isFinite(data.ratio) && data.ratio >= MIN_BOARD_RATIO && data.ratio <= MAX_BOARD_RATIO ? data.ratio : null,
       rev: Number.isInteger(data.rev) && data.rev >= 0 ? data.rev : 0,
       writerId: typeof data.writerId === "string" && data.writerId && data.writerId.length <= MAX_ID_LENGTH
         ? data.writerId
@@ -193,5 +238,6 @@ export function parseBoardDocument(raw, { mode = "stored" } = {}) {
     },
     excluded,
     errors: [],
+    warnings,
   };
 }

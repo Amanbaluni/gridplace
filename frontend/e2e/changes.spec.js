@@ -23,7 +23,7 @@ const SHIFTED = solidPng(1000, 1000, [5, 5, 5]);   // below NOISE_LEVEL (8); mus
 async function enableChanges(page) {
   await page.locator(".board").focus();
   await page.keyboard.press("c");
-  await expect(page.getByRole("button", { name: "Compare recent changes", includeHidden: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator('[data-testid="compare-btn"]')).toHaveAttribute("aria-pressed", "true");
   await expect.poll(() => page.evaluate(() =>
     [...document.querySelectorAll(".change-layer")].filter((layer) => layer.width > 1).length,
   )).toBe(FIXTURE.arts.length);
@@ -208,7 +208,10 @@ test("a single changed pixel on a 2-million-pixel art is detected end to end", a
     const { data } = layer.getContext("2d").getImageData(0, 0, layer.width, layer.height);
     const points = [];
     for (let p = 0; p < data.length / 4; p++) {
-      if (data[p * 4 + 1] > 150) points.push([p % layer.width, Math.floor(p / layer.width)]);
+      const i = p * 4;
+      const hi = Math.max(data[i], data[i + 1], data[i + 2]);
+      const lo = Math.min(data[i], data[i + 1], data[i + 2]);
+      if (hi > 120 && hi - lo > 80) points.push([p % layer.width, Math.floor(p / layer.width)]);
     }
     const canvas = document.querySelector(".art-canvas");
     const pixel = (x, y) => [...canvas.getContext("2d").getImageData(x, y, 1, 1).data];

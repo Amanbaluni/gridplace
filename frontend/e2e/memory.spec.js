@@ -1,10 +1,12 @@
 import { expect, test } from "@playwright/test";
 import { FIXTURE, openBoard, openEmptyBoard, openSeededBoard, watchErrors } from "./helpers.js";
 
-// The whole-app memory meter and the import block. Assertions are relationships (used drops,
-// over-limit regardless of tier), never a specific tier limit: headless Chromium's reported
-// deviceMemory is not ours to pin. 10 arts of 2000x2000 (40M px, the board cap) project to
-// ~575 MB, over every tier (256-512 MB), so the over-limit cases hold on any device class.
+// The whole-app memory meter and the import projection. Assertions are relationships (used drops,
+// fits regardless of tier), never a specific tier limit: headless Chromium's reported
+// deviceMemory is not ours to pin. 10 arts of 2000x2000 (40M px, the board cap) cost 225-273 MB
+// on committed (display-only) pricing (H-04) — inside every tier (256-512 MB) on any device
+// class, so the max-size cases hold everywhere; Compare tracks a subset of such a board
+// (tests/tracker.mjs), which never blocks the board itself.
 
 const bigArt = (i) => ({
   _id: `mem-big-${i}`, name: `big art ${i}`, tx: i * 2, ty: 0, px: 0, py: 0, width: 2000, height: 2000,
@@ -34,30 +36,36 @@ test("the meter shows used-of-limit and state in My arts, and drops when an art 
   await expect(meter.locator("progress")).toHaveAttribute("aria-valuetext", /Comfortable|Getting full|Almost full/);
   const before = usedMB(beforeText);
 
-  await page.locator(".panel li .icon-btn.danger").first().click();
+  // The drawer defaults to A–Z, whose first row is a tiny art whose removal would not move the
+  // rounded MB figure; delete the largest art instead so the drop is always visible.
+  const largest = FIXTURE.arts.reduce((big, art) =>
+    (art.width * art.height > big.width * big.height ? art : big), FIXTURE.arts[0]);
+  await page.getByRole("button", { name: `Delete ${largest.name}` }).click();
   await expect.poll(async () => usedMB(await meter.locator(".memory-value").innerText())).toBeLessThan(before);
   await expect(page.locator(".panel li")).toHaveCount(FIXTURE.arts.length - 1);
   expect(errors).toEqual([]);
 });
 
-test("a loaded over-limit board shows Over limit and keeps every art", async ({ page }) => {
+test("a max-size board loads within committed pricing and keeps every art", async ({ page }) => {
   const errors = watchErrors(page);
   await openSeededBoard(page, { board: bigBoard(10) });
   await expect(page.locator(".art-tile")).toHaveCount(10);
 
   await openPanel(page);
-  await expect(page.locator(".panel .memory-state")).toHaveText("Over limit");
-  await expect(page.locator(".panel .memory-free")).toContainText("over the limit");
+  // Committed (display-only) pricing fits the 40M-px cap on every tier (H-04): the state is a
+  // fullness word, never "Over limit", and nothing is trimmed for a smaller device's sake.
+  await expect(page.locator(".panel .memory-state")).toHaveText(/Comfortable|Getting full|Almost full/);
+  await expect(page.locator(".panel .memory-free")).toContainText(/free$/);
   await expect(page.locator(".panel li")).toHaveCount(10, "no art is deleted for exceeding a smaller device's limit");
   expect(errors).toEqual([]);
 });
 
-test("an over-limit import blocks Add with a warning, and removing rows unlocks it", async ({ page }) => {
+test("a max-size import fits committed pricing, shows no warning, and imports", async ({ page }) => {
   const errors = watchErrors(page);
   await openEmptyBoard(page);
   await expect(page.locator(".board-empty")).toBeVisible();
 
-  await page.locator(".dock-handle").hover();
+  await page.locator('[data-testid="handle"]').click();
   await page.getByRole("button", { name: "Export or import board" }).click();
   await page.locator('.modal input[type="file"]').setInputFiles({
     name: "gridplace-big-backup.json",
@@ -70,29 +78,18 @@ test("an over-limit import blocks Add with a warning, and removing rows unlocks 
   await expect(page.locator(".upload-row")).toHaveCount(10);
   await expect(page.locator(".upload-memory")).toBeVisible();
   await expect(page.locator(".upload-memory")).toContainText("Memory after import");
-  await expect(page.locator(".upload-memory-warning")).toBeVisible();
-  await expect(page.locator(".upload-memory-warning")).toContainText("over");
-  // The button's name counts the remaining rows, so re-query it rather than holding one locator.
-  const add = () => page.getByRole("button", { name: /^Add \d+$/ });
-  await expect(add()).toBeDisabled();
-
-  // Removing rows recomputes the projection; keep removing until the whole remaining list fits.
-  for (let removed = 0; removed < 8; removed++) {
-    if (!(await add().isDisabled())) break;
-    await page.locator(".upload-row .icon-btn").first().click();
-    await page.waitForTimeout(150);
-  }
-  await expect(add()).toBeEnabled();
   await expect(page.locator(".upload-memory-warning")).toHaveCount(0);
-  // Nothing was imported while blocked.
-  await expect(page.locator(".art-tile")).toHaveCount(0);
+  const add = page.getByRole("button", { name: /^Add 10$/ });
+  await expect(add).toBeEnabled();
+  await add.click();
+  await expect(page.locator(".art-tile")).toHaveCount(10);
   expect(errors).toEqual([]);
 });
 
-test.describe("phone sheet", () => {
+test.describe("phone panel", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
-  test("the meter is visible in the phone sheet too", async ({ page }) => {
+  test("the meter is visible in the phone panel too", async ({ page }) => {
     const errors = watchErrors(page);
     await openBoard(page);
     await page.getByRole("button", { name: "My arts" }).tap();

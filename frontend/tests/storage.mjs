@@ -431,6 +431,15 @@ t("a retried save lands above a board another tab wrote meanwhile", () => {
   assert.equal(saved().arts[0]._id, "b");
 });
 
+t("a normal save bases its revision on storage, not on the cached revision alone", () => {
+  seed();                                 // this tab loaded rev 1
+  // Another tab writes rev 100, but its storage event has not been delivered to this tab yet.
+  localStorage.setItem("gridplace-board", JSON.stringify({ arts: [art, art2], layout: null, ratio: null, rev: 100, writerId: "other" }));
+  assert.equal(S.saveBoard({ arts: [art2], layout: null, ratio: null }), true);
+  assert.equal(saved().rev, 101, "the save lands above the unseen rev 100 instead of regressing to rev 2");
+  assert.equal(saved().arts[0]._id, "b");
+});
+
 t("a board removed in another tab is adopted as an empty board", () => {
   seed();
   const seen = [];
@@ -489,7 +498,7 @@ t("arts the load could not show are kept and held until dismissed", () => {
   S.startSession();
   assert.equal(S.takeLoadReport().excluded.length, 1);
   assert.equal(S.isHoldingExcluded(), true, "the board is not saved while the list is unseen");
-  assert.deepEqual(JSON.parse(localStorage.getItem("gridplace-excluded")).map((entry) => entry._id), ["big"]);
+  assert.deepEqual(JSON.parse(localStorage.getItem("gridplace-excluded")).map((entry) => entry.art._id), ["big"]);
   assert.equal(saved().arts.length, 2, "nothing was saved over the arts that could not load");
 
   // A board saved without the art (another tab, or after a dismissal) still has the kept copy, so the
@@ -501,6 +510,87 @@ t("arts the load could not show are kept and held until dismissed", () => {
   S.releaseExcluded();
   assert.equal(S.isHoldingExcluded(), false);
   assert.equal(localStorage.getItem("gridplace-excluded"), null);
+  S.wipeSaved();
+});
+
+t("the excluded hold never outlives the report that justifies it (missing board + discard)", () => {
+  S.releaseExcluded();
+  S.wipeSaved();
+  S.takeSessionNotice();
+  const huge = { _id: "big", name: "huge", tx: 2, ty: 1, px: 0, py: 0, width: 5000, height: 10 };
+  localStorage.setItem("gridplace-board", JSON.stringify({ arts: [art, huge], layout: null, ratio: null, rev: 3 }));
+  localStorage.setItem("gridplace-expires", String(now + S.KEEP_MS));
+  S.startSession();
+  assert.equal(S.isHoldingExcluded(), true);
+  // Board removed meanwhile: the next read finds nothing excluded, so nothing may stay held --
+  // a stale hold would block every later save with no dialog to dismiss it.
+  localStorage.removeItem("gridplace-board");
+  S.loadBoard();
+  assert.equal(S.takeLoadReport().excluded.length, 0);
+  assert.equal(S.isHoldingExcluded(), false);
+
+  // Same invariant through discardQuarantine.
+  localStorage.setItem("gridplace-board", JSON.stringify({ arts: [art, huge], layout: null, ratio: null, rev: 4 }));
+  S.startSession();
+  assert.equal(S.isHoldingExcluded(), true);
+  S.discardQuarantine();
+  assert.equal(S.isHoldingExcluded(), false);
+  S.releaseExcluded();
+  S.wipeSaved();
+});
+
+t("restoring a board arms the excluded hold without needing a reload", () => {
+  S.releaseExcluded();
+  S.wipeSaved();
+  S.takeSessionNotice();
+  const huge = { _id: "big", name: "huge", tx: 2, ty: 1, px: 0, py: 0, width: 5000, height: 10 };
+  localStorage.setItem("gridplace-quarantine", JSON.stringify({ arts: [art, huge], layout: null, ratio: null, rev: 3 }));
+  const restored = S.restoreSavedBoard();
+  assert.equal(restored.ok, true);
+  assert.equal(S.takeLoadReport().excluded.length, 1);
+  assert.equal(S.isHoldingExcluded(), true, "the restored board's excluded arts are held like a loaded board's");
+  assert.ok(localStorage.getItem("gridplace-excluded") !== null, "the raw copy is kept");
+  S.releaseExcluded();
+  S.wipeSaved();
+});
+
+t("a board-relative exclusion reason survives in the kept copy", () => {
+  S.releaseExcluded();
+  S.wipeSaved();
+  S.takeSessionNotice();
+  const many = Array.from({ length: 101 }, (_, i) => ({ _id: `m${i}`, name: `m${i}`, tx: i, ty: 0, px: 0, py: 0, width: 10, height: 10 }));
+  localStorage.setItem("gridplace-board", JSON.stringify({ arts: many, layout: null, ratio: null, rev: 1 }));
+  localStorage.setItem("gridplace-expires", String(now + S.KEEP_MS));
+  S.startSession();
+  assert.equal(S.takeLoadReport().excluded[0].reason, "board-full");
+  const kept = JSON.parse(localStorage.getItem("gridplace-excluded"));
+  assert.equal(kept[0].reason, "board-full", "the reason is stored with the kept copy");
+  assert.equal(kept[0].art._id, "m100");
+
+  // The board in storage no longer holds the 101st art, but the kept copy is still undismissed:
+  // the reason is board-relative, so re-parsing the copy alone would call it valid and lose it.
+  localStorage.setItem("gridplace-board", JSON.stringify({ arts: [many[0]], layout: null, ratio: null, rev: 2 }));
+  S.startSession();
+  const report = S.takeLoadReport();
+  assert.equal(report.excluded.length, 1);
+  assert.equal(report.excluded[0].reason, "board-full");
+  S.releaseExcluded();
+  S.wipeSaved();
+});
+
+t("a legacy kept copy (raw arts, no reasons) still loads by re-deriving exclusions", () => {
+  S.releaseExcluded();
+  S.wipeSaved();
+  S.takeSessionNotice();
+  const huge = { _id: "big", name: "huge", tx: 1, ty: 1, px: 0, py: 0, width: 5000, height: 10 };
+  localStorage.setItem("gridplace-excluded", JSON.stringify([huge]));
+  localStorage.setItem("gridplace-board", JSON.stringify({ arts: [art], layout: null, ratio: null, rev: 1 }));
+  localStorage.setItem("gridplace-expires", String(now + S.KEEP_MS));
+  S.startSession();
+  const report = S.takeLoadReport();
+  assert.equal(report.excluded.length, 1);
+  assert.equal(report.excluded[0].reason, "too-large");
+  S.releaseExcluded();
   S.wipeSaved();
 });
 
@@ -539,6 +629,55 @@ t("a download puts its anchor in the document", () => {
     // `revokeObjectURL` stays stubbed: the download revokes its URL on a timer, after this test ends.
   }
   assert.deepEqual(calls, ["append:A", "click", "remove"]);
+});
+
+t("an unreadable expiry key with a board renews the deadline with a notice, never immortal", () => {
+  seed();
+  localStorage.setItem("gridplace-expires", "garbage");
+  S.startSession();
+  assert.deepEqual(S.takeSessionNotice(), { kind: "renewed" });
+  assert.equal(S.loadBoard().arts.length, 1, "the board itself is untouched");
+  const renewed = Number(localStorage.getItem("gridplace-expires"));
+  assert.ok(Math.abs(renewed - (now + S.KEEP_MS)) < 5000, "a fresh 30-day deadline was written");
+});
+
+t("re-reading a board notifies save-state listeners of the new savedAt", () => {
+  seed();
+  const seen = [];
+  const off = S.subscribeSaveState((state) => seen.push(state.savedAt));
+  localStorage.setItem("gridplace-board", JSON.stringify({ ...board, rev: 9, updatedAt: 1234567890000 }));
+  S.loadBoard();
+  off();
+  assert.ok(seen.includes(1234567890000), `listeners saw the adopted savedAt (got ${JSON.stringify(seen)})`);
+});
+
+t("a quota refusal under a non-Chromium error name still reports as quota", () => {
+  seed();
+  const originalError = Store.error;
+  Store.error = () => Object.assign(new Error("The storage is full"), { name: "NS_ERROR_DOM_QUOTA_REACHED" });
+  Store.fail = true;
+  try {
+    assert.equal(silence(() => S.saveBoard(board)), false);
+    assert.equal(S.getSaveState().reason, "quota");
+  } finally {
+    Store.fail = false;
+    Store.error = originalError;
+  }
+});
+
+t("the pending document is readable while its write is refused, and clears on success", () => {
+  seed();
+  assert.equal(S.getPendingDocument(), null);
+  Store.fail = true;
+  try {
+    assert.equal(silence(() => S.saveBoard({ arts: [art2], layout: null, ratio: null })), false);
+    const pending = S.getPendingDocument();
+    assert.equal(pending.arts[0]._id, "b", "the crash-screen backup can reach the unsaved board");
+  } finally {
+    Store.fail = false;
+  }
+  assert.equal(S.retrySave(), true);
+  assert.equal(S.getPendingDocument(), null);
 });
 
 console.log(ok, "storage tests passed");

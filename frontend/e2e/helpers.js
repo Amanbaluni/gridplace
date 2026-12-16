@@ -87,6 +87,25 @@ export async function openBoardReadable(page, board, tileFor) {
   ), { timeout: 30_000 }).toBe(0);
 }
 
+// Opens the tools panel by clicking the handle (the only way in; there is no hover reveal).
+// On a first visit with arts the panel is already out (the teaching state, so aria-expanded
+// reads true) but it was not opened by hand: a tool click would end that state and fold the
+// panel away. Close it once (which ends the teaching state), then click again to put it in
+// the opened-by-hand state, where it stays out across tool clicks.
+export async function openToolsPanel(page) {
+  const panel = page.locator('[data-testid="tools-panel"]');
+  const handle = page.locator('[data-testid="handle"]');
+  const zone = page.locator(".handle-zone");
+  const shown = (await panel.evaluate((el) => getComputedStyle(el).opacity).catch(() => "0")) === "1";
+  if (shown && (await zone.getAttribute("data-first-run").catch(() => null)) !== null) {
+    await handle.click();
+    await expect(panel).toHaveCSS("opacity", "0");
+  }
+  if ((await handle.getAttribute("aria-expanded").catch(() => "false")) !== "true") await handle.click();
+  await expect(panel).toHaveCSS("opacity", "1");
+  return panel;
+}
+
 // Starts empty, the way a first visit looks.
 export async function openEmptyBoard(page) {
   await openSeededBoard(page);
@@ -140,12 +159,12 @@ export async function refreshTiles(page) {
   });
 }
 
-// Makes the change overlays readable by a screenshot: the art canvases (and the dock) are hidden,
+// Makes the change overlays readable by a screenshot: the art canvases (and the tools) are hidden,
 // and the black / cyan overlays are drawn normally instead of screen-blended over the art. The
 // overlays are tainted canvases painted from cross-origin tiles, so their pixels cannot be read
 // directly; a screenshot is the honest user-facing view of what is actually on screen.
 const OVERLAY_STYLE = `
-  .art-canvas, .dock-shell, .dock-handle, .toast, .zoom-reset, .name-flash, .panel,
+  .art-canvas, .tools-panel, .handle, .handle-hint, .toast, .zoom-reset, .name-flash, .panel,
   .outline, .name-tag, .resize-handle, .guide, .art-ghost { visibility: hidden !important; }
   .art-tile.showing-changes { background: #000 !important; }
   .change-layer { mix-blend-mode: normal !important; opacity: 1 !important; }
@@ -175,8 +194,15 @@ export async function cyanByArt(page) {
     const scaleY = canvas.height / window.innerHeight;
 
     const rows = [];
-    // The tracker's CHANGE_TINT is rgb(46, 216, 255): high green and blue, low red.
-    const isMarked = (i) => data[i + 2] > 180 && data[i + 1] > 150 && data[i] < 120;
+    // Marked pixels are the tracker's per-theme change tint on black: strongly saturated, whatever
+    // hue the active theme calls "changed" (cyan historically, magenta/lime/blue in the themes).
+    const isMarked = (i) => {
+      const hi = Math.max(data[i], data[i + 1], data[i + 2]);
+      const lo = Math.min(data[i], data[i + 1], data[i + 2]);
+      // Every theme's tint is strongly saturated (spread > 150); the warm board colours that
+      // bleed in at an art's edges under downscaling sit far below that (spread ~57).
+      return hi > 90 && hi - lo > 100;
+    };
     for (const tile of document.querySelectorAll(".art-tile")) {
       if (tile.hidden) continue;
       const rect = tile.getBoundingClientRect();

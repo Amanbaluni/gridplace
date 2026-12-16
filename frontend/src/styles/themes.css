@@ -1,0 +1,983 @@
+/* ---------- themes: the only place theme hexes live (plus the atelier-light fallback in tokens.css) ---------- */
+/* P1 scope: token blocks only — no component overrides yet (later phases add per-theme laws here).
+   Every block defines the IDENTICAL variable set; components use semantic tokens only.
+
+   Preview values (hex-for-hex) come from `.agents/plan/Ui-plan/final3/01-r3-final.html` lines 9-16,
+   with preview names mapped to the app contract: --surface2→--surface-2, --lineStrong→--line-strong,
+   --accentHi→--accent-hi, --accentInk→--accent-ink, --accentSoft→--accent-soft,
+   --changedSoft→--changed-soft, --dangerSoft→--danger-soft, --warnSoft→--warn-soft,
+   --rCard→--r-card, --rCtl→--r-ctl, --rPill→--r-pill, --boardLine→--board-line,
+   --rulerOp→--ruler-op, --outlineW→--outline-w, --body→--font, --display→--font-display, --mono→--font-mono.
+
+   Derived tokens the preview lacks (documented choices):
+   - --accent-on-soft / --accent-on-soft-hi: readable text on --accent-soft. Atelier uses its green
+     accent/accent-hi; drafting light darkens its amber to brown (#7c4a00/#5f3800) because #ee9b00 on
+     #fbeecd is unreadable; pixel light uses ink on mint (its yellow accent is unreadable on its soft);
+     swiss uses its reds. Dark blocks use the block's accent-hi (hi steps to the block's ink where the
+     preview has one, so no new hues are introduced beyond the amber darkening above).
+     Swiss dark steps --accent-on-soft to accent-hi (#ff5a4f), and its --accent-ink is the near-black
+     bg (#101010) on the bright red: white on #ff3131 is 3.66:1, near-black is 5.20:1 (P8 audit).
+   - --ok / --ok-soft: atelier = accent-family green; drafting = lime family around its changed lime;
+     pixel = teal #00b8a9 family (darkened to #00685d on light for text contrast); swiss = ink/grey
+     neutral (ok reads like its warn — swiss has no green).
+   - --r-sheet: atelier 12px (its card is 14px); every other theme takes its own --r-card.
+   - --surface-3 (preserved app token): one formula for all themes — --surface-2 mixed toward --ink —
+     darker than surface-2 on light themes, lighter on dark themes.
+   - --r-chip (preserved app token): min(--r-ctl, 4px) in every theme.
+   - --shadow-hover: inset light outline via color-mix on --ink, identical formula in all themes.
+   - --m-* (preserved app names): per-theme durations approximating the preview --dur, plus --dur as
+     an alias of --m-hover. --m-pause/--m-slow stay 300/700ms in every theme.
+   - --bevel (preserved): atelier inset foot as before; drafting inset 0 -2px rgba(0,0,0,.25);
+     pixel and swiss none.
+   - --shadow-drag (preserved): atelier/drafting keep the lifted formula with their shadow rgba;
+     pixel is a hard 4px offset in its line colour; swiss none. (Arts themselves stay flat — this is
+     only the transient dragged lift; a later phase revisits it.)
+   - Pixel --font-display prepends "Pixelify Sans" (the preview's pixel display stack lacks it) so the
+     wordmark stays in the pixel font in the pixel theme.
+   - --focus (U-03): the focus-ring colour. Equals --accent-hi except drafting-light (its amber
+     on-soft brown #7c4a00) and pixel-light (ink #171717, its line colour): those accent-hi values
+     sit at 1.3-1.8:1 on their own backgrounds, invisible as a ring. --accent-hi itself is unchanged
+     (it is part of those themes' identity); only indicators use --focus.
+   - --{changed,danger,warn,ok}-on-soft (U-03): readable text on the matching -soft background,
+     mirroring --accent-on-soft. Equals the base token where that already reaches 4.5:1 on its
+     soft (composited over --surface); stepped toward ink/paper where it does not. Text-coloured
+     usages take the -on-soft token; borders and fills keep the base token. tests/themes.mjs
+     computes and gates all of these ratios for every block.
+   - Retro CRT (from `.agents/plan/mk1300v2-theme-preview.html`): --accent-on-soft/-hi derived for
+     contrast on its soft pink; --surface-3 uses the shared formula; --shadow-hover uses the shared
+     formula; --shadow-drag is a hard 4px offset in --line-strong. --crt-line/--crt-op drive the
+     scanline sheets (retro only; every other block sets --crt-op: 0 so the sheets paint nothing). */
+
+html[data-theme="atelier"][data-mode="light"] {
+  color-scheme: light;
+  --bg: #faf6ef; --board: #f3ede0; --surface: #fffdf8; --surface-2: #f6efe2;
+  --surface-3: color-mix(in srgb, var(--surface-2) 78%, var(--ink) 22%);
+  --ink: #1e2420; --muted: #4f5a52; --faint: #68736a;
+  --line: #d3c4a6; --line-strong: #a8946f;
+  --accent: #14634d; --accent-hi: #0d4a39; --accent-ink: #fffdf8; --accent-soft: #ddefe4;
+  --accent-on-soft: #14634d; --accent-on-soft-hi: #0d4a39;
+  --changed: #b80f66; --changed-soft: #fbe0ee;
+  --danger: #a62b1f; --danger-soft: #f8e4de;
+  --warn: #9a6200; --warn-soft: #fbeecd;
+  --ok: #14634d; --ok-soft: #ddefe4;
+  --focus: #0d4a39; --changed-on-soft: #b80f66; --danger-on-soft: #a62b1f;
+  --warn-on-soft: #945e00; --ok-on-soft: #14634d;
+  --r-card: 14px; --r-sheet: 12px; --r-ctl: 10px; --r-pill: 999px; --r-chip: min(var(--r-ctl), 4px);
+  --shadow: 0 18px 40px rgba(54, 44, 24, .18); --shadow-sm: 0 6px 18px rgba(54, 44, 24, .12);
+  --shadow-hover: inset 0 0 0 1px color-mix(in srgb, var(--ink) 55%, transparent);
+  --shadow-drag: 0 calc(8px / var(--z, 1)) calc(24px / var(--z, 1)) rgba(54, 44, 24, .35);
+  --bevel: inset 0 -2px 0 rgba(0, 0, 0, 0.16);
+  --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: Georgia, "Iowan Old Style", "Times New Roman", serif;
+  --font-mono: ui-monospace, Consolas, monospace;
+  --board-line: #e9dfcd; --crt-line: transparent; --crt-op: 0; --ruler-op: 0; --outline-w: 2px;
+  --m-press: 80ms; --m-hover: 120ms; --m-dock: 180ms; --m-panel: 200ms; --m-dialog: 160ms;
+  --m-pause: 300ms; --m-slow: 700ms; --dur: var(--m-hover);
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+html[data-theme="atelier"][data-mode="dark"] {
+  color-scheme: dark;
+  --bg: #131815; --board: #171f1b; --surface: #1e2622; --surface-2: #26312a;
+  --surface-3: color-mix(in srgb, var(--surface-2) 78%, var(--ink) 22%);
+  --ink: #f3eee3; --muted: #a9b8ac; --faint: #8fa396;
+  --line: #2c3831; --line-strong: #43544a;
+  --accent: #35ac84; --accent-hi: #5cc7a0; --accent-ink: #07130e; --accent-soft: #23382f;
+  --accent-on-soft: #5cc7a0; --accent-on-soft-hi: #f3eee3;
+  --changed: #e84393; --changed-soft: #3a2231;
+  --danger: #ff7a63; --danger-soft: #3a2723;
+  --warn: #e8b34b; --warn-soft: #38301e;
+  --ok: #35ac84; --ok-soft: #23382f;
+  --focus: #5cc7a0; --changed-on-soft: #ec61a4; --danger-on-soft: #ff7a63;
+  --warn-on-soft: #e8b34b; --ok-on-soft: #41b18b;
+  --r-card: 14px; --r-sheet: 12px; --r-ctl: 10px; --r-pill: 999px; --r-chip: min(var(--r-ctl), 4px);
+  --shadow: 0 18px 40px rgba(0, 0, 0, .5); --shadow-sm: 0 6px 18px rgba(0, 0, 0, .4);
+  --shadow-hover: inset 0 0 0 1px color-mix(in srgb, var(--ink) 55%, transparent);
+  --shadow-drag: 0 calc(8px / var(--z, 1)) calc(24px / var(--z, 1)) rgba(0, 0, 0, .55);
+  --bevel: inset 0 -2px 0 rgba(0, 0, 0, 0.16);
+  --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: Georgia, "Iowan Old Style", "Times New Roman", serif;
+  --font-mono: ui-monospace, Consolas, monospace;
+  --board-line: #2c3831; --crt-line: transparent; --crt-op: 0; --ruler-op: 0; --outline-w: 2px;
+  --m-press: 80ms; --m-hover: 120ms; --m-dock: 180ms; --m-panel: 200ms; --m-dialog: 160ms;
+  --m-pause: 300ms; --m-slow: 700ms; --dur: var(--m-hover);
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+html[data-theme="drafting"][data-mode="light"] {
+  color-scheme: light;
+  --bg: #f0ead9; --board: #faf6ec; --surface: #ffffff; --surface-2: #f0ead9;
+  --surface-3: color-mix(in srgb, var(--surface-2) 78%, var(--ink) 22%);
+  --ink: #211a12; --muted: #6f6350; --faint: #7f735c;
+  --line: #ddd3bc; --line-strong: #b3a68c;
+  --accent: #ee9b00; --accent-hi: #ffb224; --accent-ink: #171310; --accent-soft: #fbeecd;
+  --accent-on-soft: #7c4a00; --accent-on-soft-hi: #5f3800;
+  --changed: #6f9e00; --changed-soft: #eef6d8;
+  --danger: #d63a1f; --danger-soft: #fbe9e4;
+  --warn: #9a6200; --warn-soft: #fbeecd;
+  --ok: #5c7f00; --ok-soft: #eef6d8;
+  --focus: #7c4a00; --changed-on-soft: #547800; --danger-on-soft: #c1341c;
+  --warn-on-soft: #945e00; --ok-on-soft: #567700;
+  --r-card: 5px; --r-sheet: 5px; --r-ctl: 5px; --r-pill: 5px; --r-chip: min(var(--r-ctl), 4px);
+  --shadow: 0 14px 34px rgba(60, 44, 10, .18); --shadow-sm: 0 6px 16px rgba(60, 44, 10, .12);
+  --shadow-hover: inset 0 0 0 1px color-mix(in srgb, var(--ink) 55%, transparent);
+  --shadow-drag: 0 calc(8px / var(--z, 1)) calc(24px / var(--z, 1)) rgba(60, 44, 10, .35);
+  --bevel: inset 0 -2px 0 rgba(0, 0, 0, .25);
+  --font: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  --font-display: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --board-line: #e3dac2; --crt-line: transparent; --crt-op: 0; --ruler-op: .55; --outline-w: 2px;
+  --m-press: 80ms; --m-hover: 120ms; --m-dock: 140ms; --m-panel: 160ms; --m-dialog: 120ms;
+  --m-pause: 300ms; --m-slow: 700ms; --dur: var(--m-hover);
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+html[data-theme="drafting"][data-mode="dark"] {
+  color-scheme: dark;
+  --bg: #171310; --board: #1d1915; --surface: #26211c; --surface-2: #2e2821;
+  --surface-3: color-mix(in srgb, var(--surface-2) 78%, var(--ink) 22%);
+  --ink: #ece4d0; --muted: #b3a68c; --faint: #9a8b70;
+  --line: #443b2f; --line-strong: #635746;
+  --accent: #ee9b00; --accent-hi: #ffb224; --accent-ink: #1b1200; --accent-soft: rgba(238, 155, 0, .16);
+  --accent-on-soft: #ffb224; --accent-on-soft-hi: #ece4d0;
+  --changed: #b7f02a; --changed-soft: rgba(183, 240, 42, .15);
+  --danger: #ff4d2e; --danger-soft: rgba(255, 77, 46, .14);
+  --warn: #ffc82e; --warn-soft: rgba(255, 200, 46, .13);
+  --ok: #b7f02a; --ok-soft: rgba(183, 240, 42, .15);
+  --focus: #ffb224; --changed-on-soft: #b7f02a; --danger-on-soft: #ff664b;
+  --warn-on-soft: #ffc82e; --ok-on-soft: #b7f02a;
+  --r-card: 5px; --r-sheet: 5px; --r-ctl: 5px; --r-pill: 5px; --r-chip: min(var(--r-ctl), 4px);
+  --shadow: 0 18px 40px rgba(0, 0, 0, .55); --shadow-sm: 0 6px 16px rgba(0, 0, 0, .45);
+  --shadow-hover: inset 0 0 0 1px color-mix(in srgb, var(--ink) 55%, transparent);
+  --shadow-drag: 0 calc(8px / var(--z, 1)) calc(24px / var(--z, 1)) rgba(0, 0, 0, .55);
+  --bevel: inset 0 -2px 0 rgba(0, 0, 0, .25);
+  --font: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  --font-display: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --board-line: rgba(236, 228, 208, .07); --crt-line: transparent; --crt-op: 0; --ruler-op: 1; --outline-w: 2px;
+  --m-press: 80ms; --m-hover: 120ms; --m-dock: 140ms; --m-panel: 160ms; --m-dialog: 120ms;
+  --m-pause: 300ms; --m-slow: 700ms; --dur: var(--m-hover);
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+html[data-theme="pixel"][data-mode="light"] {
+  color-scheme: light;
+  --bg: #fff6de; --board: #d6f3e3; --surface: #fffdf4; --surface-2: #fff6de;
+  --surface-3: color-mix(in srgb, var(--surface-2) 78%, var(--ink) 22%);
+  --ink: #171717; --muted: #4a4a3e; --faint: #6b6b5c;
+  --line: #171717; --line-strong: #171717;
+  --accent: #ffc800; --accent-hi: #ffd84d; --accent-ink: #171717; --accent-soft: #d6f3e3;
+  --accent-on-soft: #171717; --accent-on-soft-hi: #171717;
+  --changed: #ff2e88; --changed-soft: #ffd0e4;
+  --danger: #d90429; --danger-soft: #ffe1e6;
+  --warn: #ff7a00; --warn-soft: #ffe9d2;
+  --ok: #00685d; --ok-soft: #d6f3e3;
+  --focus: #171717; --changed-on-soft: #b3205f; --danger-on-soft: #d00427;
+  --warn-on-soft: #a85100; --ok-on-soft: #00685d;
+  --r-card: 6px; --r-sheet: 6px; --r-ctl: 6px; --r-pill: 6px; --r-chip: min(var(--r-ctl), 4px);
+  --shadow: 5px 5px 0 #171717; --shadow-sm: 3px 3px 0 #171717;
+  --shadow-hover: inset 0 0 0 1px color-mix(in srgb, var(--ink) 55%, transparent);
+  --shadow-drag: 4px 4px 0 #171717;
+  --bevel: none;
+  --font: ui-sans-serif, system-ui, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Pixelify Sans", ui-sans-serif, system-ui, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, Consolas, monospace;
+  --board-line: #8fd4b8; --crt-line: transparent; --crt-op: 0; --ruler-op: 0; --outline-w: 2px;
+  --m-press: 60ms; --m-hover: 100ms; --m-dock: 120ms; --m-panel: 140ms; --m-dialog: 100ms;
+  --m-pause: 300ms; --m-slow: 700ms; --dur: var(--m-hover);
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+html[data-theme="pixel"][data-mode="dark"] {
+  color-scheme: dark;
+  --bg: #241f26; --board: #2e2430; --surface: #3a2f3a; --surface-2: #463a46;
+  --surface-3: color-mix(in srgb, var(--surface-2) 78%, var(--ink) 22%);
+  --ink: #fff6de; --muted: #cbb8c9; --faint: #ad97a9;
+  --line: #100c12; --line-strong: #100c12;
+  --accent: #ffc800; --accent-hi: #ffd84d; --accent-ink: #171717; --accent-soft: #4a3d2a;
+  --accent-on-soft: #ffc800; --accent-on-soft-hi: #ffd84d;
+  --changed: #ff2e88; --changed-soft: #4a2438;
+  --danger: #ff4d5e; --danger-soft: #4a2228;
+  --warn: #ff9a3d; --warn-soft: #4a3520;
+  --ok: #00b8a9; --ok-soft: rgba(0, 184, 169, .18);
+  --focus: #ffd84d; --changed-on-soft: #ff60a5; --danger-on-soft: #ff6271;
+  --warn-on-soft: #ff9a3d; --ok-on-soft: #38c8bc;
+  --r-card: 6px; --r-sheet: 6px; --r-ctl: 6px; --r-pill: 6px; --r-chip: min(var(--r-ctl), 4px);
+  --shadow: 5px 5px 0 #100c12; --shadow-sm: 3px 3px 0 #100c12;
+  --shadow-hover: inset 0 0 0 1px color-mix(in srgb, var(--ink) 55%, transparent);
+  --shadow-drag: 4px 4px 0 #100c12;
+  --bevel: none;
+  --font: ui-sans-serif, system-ui, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Pixelify Sans", ui-sans-serif, system-ui, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, Consolas, monospace;
+  --board-line: #46384a; --crt-line: transparent; --crt-op: 0; --ruler-op: 0; --outline-w: 2px;
+  --m-press: 60ms; --m-hover: 100ms; --m-dock: 120ms; --m-panel: 140ms; --m-dialog: 100ms;
+  --m-pause: 300ms; --m-slow: 700ms; --dur: var(--m-hover);
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+html[data-theme="swiss"][data-mode="light"] {
+  color-scheme: light;
+  --bg: #ffffff; --board: #f7f7f5; --surface: #ffffff; --surface-2: #f4f4f2;
+  --surface-3: color-mix(in srgb, var(--surface-2) 78%, var(--ink) 22%);
+  --ink: #111111; --muted: #555555; --faint: #6b6b6b;
+  --line: #e3e3e3; --line-strong: #111111;
+  --accent: #e30613; --accent-hi: #b0000f; --accent-ink: #ffffff; --accent-soft: #fbecec;
+  --accent-on-soft: #b0000f; --accent-on-soft-hi: #8f000d;
+  --changed: #1e40ff; --changed-soft: #e8ecff;
+  --danger: #8f000d; --danger-soft: #fbecec;
+  --warn: #111111; --warn-soft: #ededed;
+  --ok: #111111; --ok-soft: #ededed;
+  --focus: #b0000f; --changed-on-soft: #1e40ff; --danger-on-soft: #8f000d;
+  --warn-on-soft: #111111; --ok-on-soft: #111111;
+  --r-card: 0; --r-sheet: 0; --r-ctl: 0; --r-pill: 0; --r-chip: min(var(--r-ctl), 4px);
+  --shadow: none; --shadow-sm: none;
+  --shadow-hover: inset 0 0 0 1px color-mix(in srgb, var(--ink) 55%, transparent);
+  --shadow-drag: none;
+  --bevel: none;
+  --font: -apple-system, "Helvetica Neue", Helvetica, "Segoe UI", Arial, sans-serif;
+  --font-display: -apple-system, "Helvetica Neue", Helvetica, "Segoe UI", Arial, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --board-line: #e3e3e3; --crt-line: transparent; --crt-op: 0; --ruler-op: 0; --outline-w: 2px;
+  --m-press: 40ms; --m-hover: 60ms; --m-dock: 60ms; --m-panel: 80ms; --m-dialog: 60ms;
+  --m-pause: 300ms; --m-slow: 700ms; --dur: var(--m-hover);
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+html[data-theme="swiss"][data-mode="dark"] {
+  color-scheme: dark;
+  --bg: #101010; --board: #161616; --surface: #1d1d1d; --surface-2: #262626;
+  --surface-3: color-mix(in srgb, var(--surface-2) 78%, var(--ink) 22%);
+  --ink: #f5f5f5; --muted: #a3a3a3; --faint: #8a8a8a;
+  --line: #383838; --line-strong: #f5f5f5;
+  --accent: #ff3131; --accent-hi: #ff5a4f; --accent-ink: #101010; --accent-soft: #382222;
+  --accent-on-soft: #ff5a4f; --accent-on-soft-hi: #ff5a4f;
+  --changed: #5b7cff; --changed-soft: #222a44;
+  --danger: #ff6b5e; --danger-soft: #2a2a2a;
+  --warn: #f5f5f5; --warn-soft: #2a2a2a;
+  --ok: #f5f5f5; --ok-soft: #2a2a2a;
+  --focus: #ff5a4f; --changed-on-soft: #6f8cff; --danger-on-soft: #ff6b5e;
+  --warn-on-soft: #f5f5f5; --ok-on-soft: #f5f5f5;
+  --r-card: 0; --r-sheet: 0; --r-ctl: 0; --r-pill: 0; --r-chip: min(var(--r-ctl), 4px);
+  --shadow: none; --shadow-sm: none;
+  --shadow-hover: inset 0 0 0 1px color-mix(in srgb, var(--ink) 55%, transparent);
+  --shadow-drag: none;
+  --bevel: none;
+  --font: -apple-system, "Helvetica Neue", Helvetica, "Segoe UI", Arial, sans-serif;
+  --font-display: -apple-system, "Helvetica Neue", Helvetica, "Segoe UI", Arial, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --board-line: #2c2c2c; --crt-line: transparent; --crt-op: 0; --ruler-op: 0; --outline-w: 2px;
+  --m-press: 40ms; --m-hover: 60ms; --m-dock: 60ms; --m-panel: 80ms; --m-dialog: 60ms;
+  --m-pause: 300ms; --m-slow: 700ms; --dur: var(--m-hover);
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+html[data-theme="retro"][data-mode="light"] {
+  color-scheme: light;
+  --bg: #fffcf0; --board: #efe9ff; --surface: #ffffff; --surface-2: #f3efff;
+  --surface-3: color-mix(in srgb, var(--surface-2) 78%, var(--ink) 22%);
+  --ink: #1e0f38; --muted: #5a4480; --faint: #6d579c;
+  --line: #d9c8f2; --line-strong: #c2185b;
+  --accent: #c2185b; --accent-hi: #d81b60; --accent-ink: #ffffff; --accent-soft: #fde3ee;
+  --accent-on-soft: #c2185b; --accent-on-soft-hi: #9c1248;
+  --changed: #007a85; --changed-soft: #d6fbff;
+  --danger: #c62828; --danger-soft: #fde7e7;
+  --warn: #755c00; --warn-soft: #fff3c4;
+  --ok: #006e3a; --ok-soft: #dcf7e9;
+  --focus: #d81b60; --changed-on-soft: #007a85; --danger-on-soft: #c62828;
+  --warn-on-soft: #755c00; --ok-on-soft: #006e3a;
+  --r-card: 0px; --r-sheet: 0px; --r-ctl: 0px; --r-pill: 0px; --r-chip: 0;
+  --shadow: 4px 4px 0 rgba(194, 24, 91, .35), 0 0 18px rgba(194, 24, 91, .14); --shadow-sm: 3px 3px 0 rgba(194, 24, 91, .28);
+  --shadow-hover: inset 0 0 0 1px color-mix(in srgb, var(--ink) 55%, transparent);
+  --shadow-drag: 4px 4px 0 var(--line-strong);
+  --bevel: none;
+  --font: "VT323", monospace;
+  --font-display: "Press Start 2P", monospace;
+  --font-mono: "VT323", monospace;
+  --board-line: rgba(30, 15, 56, .08); --crt-line: rgba(30, 15, 56, .10); --crt-op: 1; --ruler-op: 0; --outline-w: 2px;
+  --m-press: 60ms; --m-hover: 100ms; --m-dock: 160ms; --m-panel: 180ms; --m-dialog: 160ms;
+  --m-pause: 300ms; --m-slow: 700ms; --dur: var(--m-hover);
+  --ease: steps(3, end);
+}
+
+html[data-theme="retro"][data-mode="dark"] {
+  color-scheme: dark;
+  --bg: #060412; --board: #0e0820; --surface: #110d22; --surface-2: #1a1233;
+  --surface-3: color-mix(in srgb, var(--surface-2) 78%, var(--ink) 22%);
+  --ink: #e8d8ff; --muted: #a68fd0; --faint: #8f76b8;
+  --line: #3d2358; --line-strong: #ff2d78;
+  --accent: #ff2d78; --accent-hi: #ff5c96; --accent-ink: #0a0618; --accent-soft: rgba(255, 45, 120, .16);
+  --accent-on-soft: #ff8ab4; --accent-on-soft-hi: #ffb3cc;
+  --changed: #00f5ff; --changed-soft: rgba(0, 245, 255, .12);
+  --danger: #ff4444; --danger-soft: rgba(255, 68, 68, .14);
+  --warn: #ffe100; --warn-soft: rgba(255, 225, 0, .12);
+  --ok: #00ff88; --ok-soft: rgba(0, 255, 136, .12);
+  --focus: #ff5c96; --changed-on-soft: #00f5ff; --danger-on-soft: #ff4444;
+  --warn-on-soft: #ffe100; --ok-on-soft: #00ff88;
+  --r-card: 0px; --r-sheet: 0px; --r-ctl: 0px; --r-pill: 0px; --r-chip: 0;
+  --shadow: 4px 4px 0 rgba(255, 45, 120, .45), 0 0 24px rgba(255, 45, 120, .22); --shadow-sm: 3px 3px 0 rgba(255, 45, 120, .3);
+  --shadow-hover: inset 0 0 0 1px color-mix(in srgb, var(--ink) 55%, transparent);
+  --shadow-drag: 4px 4px 0 var(--line-strong);
+  --bevel: none;
+  --font: "VT323", monospace;
+  --font-display: "Press Start 2P", monospace;
+  --font-mono: "VT323", monospace;
+  --board-line: rgba(0, 245, 255, .07); --crt-line: rgba(0, 0, 0, .18); --crt-op: 1; --ruler-op: 0; --outline-w: 2px;
+  --m-press: 60ms; --m-hover: 100ms; --m-dock: 160ms; --m-panel: 180ms; --m-dialog: 160ms;
+  --m-pause: 300ms; --m-slow: 700ms; --dur: var(--m-hover);
+  --ease: steps(3, end);
+}
+
+/* ---------- theme popover rows: each row carries its OWN theme's fixed values, copied from
+   that theme's token block above (tests/themes.mjs parity-checks the hexes), whatever theme is
+   active. The popover container itself follows the active theme (semantic tokens in board.css).
+   Swatch dots: --bg / --accent / --changed of the row theme's LIGHT block. ---------- */
+.theme-row[data-row-theme="atelier"] {
+  background: #fffdf8; color: #1e2420; border: 1.5px solid #a8946f; border-radius: 12px;
+  font-family: Georgia, "Iowan Old Style", serif; box-shadow: 0 2px 8px rgba(54, 44, 24, .12);
+  transition: background .18s ease, transform .18s ease;
+}
+.theme-row[data-row-theme="atelier"]:hover { background: #ddefe4; transform: translateY(-1px); }
+.theme-row[data-row-theme="atelier"]:active { transform: translateY(1px); }
+.theme-row[data-row-theme="atelier"][aria-pressed="true"] { background: #ddefe4; border-color: #14634d; box-shadow: inset 0 -3px 0 #0d4a39; }
+.theme-row[data-row-theme="atelier"]:focus-visible { outline: 3px solid #14634d; outline-offset: 2px; }
+.theme-row[data-row-theme="atelier"] .sw-bg { background: #faf6ef; }
+.theme-row[data-row-theme="atelier"] .sw-accent { background: #14634d; }
+.theme-row[data-row-theme="atelier"] .sw-changed { background: #b80f66; }
+
+.theme-row[data-row-theme="drafting"] {
+  background: #26211c; color: #ece4d0; border: 1px solid #635746; border-radius: 5px;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12.5px; letter-spacing: .04em;
+  transition: background .12s linear, border-color .12s linear, transform .12s linear;
+}
+.theme-row[data-row-theme="drafting"]:hover { background: #2e2821; border-color: #ee9b00; }
+.theme-row[data-row-theme="drafting"]:active { transform: translateY(1px); }
+.theme-row[data-row-theme="drafting"][aria-pressed="true"] { background: rgba(238, 155, 0, .16); border-color: #ee9b00; color: #ffb224; }
+.theme-row[data-row-theme="drafting"]:focus-visible { outline: 2px solid #ffb224; outline-offset: 2px; }
+.theme-row[data-row-theme="drafting"] .sw-bg { background: #f0ead9; }
+.theme-row[data-row-theme="drafting"] .sw-accent { background: #ee9b00; }
+.theme-row[data-row-theme="drafting"] .sw-changed { background: #6f9e00; }
+.theme-row[data-row-theme="drafting"] .theme-swatches i { border-radius: 2px; }
+
+.theme-row[data-row-theme="pixel"] {
+  background: #fffdf4; color: #171717; border: 3px solid #171717; border-radius: 6px;
+  box-shadow: 3px 3px 0 #171717; font-weight: 900;
+  transition: transform .08s steps(2), box-shadow .08s steps(2), background .08s;
+}
+.theme-row[data-row-theme="pixel"]:hover { background: #ffd84d; }
+.theme-row[data-row-theme="pixel"]:active { transform: translate(2px, 2px); box-shadow: 0 0 0 #171717; }
+.theme-row[data-row-theme="pixel"][aria-pressed="true"] { background: #ffc800; box-shadow: 3px 3px 0 #171717, inset 0 0 0 2px #171717; }
+.theme-row[data-row-theme="pixel"]:focus-visible { outline: 3px solid #171717; outline-offset: 3px; }
+.theme-row[data-row-theme="pixel"] .sw-bg { background: #fff6de; }
+.theme-row[data-row-theme="pixel"] .sw-accent { background: #ffc800; }
+.theme-row[data-row-theme="pixel"] .sw-changed { background: #ff2e88; }
+.theme-row[data-row-theme="pixel"] .theme-swatches i { border-radius: 3px; border: 2px solid #171717; }
+
+.theme-row[data-row-theme="swiss"] {
+  background: #ffffff; color: #111111; border: 1px solid #111111; border-radius: 0;
+  font-weight: 800; letter-spacing: -.01em; box-shadow: none;
+  transition: background .06s linear, color .06s linear;
+}
+.theme-row[data-row-theme="swiss"]:hover { background: #111111; color: #ffffff; }
+.theme-row[data-row-theme="swiss"]:active { transform: none; }
+.theme-row[data-row-theme="swiss"][aria-pressed="true"] { background: #fbecec; border-color: #e30613; box-shadow: inset 0 -4px 0 #e30613; }
+.theme-row[data-row-theme="swiss"][aria-pressed="true"]:hover { background: #111111; color: #ffffff; border-color: #111111; }
+.theme-row[data-row-theme="swiss"]:focus-visible { outline: 2px solid #e30613; outline-offset: 2px; }
+.theme-row[data-row-theme="swiss"] .sw-bg { background: #ffffff; }
+.theme-row[data-row-theme="swiss"] .sw-accent { background: #e30613; }
+.theme-row[data-row-theme="swiss"] .sw-changed { background: #1e40ff; }
+.theme-row[data-row-theme="swiss"] .theme-swatches i { border-radius: 0; }
+
+.theme-row[data-row-theme="retro"] {
+  background: #ffffff; color: #1e0f38; border: 2px solid #c2185b; border-radius: 0;
+  font-family: "VT323", monospace; font-size: 18px; box-shadow: 3px 3px 0 rgba(194, 24, 91, .35);
+  transition: background .1s steps(2), border-color .1s steps(2), color .1s steps(2), transform .1s steps(2), box-shadow .1s steps(2);
+}
+.theme-row[data-row-theme="retro"]:hover { background: #d6fbff; border-color: #007a85; color: #007a85; }
+.theme-row[data-row-theme="retro"]:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 rgba(194, 24, 91, .35); }
+.theme-row[data-row-theme="retro"][aria-pressed="true"] { background: #c2185b; border-color: #c2185b; color: #ffffff; box-shadow: 3px 3px 0 rgba(194, 24, 91, .4), inset 0 -3px 0 #755c00; }
+.theme-row[data-row-theme="retro"][aria-pressed="true"]:hover { background: #c2185b; border-color: #c2185b; color: #ffffff; }
+.theme-row[data-row-theme="retro"]:focus-visible { outline: 3px solid #c2185b; outline-offset: 2px; }
+.theme-row[data-row-theme="retro"] .sw-bg { background: #fffcf0; }
+.theme-row[data-row-theme="retro"] .sw-accent { background: #c2185b; }
+.theme-row[data-row-theme="retro"] .sw-changed { background: #007a85; }
+.theme-row[data-row-theme="retro"] .theme-swatches i { border-radius: 0; border-color: #1e0f38; }
+
+/* ---------- icon paint classes (glyphs.js cls): filled sets (atelier/pixel/swiss) paint
+   accent parts as fills; drafting is a stroke set, so the same classes paint strokes there.
+   Unclassed glyph nodes inherit the set's <svg> fill/stroke; .g-line/.g-line-paper keep
+   stroke-only detail (atelier close/undo/clock hands) inside the filled sets. ---------- */
+.g-accent { fill: var(--accent); stroke: none; }
+.g-changed { fill: var(--changed); stroke: none; }
+.g-ink { fill: var(--ink); stroke: none; }
+.g-paper { fill: var(--surface); stroke: none; }
+.g-warn { fill: var(--warn); stroke: none; }
+.g-danger { fill: var(--danger); stroke: none; }
+.g-ok { fill: var(--ok); stroke: none; }
+.g-outline { fill: none; stroke: currentColor; stroke-width: 2.5; }
+.g-line { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+.g-line-paper { fill: none; stroke: var(--surface); stroke-linecap: round; stroke-linejoin: round; }
+:root[data-theme="drafting"] .g-accent { fill: none; stroke: var(--accent); }
+:root[data-theme="drafting"] .g-changed { fill: none; stroke: var(--changed); }
+:root[data-theme="drafting"] .g-ink { fill: none; stroke: var(--ink); }
+:root[data-theme="drafting"] .g-warn { fill: none; stroke: var(--warn); }
+:root[data-theme="drafting"] .g-danger { fill: none; stroke: var(--danger); }
+:root[data-theme="drafting"] .g-ok { fill: none; stroke: var(--ok); }
+
+/* ---------- CRT scanline layer: token-driven, so the sheets paint nothing in the other
+   skins (--crt-op: 0 there) and no [data-theme] selector is needed here. Two placements:
+   .crt-lines sits UNDER the arts (a child of .board at z0; .board-view is z1, so arts paint
+   above the lines and are never covered), and one ::after sheet per chrome text container
+   sits OVER its text (z60, pointer-events none). Pseudo ownership was grepped first: none of
+   these containers owns ::after/::before ([data-tip]::after belongs to the tp-cell/tp-compare
+   buttons inside the panel, .art-tile.loading::after to the tiles, .dropzone's to drafting
+   corner ticks, .board's to the rulers) — so ::after is free on every target below, and the
+   board gets a real child div because .board already owns both pseudos for its rulers.
+   Hard exclusion: no sheet on .board-view, .art-tile, art canvases, selection outline or
+   grips. The name tag is chrome above an art, so it may take lines; the art itself may not.
+   One refinement (S-01): a modal showing the upload preview canvas drops its sheet — that
+   canvas is the art being inspected, not chrome; drawer thumbnails stay sheeted chrome. */
+.crt-lines {
+  position: absolute; inset: 0; z-index: 0; pointer-events: none; opacity: var(--crt-op);
+  background: repeating-linear-gradient(0deg, transparent 0 2px, var(--crt-line) 2px 3px);
+}
+.tools-panel::after, .theme-popover::after, .modal::after, .confirm-card::after, .panel::after,
+.status-plate::after, .zoom-reset::after, .handle::after, .handle-hint::after, .name-tag::after {
+  content: ""; position: absolute; inset: 0; z-index: 60; pointer-events: none; opacity: var(--crt-op);
+  background: repeating-linear-gradient(0deg, transparent 0 2px, var(--crt-line) 2px 3px);
+}
+/* S-01: the preview canvas is the art under inspection — a modal showing one drops its sheet. */
+.modal:has(.preview-canvas)::after { content: none; }
+/* the two static containers in the list need a containing block for the sheet; relative
+   changes no geometry (rail grid item / backdrop grid item). */
+.confirm-card, .status-plate { position: relative; }
+
+/* ---------- tools panel: per-theme laws (retargeted from the preview's per-theme panel
+   blocks; tokenised so light and dark share the rule). The component geometry lives in
+   board.css; only each theme's treatment of it lives here. ---------- */
+/* atelier: soft cards, cells lift on hover, the primary carries the bevel foot, mode tiles
+   take the display face, pill actions. */
+html[data-theme="atelier"] .tools-panel { border-radius: 16px; }
+html[data-theme="atelier"] .tp-cell { border-radius: 12px; transition: background .18s ease, transform .18s ease, border-color .18s ease, color .18s ease; }
+html[data-theme="atelier"] .tp-cell:hover:not(:disabled) { background: var(--accent-soft); color: var(--ink); transform: translateY(-1px); }
+html[data-theme="atelier"] .tp-cell:active:not(:disabled) { transform: translateY(1px); }
+html[data-theme="atelier"] .tp-add { box-shadow: inset 0 -3px 0 var(--accent-hi); }
+html[data-theme="atelier"] .tp-add:hover { background: var(--accent-hi); box-shadow: inset 0 -3px 0 var(--accent-hi); }
+html[data-theme="atelier"] .tp-group { border-radius: 13px; box-shadow: var(--shadow-sm); }
+html[data-theme="atelier"] .tp-mode { border-radius: 10px; font-family: var(--font-display); font-size: 13.5px; transition: background .18s ease, transform .18s ease, border-color .18s ease, color .18s ease; }
+html[data-theme="atelier"] .tp-mode:hover { background: var(--accent-soft); border-color: var(--line-strong); color: var(--ink); transform: translateY(-1px); }
+html[data-theme="atelier"] .tp-mode[aria-pressed="true"] { box-shadow: inset 0 -3px 0 var(--accent-hi); transform: none; }
+html[data-theme="atelier"] .tp-act, html[data-theme="atelier"] .tp-seg, html[data-theme="atelier"] .tp-none { border-radius: var(--r-pill); }
+html[data-theme="atelier"] .tp-seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+html[data-theme="atelier"] .tp-undo:hover:not(:disabled) { background: var(--surface); }
+html[data-theme="atelier"] .tp-compare { background: var(--surface); border-color: var(--line-strong); }
+html[data-theme="atelier"] .tp-compare:hover { background: var(--accent-soft); color: var(--ink); }
+html[data-theme="atelier"] .tp-compare[aria-pressed="true"] { background: var(--changed-soft); color: var(--changed-on-soft); }
+/* drafting: hairline + dashed working frame, mono caps labels, square corners. */
+html[data-theme="drafting"] .tools-panel { border-radius: 5px; }
+html[data-theme="drafting"] .tp-cell { border-radius: 5px; font-family: var(--font-mono); font-size: 10px; letter-spacing: .07em; text-transform: uppercase; }
+html[data-theme="drafting"] .tp-cell:hover:not(:disabled) { background: var(--surface-2); border-color: var(--accent); color: var(--ink); }
+html[data-theme="drafting"] .tp-cell:active:not(:disabled) { transform: translateY(1px); }
+html[data-theme="drafting"] .tp-add { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+html[data-theme="drafting"] .tp-add:hover { background: var(--accent-hi); border-color: var(--accent-hi); color: var(--accent-ink); }
+html[data-theme="drafting"] .tp-group { background: transparent; border: 1px dashed var(--line-strong); border-radius: 5px; }
+html[data-theme="drafting"] .tp-mode { border-radius: 5px; border-color: var(--line-strong); font-family: var(--font-mono); font-size: 10px; letter-spacing: .06em; text-transform: uppercase; }
+html[data-theme="drafting"] .tp-mode:hover { border-color: var(--accent); background: var(--surface); color: var(--ink); }
+html[data-theme="drafting"] .tp-mode[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-on-soft-hi); }
+html[data-theme="drafting"] .tp-act { border-radius: 5px; font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .07em; text-transform: uppercase; }
+html[data-theme="drafting"] .tp-none { border-radius: 5px; font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .07em; text-transform: uppercase; }
+html[data-theme="drafting"] .tp-seg { border-radius: 5px; }
+html[data-theme="drafting"] .tp-seg button { font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .04em; text-transform: uppercase; }
+html[data-theme="drafting"] .tp-seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-on-soft-hi); }
+html[data-theme="drafting"] .tp-seed { font-size: 10.5px; letter-spacing: .04em; text-transform: uppercase; }
+html[data-theme="drafting"] .tp-undo { font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; }
+html[data-theme="drafting"] .tp-compare { font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; border-radius: 5px; }
+/* pixel: 3px ink borders, hard offset shadows, 2px press travel, clipped corners. */
+html[data-theme="pixel"] .tools-panel {
+  border: 3px solid var(--line-strong); border-radius: 6px; box-shadow: var(--shadow); padding: 9px;
+  clip-path: polygon(0 6px, 3px 6px, 3px 3px, 6px 3px, 6px 0, calc(100% - 6px) 0, calc(100% - 6px) 3px, calc(100% - 3px) 3px, calc(100% - 3px) 6px, 100% 6px, 100% calc(100% - 6px), calc(100% - 3px) calc(100% - 6px), calc(100% - 3px) calc(100% - 3px), calc(100% - 6px) calc(100% - 3px), calc(100% - 6px) 100%, 6px 100%, 6px calc(100% - 3px), 3px calc(100% - 3px), 3px calc(100% - 6px), 0 calc(100% - 6px));
+}
+html[data-theme="pixel"] .tp-cell {
+  border: 3px solid var(--line-strong); border-radius: 6px; background: var(--surface); color: var(--ink);
+  font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .03em; box-shadow: 2px 2px 0 var(--line-strong);
+  transition: transform .08s steps(2), box-shadow .08s steps(2), background .08s;
+}
+html[data-theme="pixel"] .tp-cell:hover:not(:disabled) { background: var(--board); color: var(--ink); }
+html[data-theme="pixel"] .tp-cell:active:not(:disabled) { transform: translate(2px, 2px); box-shadow: 0 0 0 var(--line-strong); }
+html[data-theme="pixel"] .tp-add { background: var(--accent); color: var(--accent-ink); border-color: var(--line-strong); }
+html[data-theme="pixel"] .tp-add:hover { background: var(--accent-hi); color: var(--accent-ink); }
+html[data-theme="pixel"] .tp-count { background: var(--line-strong); color: var(--accent); border-radius: 2px; }
+html[data-theme="pixel"] .tp-cell:hover .tp-count { background: var(--line-strong); }
+html[data-theme="pixel"] .tp-group { border: 3px solid var(--line-strong); border-radius: 6px; box-shadow: var(--shadow-sm); background: var(--surface-2); }
+html[data-theme="pixel"] .tp-mode {
+  border: 2px solid var(--line-strong); border-radius: 4px; background: var(--surface); color: var(--ink);
+  font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .02em; box-shadow: 2px 2px 0 var(--line-strong);
+  transition: transform .08s steps(2), box-shadow .08s steps(2), background .08s;
+}
+html[data-theme="pixel"] .tp-mode:hover { background: var(--board); color: var(--ink); }
+html[data-theme="pixel"] .tp-mode:active:not(:disabled) { transform: translate(2px, 2px); box-shadow: 0 0 0 var(--line-strong); }
+html[data-theme="pixel"] .tp-mode[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--line-strong); }
+html[data-theme="pixel"] .tp-link { width: 4px; margin-left: -2px; background: var(--line-strong); }
+html[data-theme="pixel"] .tp-act {
+  border: 2px solid var(--line-strong); border-radius: 4px; box-shadow: 2px 2px 0 var(--line-strong);
+  font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .02em;
+}
+html[data-theme="pixel"] .tp-act:active:not(:disabled) { transform: translate(2px, 2px); box-shadow: 0 0 0 var(--line-strong); }
+html[data-theme="pixel"] .tp-seg { border: 0; border-radius: 4px; box-shadow: inset 0 0 0 2px var(--line-strong), 2px 2px 0 var(--line-strong); }
+html[data-theme="pixel"] .tp-seg button { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .02em; }
+html[data-theme="pixel"] .tp-seg button + button { border-left: 2px solid var(--line-strong); }
+html[data-theme="pixel"] .tp-seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+html[data-theme="pixel"] .tp-none { border: 2px dashed var(--line-strong); border-radius: 4px; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; }
+html[data-theme="pixel"] .tp-seed { font-size: 10px; text-transform: uppercase; }
+html[data-theme="pixel"] .tp-undo { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .03em; }
+html[data-theme="pixel"] .tp-compare {
+  border: 2px solid var(--line-strong); border-radius: 4px; box-shadow: 2px 2px 0 var(--line-strong);
+  font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .03em;
+}
+html[data-theme="pixel"] .tp-compare > i { border-radius: 0; }
+html[data-theme="pixel"] .tp-compare[aria-pressed="true"] { background: var(--changed); color: #ffffff; border-color: var(--line-strong); }
+/* swiss: flush hairline grid, no radius, no shadow, accent only for the active cell. */
+html[data-theme="swiss"] .tools-panel { padding: 0; gap: 0; border: 1px solid var(--ink); border-radius: 0; box-shadow: none; }
+html[data-theme="swiss"] .tp-top { gap: 0; border-bottom: 1px solid var(--line); }
+html[data-theme="swiss"] .tp-cell {
+  border: 0; border-left: 1px solid var(--line); border-radius: 0; color: var(--ink);
+  font-size: 9.5px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase;
+}
+html[data-theme="swiss"] .tp-top .tp-cell:first-child { border-left: 0; }
+html[data-theme="swiss"] .tp-cell:hover:not(:disabled) { background: var(--ink); color: var(--bg); }
+html[data-theme="swiss"] .tp-add { background: var(--accent); color: var(--accent-ink); }
+html[data-theme="swiss"] .tp-add:hover { background: var(--accent-hi); color: var(--accent-ink); }
+html[data-theme="swiss"] .tp-count { border-radius: 0; background: var(--ink); color: var(--surface); font-size: 10px; line-height: 16px; }
+html[data-theme="swiss"] .tp-cell:hover .tp-count { background: var(--surface); color: var(--ink); }
+html[data-theme="swiss"] .tp-group { padding: 0; gap: 0; border: 0; border-radius: 0; background: var(--surface); }
+html[data-theme="swiss"] .tp-quartet { gap: 0; }
+html[data-theme="swiss"] .tp-mode {
+  border: 0; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); border-radius: 0;
+  background: var(--surface); color: var(--ink); font-size: 9.5px; letter-spacing: .12em; text-transform: uppercase; font-weight: 800;
+}
+html[data-theme="swiss"] .tp-mode:nth-child(2n) { border-right: 0; }
+html[data-theme="swiss"] .tp-mode:nth-child(n+3) { border-bottom: 0; }
+html[data-theme="swiss"] .tp-mode:hover { background: var(--ink); color: var(--bg); }
+html[data-theme="swiss"] .tp-mode[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+html[data-theme="swiss"] .tp-link { display: none; }
+html[data-theme="swiss"] .tp-strip { border-top: 0; box-shadow: inset 0 1px 0 var(--line); gap: 0; }
+html[data-theme="swiss"] .tp-act { border: 0; border-radius: 0; font-size: 10px; letter-spacing: .14em; text-transform: uppercase; padding: 0 12px; }
+html[data-theme="swiss"] .tp-act:hover:not(:disabled) { background: var(--ink); color: var(--bg); }
+html[data-theme="swiss"] .tp-none { border: 0; border-radius: 0; justify-content: flex-start; padding-left: 14px; font-size: 9.5px; letter-spacing: .14em; text-transform: uppercase; }
+html[data-theme="swiss"] .tp-seg { border: 0; border-radius: 0; }
+html[data-theme="swiss"] .tp-seg button { border-radius: 0; font-size: 9.5px; letter-spacing: .1em; text-transform: uppercase; font-weight: 800; }
+html[data-theme="swiss"] .tp-seg button + button { border-left: 1px solid var(--line); }
+html[data-theme="swiss"] .tp-seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+html[data-theme="swiss"] .tp-seed { font-size: 9.5px; letter-spacing: .1em; text-transform: uppercase; padding-right: 10px; }
+html[data-theme="swiss"] .tp-foot { border-top: 1px solid var(--line); }
+html[data-theme="swiss"] .tp-undo { border-radius: 0; font-size: 9.5px; letter-spacing: .14em; text-transform: uppercase; padding-left: 14px; }
+html[data-theme="swiss"] .tp-undo:hover:not(:disabled) { background: var(--ink); color: var(--bg); }
+html[data-theme="swiss"] .tp-compare {
+  border: 0; border-left: 1px solid var(--line); border-radius: 0; height: 100%;
+  font-size: 9.5px; letter-spacing: .14em; text-transform: uppercase;
+}
+html[data-theme="swiss"] .tp-compare:hover { background: var(--surface-2); color: var(--ink); }
+html[data-theme="swiss"] .tp-compare[aria-pressed="true"] { background: var(--changed); color: #ffffff; }
+html[data-theme="swiss"] .tp-compare > i { border-radius: 0; }
+/* retro: square 2px --line-strong frames, hard offset shadows with a colour glow, press
+   travels 2px and collapses the shadow, caps labels in the display face, motion stepped via
+   --ease. The top cells stay in the body face at the legibility minimum (see the typography
+   law below): Press Start 2P at 11px is wider than the narrow Files cell allows. */
+html[data-theme="retro"] .tools-panel { border: 2px solid var(--line-strong); border-radius: 0; box-shadow: var(--shadow); }
+html[data-theme="retro"] .tp-cell {
+  border: 2px solid var(--line); border-radius: 0; background: transparent; color: var(--muted);
+  font-family: var(--font); font-size: 14px; box-shadow: 3px 3px 0 color-mix(in srgb, var(--warn) 18%, transparent);
+  transition: transform var(--m-press) var(--ease), box-shadow var(--m-press) var(--ease), background var(--m-press) var(--ease), border-color var(--m-press) var(--ease), color var(--m-press) var(--ease);
+}
+html[data-theme="retro"] .tp-cell .ic { width: 18px; height: 18px; }
+html[data-theme="retro"] .tp-cell:hover:not(:disabled) { background: var(--changed-soft); border-color: var(--changed); color: var(--changed-on-soft); box-shadow: 4px 4px 0 color-mix(in srgb, var(--changed) 35%, transparent), 0 0 12px color-mix(in srgb, var(--changed) 25%, transparent); }
+html[data-theme="retro"] .tp-cell:active:not(:disabled) { transform: translate(2px, 2px); box-shadow: 1px 1px 0 color-mix(in srgb, var(--changed) 30%, transparent); }
+html[data-theme="retro"] .tp-add { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); box-shadow: 3px 3px 0 color-mix(in srgb, var(--accent) 35%, transparent); }
+html[data-theme="retro"] .tp-add:hover:not(:disabled) { background: var(--accent-hi); border-color: var(--accent-hi); color: var(--accent-ink); box-shadow: 4px 4px 0 color-mix(in srgb, var(--accent) 50%, transparent), 0 0 12px color-mix(in srgb, var(--accent) 35%, transparent); }
+html[data-theme="retro"] .tp-add:active:not(:disabled) { box-shadow: 1px 1px 0 color-mix(in srgb, var(--accent) 35%, transparent); }
+html[data-theme="retro"] .tp-count { border-radius: 0; font-family: var(--font); font-size: 14px; }
+html[data-theme="retro"] .tp-cell:hover .tp-count { background: var(--warn); }
+html[data-theme="retro"] .tp-group { border: 2px solid var(--line-strong); border-radius: 0; }
+html[data-theme="retro"] .tp-mode {
+  border: 2px solid var(--line); border-radius: 0; background: var(--surface); color: var(--muted);
+  font-family: var(--font-display); font-size: 11px; letter-spacing: .5px; text-transform: uppercase;
+  box-shadow: 3px 3px 0 color-mix(in srgb, var(--accent) 18%, transparent);
+  transition: transform var(--m-press) var(--ease), box-shadow var(--m-press) var(--ease), background var(--m-press) var(--ease), border-color var(--m-press) var(--ease), color var(--m-press) var(--ease);
+}
+html[data-theme="retro"] .tp-mode .ic { width: 18px; height: 18px; }
+html[data-theme="retro"] .tp-mode:hover { background: var(--changed-soft); border-color: var(--changed); color: var(--changed-on-soft); box-shadow: 3px 3px 0 color-mix(in srgb, var(--changed) 30%, transparent), 0 0 10px color-mix(in srgb, var(--changed) 18%, transparent); }
+html[data-theme="retro"] .tp-mode:active:not(:disabled) { transform: translate(2px, 2px); box-shadow: 1px 1px 0 color-mix(in srgb, var(--changed) 25%, transparent); }
+html[data-theme="retro"] .tp-mode[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); box-shadow: 3px 3px 0 color-mix(in srgb, var(--accent) 40%, transparent), inset 0 -3px 0 var(--warn); }
+html[data-theme="retro"] .tp-mode[aria-pressed="true"]:hover { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+html[data-theme="retro"] .tp-link { width: 3px; margin-left: -1.5px; background: var(--line-strong); border-radius: 0; }
+html[data-theme="retro"] .tp-act {
+  border: 2px solid var(--warn); border-radius: 0; background: transparent; color: var(--warn-on-soft);
+  font-family: var(--font-display); font-size: 11px; letter-spacing: .5px; text-transform: uppercase;
+  box-shadow: 3px 3px 0 color-mix(in srgb, var(--warn) 25%, transparent);
+  transition: transform var(--m-press) var(--ease), box-shadow var(--m-press) var(--ease), background var(--m-press) var(--ease), border-color var(--m-press) var(--ease), color var(--m-press) var(--ease);
+}
+html[data-theme="retro"] .tp-act:hover:not(:disabled) { background: var(--warn-soft); border-color: var(--warn); color: var(--warn-on-soft); box-shadow: 4px 4px 0 color-mix(in srgb, var(--warn) 45%, transparent), 0 0 12px color-mix(in srgb, var(--warn) 30%, transparent); }
+html[data-theme="retro"] .tp-act:active:not(:disabled) { transform: translate(2px, 2px); box-shadow: 1px 1px 0 color-mix(in srgb, var(--warn) 25%, transparent); }
+html[data-theme="retro"] .tp-seg { border-radius: 0; background: var(--surface); box-shadow: inset 0 0 0 2px var(--warn), 3px 3px 0 color-mix(in srgb, var(--warn) 25%, transparent); }
+html[data-theme="retro"] .tp-seg button { font-family: var(--font); font-size: 16px; border-radius: 0; transition: transform var(--m-press) var(--ease), background var(--m-press) var(--ease), color var(--m-press) var(--ease); }
+html[data-theme="retro"] .tp-seg button + button { border-left: 2px solid var(--line); }
+html[data-theme="retro"] .tp-seg button:hover { background: var(--warn-soft); color: var(--ink); }
+html[data-theme="retro"] .tp-seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+html[data-theme="retro"] .tp-none { border: 2px dashed var(--line-strong); border-radius: 0; font-family: var(--font); font-size: 14px; }
+html[data-theme="retro"] .tp-seed { font-family: var(--font-mono); font-size: 14px; }
+html[data-theme="retro"] .tp-undo {
+  border: 2px solid transparent; border-radius: 0; color: var(--muted);
+  font-family: var(--font-display); font-size: 11px; letter-spacing: .5px; text-transform: uppercase;
+  transition: transform var(--m-press) var(--ease), background var(--m-press) var(--ease), border-color var(--m-press) var(--ease), color var(--m-press) var(--ease);
+}
+html[data-theme="retro"] .tp-undo:hover:not(:disabled) { background: var(--surface-2); border-color: var(--line); color: var(--ink); }
+html[data-theme="retro"] .tp-undo:active:not(:disabled) { transform: translate(2px, 2px); }
+html[data-theme="retro"] .tp-compare {
+  border: 2px solid var(--line); border-radius: 0; color: var(--muted);
+  font-family: var(--font-display); font-size: 11px; letter-spacing: .5px; text-transform: uppercase;
+  transition: transform var(--m-press) var(--ease), background var(--m-press) var(--ease), border-color var(--m-press) var(--ease), color var(--m-press) var(--ease), box-shadow var(--m-press) var(--ease);
+}
+html[data-theme="retro"] .tp-compare > i { border-radius: 0; border-width: 2px; }
+html[data-theme="retro"] .tp-compare:hover:not(:disabled) { background: none; border-color: var(--changed); color: var(--changed-on-soft); box-shadow: 0 0 10px color-mix(in srgb, var(--changed) 25%, transparent); }
+html[data-theme="retro"] .tp-compare:active:not(:disabled) { transform: translate(2px, 2px); }
+html[data-theme="retro"] .tp-compare[aria-pressed="true"] { background: var(--changed-soft); border-color: var(--changed); color: var(--changed-on-soft); text-shadow: 0 0 8px color-mix(in srgb, var(--changed) 60%, transparent); }
+html[data-theme="retro"] .tp-compare[aria-pressed="true"] > i { background: var(--changed-on-soft); border-color: var(--changed); }
+html[data-theme="retro"] .tp-compare[aria-pressed="true"]:hover { background: var(--changed-soft); border-color: var(--changed); color: var(--changed-on-soft); }
+/* state lock: a selected control keeps its fill under the pointer, in every skin */
+.tools-panel .tp-mode[aria-pressed="true"]:hover { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.tools-panel .tp-seg button[aria-pressed="true"]:hover { background: var(--accent-soft); color: var(--accent-on-soft-hi); }
+.tools-panel .tp-compare[aria-pressed="true"]:hover { background: var(--changed-soft); border-color: var(--changed); color: var(--changed-on-soft); }
+html[data-theme="atelier"] .tp-mode[aria-pressed="true"]:hover { background: var(--accent); color: var(--accent-ink); box-shadow: inset 0 -3px 0 var(--accent-hi); }
+html[data-theme="atelier"] .tp-seg button[aria-pressed="true"]:hover { background: var(--accent); color: var(--accent-ink); }
+html[data-theme="drafting"] .tp-mode[aria-pressed="true"]:hover { background: var(--accent-soft); color: var(--accent-on-soft-hi); border-color: var(--accent); }
+html[data-theme="pixel"] .tp-mode[aria-pressed="true"]:hover { background: var(--accent); color: var(--accent-ink); border-color: var(--line-strong); }
+html[data-theme="pixel"] .tp-seg button[aria-pressed="true"]:hover { background: var(--accent); color: var(--accent-ink); }
+html[data-theme="pixel"] .tp-compare[aria-pressed="true"]:hover { background: var(--changed); color: #ffffff; }
+html[data-theme="swiss"] .tp-mode[aria-pressed="true"]:hover { background: var(--accent); color: var(--accent-ink); }
+html[data-theme="swiss"] .tp-seg button[aria-pressed="true"]:hover { background: var(--accent); color: var(--accent-ink); }
+html[data-theme="swiss"] .tp-compare[aria-pressed="true"]:hover { background: var(--changed); color: #ffffff; }
+html[data-theme="retro"] .tp-mode[aria-pressed="true"]:hover { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+html[data-theme="retro"] .tp-seg button[aria-pressed="true"]:hover { background: var(--accent); color: var(--accent-ink); }
+html[data-theme="retro"] .tp-compare[aria-pressed="true"]:hover { background: var(--changed-soft); border-color: var(--changed); color: var(--changed-on-soft); }
+
+/* ---------- panels & modals: per-theme laws (P5). Component geometry lives in panels.css /
+   modals.css with semantic tokens; only each theme's treatment of buttons, fields, the memory
+   meter, the dropzone, the drawer and the modal frame lives here. A disabled primary steps back
+   neutral in every theme (the base rule in modals.css, re-asserted where a theme adds chrome). ---------- */
+/* atelier: soft lift on hover, sink on press, the bevel foot on primary and danger, pill-ish
+   controls, soft round meter, green-soft selected row with an inset bar. */
+html[data-theme="atelier"] .btn { border-radius: var(--r-ctl); transition: transform .18s ease, background .2s ease, border-color .2s ease, color .2s ease; }
+html[data-theme="atelier"] .btn:hover:not(:disabled) { transform: translateY(-1px); }
+html[data-theme="atelier"] .btn:active:not(:disabled) { transform: translateY(1px); }
+html[data-theme="atelier"] .btn.primary { box-shadow: inset 0 -3px 0 var(--accent-hi); }
+html[data-theme="atelier"] .btn.danger:not(.quiet) { box-shadow: inset 0 -3px 0 color-mix(in srgb, var(--danger) 65%, black); }
+html[data-theme="atelier"] .icon-btn { transition: background .18s ease, color .18s ease, transform .18s ease; }
+html[data-theme="atelier"] .icon-btn:active:not(:disabled) { transform: translateY(1px); }
+html[data-theme="atelier"] .tile-btn { transition: background .18s ease, border-color .18s ease, transform .18s ease; }
+html[data-theme="atelier"] .tile-btn:hover { transform: translateY(-1px); }
+html[data-theme="atelier"] .tile-btn:active { transform: translateY(1px); }
+html[data-theme="atelier"] .drawer-sort { border-radius: var(--r-pill); transition: background .18s ease, border-color .18s ease, transform .18s ease; }
+html[data-theme="atelier"] .drawer-sort:hover { transform: translateY(-1px); }
+html[data-theme="atelier"] .drawer-sort:active { transform: translateY(1px); }
+html[data-theme="atelier"] .field:focus { outline: 3px solid var(--focus); outline-offset: 0; border-color: var(--accent); }
+html[data-theme="atelier"] .memory-bar { height: 8px; border-radius: var(--r-pill); }
+html[data-theme="atelier"] .memory-bar::-webkit-progress-bar, html[data-theme="atelier"] .memory-bar::-webkit-progress-value { border-radius: var(--r-pill); }
+html[data-theme="atelier"] .panel li.is-selected { box-shadow: inset 3px 0 0 var(--accent); }
+html[data-theme="atelier"] kbd { border-radius: 6px; }
+/* drafting: hairlines and mono labels, hover steps the surface and takes an amber edge, press is a
+   1px step down, the spinner turns in square steps, the meter is a thin ruled bar with a mono
+   value, and the dropzone carries corner ticks. */
+html[data-theme="drafting"] .btn { font-family: var(--font-mono); font-size: 12px; letter-spacing: .04em; border-radius: var(--r-ctl); transition: background .12s linear, border-color .12s linear, color .12s linear, transform .12s linear; }
+html[data-theme="drafting"] .btn:hover:not(:disabled) { background: var(--surface-2); border-color: var(--accent); color: var(--ink); }
+html[data-theme="drafting"] .btn.primary:hover:not(:disabled) { background: var(--accent-hi); border-color: var(--accent-hi); color: var(--accent-ink); }
+html[data-theme="drafting"] .btn.danger:hover:not(:disabled) { background: var(--danger-soft); border-color: var(--danger); color: var(--danger-on-soft); }
+html[data-theme="drafting"] .btn.quiet:hover:not(:disabled) { border-color: transparent; }
+html[data-theme="drafting"] .btn:active:not(:disabled) { transform: translateY(1px); }
+html[data-theme="drafting"] .icon-btn { border-radius: var(--r-ctl); transition: background .12s linear, border-color .12s linear, color .12s linear, transform .12s linear; }
+html[data-theme="drafting"] .icon-btn:hover:not(:disabled) { background: var(--surface-2); border-color: var(--accent); color: var(--ink); }
+html[data-theme="drafting"] .icon-btn.danger:hover:not(:disabled) { background: var(--danger-soft); border-color: var(--danger); color: var(--danger-on-soft); }
+html[data-theme="drafting"] .icon-btn:active:not(:disabled) { transform: translateY(1px); }
+html[data-theme="drafting"] .tile-btn { border-radius: var(--r-ctl); transition: background .12s linear, border-color .12s linear, transform .12s linear; }
+html[data-theme="drafting"] .tile-btn:hover { background: var(--surface-2); border-color: var(--accent); }
+html[data-theme="drafting"] .tile-btn:active { transform: translateY(1px); }
+html[data-theme="drafting"] .drawer-sort { border-radius: var(--r-ctl); font-family: var(--font-mono); font-size: 12px; letter-spacing: .04em; }
+html[data-theme="drafting"] .drawer-sort:active { transform: translateY(1px); }
+html[data-theme="drafting"] .spinner { border-radius: 0; animation: spin .8s steps(8) infinite; }
+html[data-theme="drafting"] .field:focus { outline: 2px solid var(--focus); outline-offset: 1px; border-color: var(--accent); }
+html[data-theme="drafting"] .memory-bar { height: 4px; border-radius: 2px; }
+html[data-theme="drafting"] .memory-bar::-webkit-progress-bar, html[data-theme="drafting"] .memory-bar::-webkit-progress-value, html[data-theme="drafting"] .memory-bar::-moz-progress-bar { border-radius: 2px; }
+html[data-theme="drafting"] .memory-value { font-family: var(--font-mono); }
+html[data-theme="drafting"] .panel { border-color: var(--line-strong); box-shadow: var(--shadow-sm); }
+html[data-theme="drafting"] .panel li.is-selected { box-shadow: inset 3px 0 0 var(--accent); }
+html[data-theme="drafting"] .dropzone::before, html[data-theme="drafting"] .dropzone::after { content: ""; position: absolute; width: 10px; height: 10px; pointer-events: none; }
+html[data-theme="drafting"] .dropzone::before { top: -1px; left: -1px; border-top: 2px solid var(--accent); border-left: 2px solid var(--accent); }
+html[data-theme="drafting"] .dropzone::after { bottom: -1px; right: -1px; border-bottom: 2px solid var(--accent); border-right: 2px solid var(--accent); }
+html[data-theme="drafting"] kbd { border-radius: 2px; border-bottom-width: 1px; font-family: var(--font-mono); }
+html[data-theme="drafting"] .error { border-radius: 2px; }
+/* pixel: 3px ink borders and hard offset shadows everywhere, press sinks into the shadow, square
+   blocky spinner, stepped clip corners on the tile buttons, dropzone and drawer — with an inset
+   ring for focus there, since an outside outline would be clipped away. The meter is ten blocks. */
+html[data-theme="pixel"] .btn:not(.quiet) { border: 3px solid var(--line-strong); border-radius: 6px; box-shadow: 3px 3px 0 var(--line-strong); font-weight: 800; transition: transform .08s steps(2), box-shadow .08s steps(2), background .08s; }
+html[data-theme="pixel"] .btn:not(.quiet):hover:not(:disabled) { background: var(--accent-hi); }
+html[data-theme="pixel"] .btn:not(.quiet):active:not(:disabled) { transform: translate(2px, 2px); box-shadow: none; }
+html[data-theme="pixel"] .btn.primary { background: var(--accent); border-color: var(--line-strong); color: var(--accent-ink); }
+html[data-theme="pixel"] .btn.danger:not(.quiet) { background: var(--surface); color: var(--danger-on-soft); border-color: var(--line-strong); }
+html[data-theme="pixel"] .btn.danger:not(.quiet):hover:not(:disabled) { background: var(--danger-soft); }
+html[data-theme="pixel"] .btn.quiet:hover:not(:disabled) { background: var(--accent-soft); border-color: transparent; color: var(--ink); }
+html[data-theme="pixel"] .btn.danger.quiet { color: var(--danger-on-soft); }
+html[data-theme="pixel"] .btn.danger.quiet:hover:not(:disabled) { background: var(--danger-soft); color: var(--danger-on-soft); }
+html[data-theme="pixel"] .btn:disabled { box-shadow: none; }
+html[data-theme="pixel"] .btn.primary:disabled { background: var(--surface-2); border-color: var(--line-strong); color: var(--faint); }
+html[data-theme="pixel"] .icon-btn { border: 3px solid var(--line-strong); border-radius: 6px; box-shadow: 2px 2px 0 var(--line-strong); background: var(--surface); color: var(--ink); transition: transform .08s steps(2), box-shadow .08s steps(2), background .08s, color .08s; }
+html[data-theme="pixel"] .icon-btn:hover:not(:disabled) { background: var(--accent); color: var(--accent-ink); }
+html[data-theme="pixel"] .icon-btn.danger:hover:not(:disabled) { background: var(--danger-soft); color: var(--danger-on-soft); }
+html[data-theme="pixel"] .icon-btn:active:not(:disabled) { transform: translate(2px, 2px); box-shadow: none; }
+html[data-theme="pixel"] .icon-btn:disabled { box-shadow: none; }
+html[data-theme="pixel"] .tile-btn { border: 3px solid var(--line-strong); border-radius: 6px; box-shadow: var(--shadow-sm); background: var(--surface-2); transition: transform .08s steps(2), box-shadow .08s steps(2), background .08s; clip-path: polygon(0 3px, 3px 3px, 3px 0, calc(100% - 3px) 0, calc(100% - 3px) 3px, 100% 3px, 100% calc(100% - 3px), calc(100% - 3px) calc(100% - 3px), calc(100% - 3px) 100%, 3px 100%, 3px calc(100% - 3px), 0 calc(100% - 3px)); }
+html[data-theme="pixel"] .tile-btn:hover { background: var(--accent-soft); border-color: var(--line-strong); }
+html[data-theme="pixel"] .tile-btn:active { transform: translate(2px, 2px); box-shadow: none; }
+html[data-theme="pixel"] .tile-btn:focus-visible, html[data-theme="pixel"] .dropzone:focus-visible { outline: none; box-shadow: 3px 3px 0 var(--line-strong), inset 0 0 0 3px var(--focus); }
+html[data-theme="pixel"] .drawer-sort { border: 3px solid var(--line-strong); border-radius: 6px; box-shadow: 2px 2px 0 var(--line-strong); transition: transform .08s steps(2), box-shadow .08s steps(2), background .08s; }
+html[data-theme="pixel"] .drawer-sort:hover { background: var(--accent-hi); border-color: var(--line-strong); color: var(--accent-ink); }
+html[data-theme="pixel"] .drawer-sort:active { transform: translate(2px, 2px); box-shadow: none; }
+html[data-theme="pixel"] .panel-undo { border: 3px solid var(--line-strong); box-shadow: 2px 2px 0 var(--line-strong); transition: transform .08s steps(2), box-shadow .08s steps(2), background .08s; }
+html[data-theme="pixel"] .panel-undo:active { transform: translate(2px, 2px); box-shadow: none; }
+html[data-theme="pixel"] .spinner { border-radius: 0; border-width: 3px; animation: spin .8s steps(8) infinite; }
+html[data-theme="pixel"] .field { border: 3px solid var(--line-strong); border-radius: 6px; background: var(--surface); }
+html[data-theme="pixel"] .field:focus { outline: 3px solid var(--focus); outline-offset: 1px; border-color: var(--line-strong); }
+html[data-theme="pixel"] kbd { border: 2px solid var(--line-strong); border-radius: 4px; box-shadow: 0 3px 0 var(--line-strong); }
+html[data-theme="pixel"] .error { border: 3px solid var(--line-strong); border-radius: 6px; box-shadow: var(--shadow-sm); }
+html[data-theme="pixel"] .mem-blocks { display: flex; gap: 4px; }
+html[data-theme="pixel"] .mem-blocks i { flex: 1; height: 14px; border: 2px solid var(--line-strong); background: var(--surface-2); }
+html[data-theme="pixel"] .mem-blocks i.is-on { background: var(--ok); }
+html[data-theme="pixel"] .memory.tone-warn .mem-blocks i.is-on { background: var(--warn); }
+html[data-theme="pixel"] .memory.tone-danger .mem-blocks i.is-on { background: var(--danger); }
+html[data-theme="pixel"] .panel { border: 3px solid var(--line-strong); box-shadow: var(--shadow); clip-path: polygon(0 6px, 3px 6px, 3px 3px, 6px 3px, 6px 0, calc(100% - 6px) 0, calc(100% - 6px) 3px, calc(100% - 3px) 3px, calc(100% - 3px) 6px, 100% 6px, 100% calc(100% - 6px), calc(100% - 3px) calc(100% - 6px), calc(100% - 3px) calc(100% - 3px), calc(100% - 6px) calc(100% - 3px), calc(100% - 6px) 100%, 6px 100%, 6px calc(100% - 3px), 3px calc(100% - 3px), 3px calc(100% - 6px), 0 calc(100% - 6px)); }
+html[data-theme="pixel"] .modal, html[data-theme="pixel"] .confirm-card { border: 3px solid var(--line-strong); }
+html[data-theme="pixel"] .panel li.is-selected { box-shadow: inset 0 0 0 3px var(--line-strong); }
+html[data-theme="pixel"] .panel-thumb.is-loading { background-color: var(--accent-soft); }
+html[data-theme="pixel"] .dropzone { border: 3px dashed var(--line-strong); border-radius: 6px; box-shadow: var(--shadow-sm); clip-path: polygon(0 3px, 3px 3px, 3px 0, calc(100% - 3px) 0, calc(100% - 3px) 3px, 100% 3px, 100% calc(100% - 3px), calc(100% - 3px) calc(100% - 3px), calc(100% - 3px) 100%, 3px 100%, 3px calc(100% - 3px), 0 calc(100% - 3px)); }
+html[data-theme="pixel"] .dropzone:hover, html[data-theme="pixel"] .dropzone.is-over { border-color: var(--line-strong); background: var(--accent-soft); color: var(--ink); }
+/* swiss: square and shadowless, hover inverts instantly, press does nothing, danger is a red
+   border and text, the meter is a thin rule (ink fill through the tone vars), the selected row
+   takes a red bar and a bold name. */
+html[data-theme="swiss"] .btn { border-radius: 0; box-shadow: none; transition: background .06s linear, color .06s linear, border-color .06s linear; }
+html[data-theme="swiss"] .btn:hover:not(:disabled) { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+html[data-theme="swiss"] .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+html[data-theme="swiss"] .btn.primary:hover:not(:disabled) { background: var(--accent-hi); border-color: var(--accent-hi); color: var(--accent-ink); }
+html[data-theme="swiss"] .btn.danger { background: none; border-color: var(--danger); color: var(--danger-on-soft); }
+html[data-theme="swiss"] .btn.danger:hover:not(:disabled) { background: var(--danger-soft); border-color: var(--danger); color: var(--danger-on-soft); }
+html[data-theme="swiss"] .btn.quiet:hover:not(:disabled) { background: var(--surface-2); border-color: transparent; color: var(--ink); }
+html[data-theme="swiss"] .btn.danger.quiet { border-color: transparent; background: none; color: var(--danger-on-soft); }
+html[data-theme="swiss"] .btn.danger.quiet:hover:not(:disabled) { background: var(--danger-soft); border-color: transparent; color: var(--danger-on-soft); }
+html[data-theme="swiss"] .btn:active:not(:disabled) { transform: none; }
+html[data-theme="swiss"] .icon-btn { border-radius: 0; box-shadow: none; transition: background .06s linear, border-color .06s linear, color .06s linear; }
+html[data-theme="swiss"] .icon-btn:hover:not(:disabled) { background: var(--surface-2); border-color: var(--ink); color: var(--ink); }
+html[data-theme="swiss"] .icon-btn.danger:hover:not(:disabled) { background: var(--danger-soft); border-color: var(--danger); color: var(--danger-on-soft); }
+html[data-theme="swiss"] .icon-btn:active:not(:disabled) { transform: none; }
+html[data-theme="swiss"] .tile-btn { border-radius: 0; box-shadow: none; border-color: var(--ink); transition: background .06s linear, color .06s linear; }
+html[data-theme="swiss"] .tile-btn:hover { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+html[data-theme="swiss"] .tile-btn:hover .ic { color: var(--bg); }
+html[data-theme="swiss"] .tile-btn:active { transform: none; }
+html[data-theme="swiss"] .drawer-sort { border-radius: 0; box-shadow: none; border-color: var(--ink); transition: background .06s linear, color .06s linear; }
+html[data-theme="swiss"] .drawer-sort:hover { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+html[data-theme="swiss"] .drawer-sort:active { transform: none; }
+html[data-theme="swiss"] .spinner { border-radius: 0; border-color: var(--line-strong); border-top-color: var(--accent); }
+html[data-theme="swiss"] .field { border-radius: 0; }
+html[data-theme="swiss"] .field:focus { outline-color: var(--focus); border-color: var(--line-strong); }
+html[data-theme="swiss"] kbd { border-radius: 0; border-bottom-width: 1px; }
+html[data-theme="swiss"] .error { border-radius: 0; border-color: var(--danger); }
+html[data-theme="swiss"] .memory-bar { height: 3px; border-radius: 0; background: var(--line); }
+html[data-theme="swiss"] .memory-bar::-webkit-progress-bar { background: var(--line); border-radius: 0; }
+html[data-theme="swiss"] .memory-bar::-webkit-progress-value, html[data-theme="swiss"] .memory-bar::-moz-progress-bar { border-radius: 0; }
+html[data-theme="swiss"] .panel, html[data-theme="swiss"] .modal, html[data-theme="swiss"] .confirm-card { border-color: var(--line-strong); box-shadow: none; }
+html[data-theme="swiss"] .panel-undo { border-color: var(--ink); border-radius: 0; }
+html[data-theme="swiss"] .panel li.is-selected { box-shadow: inset 4px 0 0 var(--accent); }
+html[data-theme="swiss"] .panel li.is-selected .panel-title { font-weight: 800; }
+html[data-theme="swiss"] .dropzone { border: 1px dashed var(--line-strong); border-radius: 0; box-shadow: none; }
+html[data-theme="swiss"] .dropzone:hover, html[data-theme="swiss"] .dropzone.is-over { border-color: var(--ink); background: var(--surface-2); color: var(--ink); }
+
+/* retro: square 2px frames and hard shadows everywhere, pink focus edge, caps display headings,
+   press travels 2px into the shadow, spinner steps in squares. */
+html[data-theme="retro"] .btn { border: 2px solid var(--line-strong); border-radius: 0; box-shadow: 3px 3px 0 color-mix(in srgb, var(--accent) 25%, transparent); transition: transform var(--m-press) var(--ease), box-shadow var(--m-press) var(--ease), background var(--m-press) var(--ease), border-color var(--m-press) var(--ease), color var(--m-press) var(--ease); }
+html[data-theme="retro"] .btn:hover:not(:disabled) { background: var(--changed-soft); border-color: var(--changed); color: var(--changed-on-soft); }
+html[data-theme="retro"] .btn:active:not(:disabled) { transform: translate(2px, 2px); box-shadow: 1px 1px 0 color-mix(in srgb, var(--accent) 25%, transparent); }
+html[data-theme="retro"] .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+html[data-theme="retro"] .btn.primary:hover:not(:disabled) { background: var(--accent-hi); border-color: var(--accent-hi); color: var(--accent-ink); }
+html[data-theme="retro"] .btn.danger:not(.quiet) { background: var(--surface); border-color: var(--danger); color: var(--danger-on-soft); box-shadow: 3px 3px 0 color-mix(in srgb, var(--danger) 30%, transparent); }
+html[data-theme="retro"] .btn.danger:not(.quiet):hover:not(:disabled) { background: var(--danger-soft); border-color: var(--danger); color: var(--danger-on-soft); }
+html[data-theme="retro"] .btn.quiet { border-color: transparent; box-shadow: none; }
+html[data-theme="retro"] .btn.quiet:hover:not(:disabled) { background: var(--surface-2); border-color: transparent; color: var(--ink); }
+html[data-theme="retro"] .btn.danger.quiet { border-color: transparent; background: none; color: var(--danger-on-soft); box-shadow: none; }
+html[data-theme="retro"] .btn.danger.quiet:hover:not(:disabled) { background: var(--danger-soft); border-color: transparent; color: var(--danger-on-soft); }
+html[data-theme="retro"] .btn:disabled { box-shadow: none; }
+html[data-theme="retro"] .btn.primary:disabled { background: var(--surface-2); border-color: var(--line-strong); color: var(--faint); }
+html[data-theme="retro"] .icon-btn { border: 2px solid var(--line-strong); border-radius: 0; box-shadow: 2px 2px 0 color-mix(in srgb, var(--accent) 25%, transparent); background: var(--surface); color: var(--ink); transition: transform var(--m-press) var(--ease), box-shadow var(--m-press) var(--ease), background var(--m-press) var(--ease), color var(--m-press) var(--ease); }
+html[data-theme="retro"] .icon-btn:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+html[data-theme="retro"] .icon-btn.danger:hover:not(:disabled) { background: var(--danger-soft); border-color: var(--danger); color: var(--danger-on-soft); }
+html[data-theme="retro"] .icon-btn:active:not(:disabled) { transform: translate(2px, 2px); box-shadow: none; }
+html[data-theme="retro"] .icon-btn:disabled { box-shadow: none; }
+html[data-theme="retro"] .tile-btn { border: 2px solid var(--line-strong); border-radius: 0; box-shadow: var(--shadow-sm); background: var(--surface); transition: transform var(--m-press) var(--ease), box-shadow var(--m-press) var(--ease), background var(--m-press) var(--ease), border-color var(--m-press) var(--ease); }
+html[data-theme="retro"] .tile-btn:hover { background: var(--changed-soft); border-color: var(--changed); }
+html[data-theme="retro"] .tile-btn:active { transform: translate(2px, 2px); box-shadow: none; }
+html[data-theme="retro"] .drawer-sort { border: 2px solid var(--line-strong); border-radius: 0; box-shadow: 2px 2px 0 color-mix(in srgb, var(--accent) 25%, transparent); transition: transform var(--m-press) var(--ease), box-shadow var(--m-press) var(--ease), background var(--m-press) var(--ease), color var(--m-press) var(--ease); }
+html[data-theme="retro"] .drawer-sort:hover { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+html[data-theme="retro"] .drawer-sort:active { transform: translate(2px, 2px); box-shadow: none; }
+html[data-theme="retro"] .panel-undo { border: 2px solid var(--line-strong); border-radius: 0; box-shadow: 2px 2px 0 color-mix(in srgb, var(--accent) 25%, transparent); transition: transform var(--m-press) var(--ease), box-shadow var(--m-press) var(--ease), background var(--m-press) var(--ease); }
+html[data-theme="retro"] .panel-undo:active { transform: translate(2px, 2px); box-shadow: none; }
+html[data-theme="retro"] .panel-clear { border-radius: 0; }
+html[data-theme="retro"] .spinner { border-radius: 0; border-width: 3px; animation: spin .8s steps(8) infinite; }
+html[data-theme="retro"] .field { border: 2px solid var(--line-strong); border-radius: 0; background: var(--surface); }
+html[data-theme="retro"] .field:focus { outline: 2px solid var(--focus); outline-offset: 1px; border-color: var(--accent); }
+html[data-theme="retro"] .modal-title { font-family: var(--font-display); font-size: 11px; letter-spacing: .5px; line-height: 1.5; text-transform: uppercase; color: var(--accent); text-shadow: 0 0 8px color-mix(in srgb, var(--accent) 40%, transparent); }
+html[data-theme="retro"] .confirm-card strong { font-family: var(--font-display); font-size: 11px; letter-spacing: .5px; line-height: 1.5; text-transform: uppercase; }
+html[data-theme="retro"] .panel-head h2 { font-family: var(--font-display); font-size: 11px; letter-spacing: .5px; text-transform: uppercase; }
+html[data-theme="retro"] .panel-head h2 span { font-family: var(--font); font-size: 14px; letter-spacing: 0; text-transform: none; border-radius: 0; }
+html[data-theme="retro"] .panel { border: 2px solid var(--line-strong); box-shadow: var(--shadow); }
+html[data-theme="retro"] .modal, html[data-theme="retro"] .confirm-card { border: 2px solid var(--line-strong); box-shadow: var(--shadow); }
+html[data-theme="retro"] .panel li.is-selected { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--line-strong); }
+html[data-theme="retro"] .panel-thumb.is-loading { background-color: var(--accent-soft); }
+html[data-theme="retro"] .dropzone { border: 2px dashed var(--line-strong); border-radius: 0; box-shadow: var(--shadow-sm); }
+html[data-theme="retro"] .dropzone:hover, html[data-theme="retro"] .dropzone.is-over { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
+html[data-theme="retro"] kbd { border-radius: 0; box-shadow: 0 2px 0 var(--line-strong); font-family: var(--font-mono); }
+html[data-theme="retro"] .error { border: 2px solid var(--danger); border-radius: 0; }
+html[data-theme="retro"] .memory-bar { height: 6px; border-radius: 0; }
+html[data-theme="retro"] .memory-bar::-webkit-progress-bar, html[data-theme="retro"] .memory-bar::-webkit-progress-value, html[data-theme="retro"] .memory-bar::-moz-progress-bar { border-radius: 0; }
+
+/* ---------- board & status: per-theme laws (P6). Geometry and state live in board.css / arttile.css
+   with semantic tokens; only each theme's treatment of loading tiles, grips, the name tag, rulers
+   (opacity comes from the token blocks), the empty state, status plates and the zoom chip lives
+   here. Arts stay borderless in every theme — these rules never touch .art-tile's own box. ---------- */
+/* loading tiles: atelier keeps the light sweep (the one decorative gradient; the arttile.css base
+   swept ::after with the sweep keyframes, restated here so the law is per-theme). Drafting hatches
+   with no motion, pixel blinks a checkerboard in hard steps, swiss is a flat fill plus its label.
+   The tokens.css reduced-motion rule (!important) still collapses every animation to a still tint
+   in all four, and the swiss label (not animated) stays visible there. */
+html[data-theme="atelier"] .art-tile.loading::after {
+  background: linear-gradient(100deg, transparent 25%, color-mix(in srgb, var(--ink) 8%, transparent) 50%, transparent 75%);
+  animation: sweep 1.4s ease-in-out infinite;
+}
+html[data-theme="drafting"] .art-tile.loading { background: var(--surface-2); }
+html[data-theme="drafting"] .art-tile.loading::after {
+  animation: none;
+  background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--line-strong) 45%, transparent) 0 1px, transparent 1px 7px);
+}
+html[data-theme="pixel"] .art-tile.loading { background: var(--surface-2); }
+html[data-theme="pixel"] .art-tile.loading::after {
+  background-image: repeating-conic-gradient(color-mix(in srgb, var(--accent) 55%, transparent) 0% 25%, transparent 0% 50%);
+  background-size: 18px 18px;
+  animation: p6-pixel-load .6s steps(1, end) infinite alternate;
+}
+@keyframes p6-pixel-load { from { opacity: 1; } to { opacity: .35; } }
+html[data-theme="swiss"] .art-tile.loading { background: var(--surface-2); }
+html[data-theme="swiss"] .art-tile.loading::after { display: none; }
+html[data-theme="swiss"] .art-tile.loading .loading-label {
+  display: block; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap;
+  color: var(--muted);
+}
+/* resize grips: atelier corner brackets with a soft radius, drafting square L-ticks, pixel filled
+   blocks in ink, swiss square outlines. The touch widths in board.css stay the thicker variant;
+   the pixel/swiss overrides below re-square every side on both mouse and touch handles. */
+html[data-theme="atelier"] .resize-handle { border-color: var(--accent); }
+html[data-theme="atelier"] .resize-handle.touch { border-color: var(--accent-hi); }
+html[data-theme="atelier"] .resize-handle[data-corner="tl"] { border-top-left-radius: 5px; }
+html[data-theme="atelier"] .resize-handle[data-corner="tr"] { border-top-right-radius: 5px; }
+html[data-theme="atelier"] .resize-handle[data-corner="bl"] { border-bottom-left-radius: 5px; }
+html[data-theme="atelier"] .resize-handle[data-corner="br"] { border-bottom-right-radius: 5px; }
+html[data-theme="drafting"] .resize-handle { border-color: var(--focus); border-radius: 0; }
+html[data-theme="drafting"] .resize-handle.touch { border-color: var(--focus); }
+html[data-theme="pixel"] .resize-handle[data-corner] { background: var(--accent); border: 3px solid var(--line-strong); border-radius: 0; }
+html[data-theme="pixel"] .resize-handle.touch[data-corner] { border-width: 4px; }
+html[data-theme="swiss"] .resize-handle[data-corner] { background: var(--surface); border: 2px solid var(--ink); border-radius: 0; }
+html[data-theme="swiss"] .resize-handle.touch[data-corner] { border-width: 3px; border-color: var(--accent); }
+/* name tag (name · width × height, set by Board): atelier soft pill, drafting hairline mono,
+   pixel chunky hard-shadow block, swiss square ink plate. */
+html[data-theme="atelier"] .name-tag { border-radius: var(--r-pill); border-color: var(--line-strong); box-shadow: var(--shadow-sm); }
+html[data-theme="drafting"] .name-tag { border-radius: var(--r-card); border: 1px solid var(--line-strong); box-shadow: none; font-family: var(--font-mono); font-size: 11px; letter-spacing: .02em; }
+html[data-theme="pixel"] .name-tag { border: 3px solid var(--line-strong); border-radius: 6px; box-shadow: var(--shadow-sm); background: var(--accent); color: var(--accent-ink); font-weight: 800; }
+html[data-theme="swiss"] .name-tag { border: 1px solid var(--ink); border-radius: 0; box-shadow: none; background: var(--ink); color: var(--bg); }
+/* empty state: the wordmark lives only here, styled per theme without touching the DOM (swiss can
+   only lowercase, as its red period would need markup). The Add button carries .btn.primary, so the
+   P5 button laws above already dress it. */
+html[data-theme="atelier"] .board-empty .wordmark { font-family: var(--font-display); color: var(--ink); }
+html[data-theme="atelier"] .empty-hints li { border-radius: var(--r-pill); background: var(--surface); border-color: var(--line); box-shadow: var(--shadow-sm); }
+html[data-theme="drafting"] .board-empty .wordmark { font-family: var(--font-mono); letter-spacing: .08em; color: var(--accent); }
+/* drafting-light: the amber --accent (#ee9b00) is ~2.09:1 on the light --board, failing even
+   large-text contrast; the darkened amber on-soft-hi token (#5f3800) is ~9.48:1 there. Dark
+   keeps --accent above, which reads fine on the dark board. */
+html[data-theme="drafting"][data-mode="light"] .board-empty .wordmark { color: var(--accent-on-soft-hi); }
+html[data-theme="drafting"] .empty-hints li { border-radius: 2px; font-family: var(--font-mono); letter-spacing: .03em; background: var(--surface); }
+html[data-theme="pixel"] .board-empty .wordmark { font-family: var(--font-display); color: var(--ink); text-shadow: 3px 3px 0 var(--accent); }
+html[data-theme="pixel"] .empty-hints li { border: 2px solid var(--line-strong); border-radius: 4px; box-shadow: var(--shadow-sm); background: var(--surface); color: var(--ink); }
+html[data-theme="swiss"] .board-empty .wordmark { font-family: var(--font-display); color: var(--ink); text-transform: lowercase; letter-spacing: -.03em; font-weight: 800; }
+html[data-theme="swiss"] .empty-hints li { border-radius: 0; border: 1px solid var(--line-strong); background: var(--surface); box-shadow: none; }
+/* status family: one plate per message; atelier soft on its card radius, drafting hairline square,
+   pixel 3px ink with a hard shadow and stepped clip corners, swiss square and shadowless. Icon
+   tones stay token-driven in board.css; the undo prompt's compact primary follows the .btn laws. */
+html[data-theme="atelier"] .status-plate { border: 1px solid var(--line-strong); border-radius: var(--r-card); box-shadow: var(--shadow); }
+html[data-theme="drafting"] .status-plate { border: 1px solid var(--line-strong); border-radius: var(--r-card); box-shadow: var(--shadow-sm); }
+html[data-theme="drafting"] .status-icon { border-radius: 2px; }
+html[data-theme="pixel"] .status-plate {
+  border: 3px solid var(--line-strong); border-radius: 6px; box-shadow: var(--shadow-sm);
+  clip-path: polygon(0 6px, 3px 6px, 3px 3px, 6px 3px, 6px 0, calc(100% - 6px) 0, calc(100% - 6px) 3px, calc(100% - 3px) 3px, calc(100% - 3px) 6px, 100% 6px, 100% calc(100% - 6px), calc(100% - 3px) calc(100% - 6px), calc(100% - 3px) calc(100% - 3px), calc(100% - 6px) calc(100% - 3px), calc(100% - 6px) 100%, 6px 100%, 6px calc(100% - 3px), 3px calc(100% - 3px), 3px calc(100% - 6px), 0 calc(100% - 6px));
+}
+html[data-theme="pixel"] .status-icon { border: 2px solid var(--line-strong); border-radius: 4px; }
+html[data-theme="swiss"] .status-plate { border: 1px solid var(--line-strong); border-radius: 0; box-shadow: none; }
+html[data-theme="swiss"] .status-icon { border-radius: 0; }
+/* zoom chip: per-theme dress on the same reset-only control. */
+html[data-theme="atelier"] .zoom-reset { border-radius: var(--r-pill); box-shadow: var(--shadow-sm); }
+html[data-theme="drafting"] .zoom-reset { font-family: var(--font-mono); letter-spacing: .04em; border-radius: var(--r-card); }
+html[data-theme="pixel"] .zoom-reset { border: 3px solid var(--line-strong); border-radius: 6px; box-shadow: var(--shadow-sm); font-weight: 800; color: var(--ink); }
+html[data-theme="swiss"] .zoom-reset { border-radius: 0; box-shadow: none; border-color: var(--line-strong); }
+/* retro: flat accent loading (no sweep/hatch), filled pixel grip blocks, square mono name tag,
+   RGB-split wordmark with a blinking cursor, square hard-shadow status plates and zoom chip. */
+html[data-theme="retro"] .art-tile.loading { background: var(--accent-soft); }
+html[data-theme="retro"] .art-tile.loading::after { display: none; }
+html[data-theme="retro"] .resize-handle[data-corner] { background: var(--accent); border: 3px solid var(--line-strong); border-radius: 0; }
+html[data-theme="retro"] .resize-handle.touch[data-corner] { border-width: 4px; }
+html[data-theme="retro"] .name-tag { border: 2px solid var(--line-strong); border-radius: 0; box-shadow: var(--shadow-sm); font-family: var(--font-mono); }
+html[data-theme="retro"] .board-empty .wordmark {
+  font-family: var(--font-display); font-size: 26px; letter-spacing: .5px; text-transform: uppercase; color: var(--ink);
+  text-shadow: 2px 0 var(--changed), -2px 0 var(--accent);
+}
+html[data-theme="retro"] .board-empty .wordmark::after { content: "_"; color: var(--ok-on-soft); animation: crt-blink 1s step-end infinite; }
+@keyframes crt-blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
+html[data-theme="retro"] .board-empty strong { font-family: var(--font-display); font-size: 11px; letter-spacing: .5px; text-transform: uppercase; }
+html[data-theme="retro"] .empty-hints li { border: 2px solid var(--line-strong); border-radius: 0; background: var(--surface); box-shadow: var(--shadow-sm); }
+html[data-theme="retro"] .status-plate { border: 2px solid var(--line-strong); border-radius: 0; box-shadow: var(--shadow-sm); }
+html[data-theme="retro"] .status-icon { border: 2px solid var(--line-strong); border-radius: 0; }
+html[data-theme="retro"] .zoom-reset { border: 2px solid var(--line-strong); border-radius: 0; box-shadow: var(--shadow-sm); color: var(--muted); }
+html[data-theme="retro"] .zoom-reset:hover { border-color: var(--changed); color: var(--ink); }
+html[data-theme="retro"] .handle-bar { border-radius: 0; }
+
+/* ---------- retro typography law (legibility): VT323 is an ~18-20px optical face, so retro
+   raises text sizes only — body text to at least 14px, caps labels in Press Start 2P at 11px
+   (set with their laws above). Box heights are untouched, so the 44px geometry stays as built;
+   every raised label was checked against its fixed box (one word, first name, or wrapping). ---------- */
+html[data-theme="retro"] .btn { font-family: var(--font); font-size: 16px; }
+html[data-theme="retro"] .drawer-sort { font-family: var(--font); font-size: 14px; }
+html[data-theme="retro"] .panel-undo, html[data-theme="retro"] .panel-clear { font-size: 14px; }
+html[data-theme="retro"] .panel-title { font-size: 14px; }
+html[data-theme="retro"] .panel-meta { font-size: 14px; }
+html[data-theme="retro"] .panel-saved { font-size: 14px; }
+html[data-theme="retro"] .memory-value { font-family: var(--font-mono); font-size: 14px; }
+html[data-theme="retro"] .modal-note { font-size: 14px; }
+html[data-theme="retro"] .confirm-card p { font-size: 14px; }
+html[data-theme="retro"] .error { font-size: 14px; }
+html[data-theme="retro"] .upload-summary { font-size: 14px; }
+html[data-theme="retro"] .upload-name { font-size: 14px; }
+html[data-theme="retro"] .upload-main small, html[data-theme="retro"] .excluded-list small { font-size: 14px; }
+html[data-theme="retro"] .excluded-list strong { font-size: 14px; }
+html[data-theme="retro"] .dropzone strong { font-size: 14px; }
+html[data-theme="retro"] .dropzone .dz-text small { font-size: 14px; }
+html[data-theme="retro"] .status-text strong { font-size: 16px; }
+html[data-theme="retro"] .status-text span { font-size: 14px; }
+html[data-theme="retro"] .status-text.is-single { font-size: 16px; }
+html[data-theme="retro"] .status-actions .btn { font-size: 14px; }
+html[data-theme="retro"] .name-tag { font-size: 14px; }
+html[data-theme="retro"] .zoom-reset { font-family: var(--font); font-size: 16px; }
+html[data-theme="retro"] .board-empty p { font-size: 15px; }
+html[data-theme="retro"] .empty-hints li { font-family: var(--font); font-size: 14px; }
+html[data-theme="retro"] .theme-mode-toggle { font-family: var(--font); font-size: 16px; }
+html[data-theme="retro"] .theme-popover-foot { font-size: 14px; }

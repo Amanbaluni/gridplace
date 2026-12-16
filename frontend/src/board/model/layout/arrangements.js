@@ -8,9 +8,9 @@
 
 import { EPS, carve, clamp } from "../../../utils/geometry.js";
 import { Space } from "./spatialIndex.js";
-import { H } from "./trees.js";
+import { H, saneRatio } from "./trees.js";
 
-// every arrangement the board knows, in the order the dock cycles through them
+// every arrangement the board knows, in the order the tray cycles through them
 export const MODE_IDS = ["grid", "sorted", "collage", "free"];
 
 // ---------- helpers ----------
@@ -35,7 +35,7 @@ function mulberry32(seed) {
 // ---------- 1. grid ----------
 // Equal cells in rows and columns; the number of columns that lets the arts be biggest wins.
 // Every art is centred in its cell and a short last row is centred too, so it stays symmetrical.
-export function gridLayout(items, W) {
+function gridLayout(items, W) {
   const n = items.length;
   const out = new Map();
   if (!n) return out;
@@ -88,7 +88,7 @@ const COMPARE = {
   size: (p, q) => q.s - p.s || p.idx - q.idx,
 };
 
-export function sortedLayout(items, W, key = "name") {
+function sortedLayout(items, W, key = "name") {
   const n = items.length;
   if (!n) return new Map();
   const G = 0.014, SIDE = 0.035, TOP = 0.085, BOTTOM = 0.035;   // TOP leaves room for the sort chip
@@ -230,8 +230,8 @@ function grow(boxes, W) {
         for (const [ox, oy] of [[0.5, 0.5], [0, 0], [1, 0], [0, 1], [1, 1]]) {
           const n = clampIn(r.x - (w - r.w) * ox, r.y - (h - r.h) * oy, w, h);
           const at = index.get(r);
+          if (space.anyOverlap(n, at)) continue;   // failed tries leave the index untouched
           space.delete(at);
-          if (space.anyOverlap(n)) { space.set(at, r); continue; }
           Object.assign(r, n);
           space.set(at, r);
           changed = true;
@@ -242,14 +242,18 @@ function grow(boxes, W) {
   }
 }
 
-export function collageLayout(items, W, seed = 1) {
+function collageLayout(items, W, seed = 1) {
   const n = items.length;
   if (!n) return new Map();
-  const rand = mulberry32(seed * 2654435761 + n);
+  // The seed is normalised to uint32 first (NaN and friends become 0, deterministically), and the
+  // random sizes are dealt in id order: the same seed must give the same collage no matter what
+  // order the caller listed the arts in (reconcile/import do not guarantee one).
+  const rand = mulberry32((seed >>> 0) * 2654435761 + n);
   const GAP = 0.004;
 
   // random size for each art (area 0.4x to 2.2x), the big ones are placed first so they sit in the middle
-  const list = items
+  const byId = [...items].sort((p, q) => (p.id < q.id ? -1 : p.id > q.id ? 1 : 0));
+  const list = byId
     .map((it) => ({ id: it.id, a: it.a, m: 0.4 + rand() * 1.8, noise: rand() }))
     .sort((p, q) => q.m * (0.85 + 0.3 * q.noise) - p.m * (0.85 + 0.3 * p.noise));
   const jitter = (it) => it.noise * 0.06;
@@ -296,7 +300,11 @@ export function collageLayout(items, W, seed = 1) {
 // `mode` is "grid", "sorted" or "collage"; `sortBy` (sorted only) is one of SORT_KEYS.
 export function arrange(mode, arts, ratio, seed = 1, sortBy = "name") {
   const items = arts.map((a, idx) => ({ id: a._id, a: a.width / a.height, s: a.width * a.height, name: a.name, idx }));
-  if (mode === "grid") return gridLayout(items, ratio);
-  if (mode === "sorted") return sortedLayout(items, ratio, sortBy);
-  return collageLayout(items, ratio, seed);
+  const W = saneRatio(ratio);
+  if (mode === "grid") return gridLayout(items, W);
+  if (mode === "sorted") return sortedLayout(items, W, sortBy);
+  if (mode === "collage") return collageLayout(items, W, seed);
+  // An unknown mode is a programming error, not a layout choice: say so instead of silently
+  // showing a collage. ("free" never reaches here; Board handles it from the saved tree.)
+  throw new RangeError(`Unknown arrangement: ${String(mode)}`);
 }

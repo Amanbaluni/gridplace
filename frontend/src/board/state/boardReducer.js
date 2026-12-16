@@ -1,7 +1,8 @@
-import { artPixels, isValidArt } from "../../utils/artValidation.js";
-import { sameSpot } from "../../utils/artDuplicates.js";
+import { artPixels, isValidArt, splitByRoom } from "../../utils/artValidation.js";
+import { planAdditions, sameSpot } from "../../utils/artDuplicates.js";
 import { DEFAULT_BOARD_RATIO, computeRects, parseTree, reconcile, tidyTree } from "../../utils/layout.js";
-import { MAX_ART_SIDE, MAX_BOARD_ARTS, MAX_BOARD_PIXELS } from "../model/limits.js";
+import { MAX_ART_SIDE, MAX_BOARD_ARTS, MAX_BOARD_PIXELS, MAX_ID_LENGTH } from "../model/limits.js";
+import { formatMemory, projectMemory } from "../model/memory.js";
 
 export const HISTORY = 30;   // how many steps Ctrl+Z can go back
 
@@ -16,7 +17,14 @@ export const STEPS = {
   replaced: { label: "Board replaced" },
 };
 
-export const createArtId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+// A fresh id that does not collide with any id already taken (the board's arts plus the ones
+// already assigned in this batch). Date+random collisions are unlikely but not impossible, and a
+// collision would make one of the two arts invisible in the id-keyed free layout, so retry.
+export const createArtId = (taken) => {
+  let id;
+  do { id = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`; } while (taken?.has(id));
+  return id;
+};
 
 // The board is { arts, home, homeRatio }. `home` is the free layout exactly as it was last made, and
 // `homeRatio` the window shape (width / height) it was made for. When the window changes shape the
@@ -46,13 +54,19 @@ export function addToBoard(board, items, { restore } = {}) {
   let count = current.arts.length;
   let pixels = totalPixels(current.arts);
   const fresh = [];
+  // The free layout is keyed by _id: a second art with an existing id would be counted in arts
+  // and pixels yet own no rect, invisible in free mode. Uniqueness is a board invariant, so it is
+  // enforced here at the single commit point, against the board and the batch alike.
+  const ids = new Set(current.arts.map((other) => other._id));
 
   for (const art of items) {
     if (!isValidArt(art)) continue;   // defensive: callers validate too
     if (art.width > MAX_ART_SIDE || art.height > MAX_ART_SIDE) continue;
+    if (ids.has(art._id)) continue;
     if (count >= MAX_BOARD_ARTS || pixels + artPixels(art) > MAX_BOARD_PIXELS) continue;
     if (current.arts.some((other) => sameSpot(other, art)) || fresh.some((other) => sameSpot(other, art))) continue;
     fresh.push(art);
+    ids.add(art._id);
     count++;
     pixels += artPixels(art);
   }
@@ -65,6 +79,59 @@ export function addToBoard(board, items, { restore } = {}) {
     ? reconcile(parseTree(restore.layout), arts, ratio)
     : reconcile(current.home, arts, ratio);
   return { ...current, arts, home, homeRatio: ratio };
+}
+
+// Planning half of an add, as a pure function of the board (extracted from useBoard.addArts so
+// it is Node-testable): validates placement, skips same-spot duplicates, numbers renamed arts,
+// assigns unique ids (reusing caller ids only on an empty-board restore whose layout knows them),
+// applies the room caps and the whole-batch memory guard. Throws — planning nothing — when an art
+// cannot be placed or the projected committed cost exceeds the device limit; the caller commits
+// `fresh` through addToBoard, which re-checks everything at commit time.
+export function planBoardAdditions(board, newArts, restore, deviceClass) {
+  if (!newArts.every((art) => isValidArt({ ...art, _id: "new" }))) throw new Error("An art can't be placed on the canvas.");
+  const plan = planAdditions(board.arts, newArts);
+  const reuseIds = !board.arts.length && !!restore?.layout;   // the saved layout knows the arts by id
+  // Ids are assigned against everything already taken (the board plus this batch). A caller id
+  // is only reused when it is itself valid and free; otherwise a fresh unique one is minted, so
+  // every candidate can actually commit — the count reported is then the count added.
+  const taken = new Set(board.arts.map((other) => other._id));
+  const candidates = newArts
+    .map((art, i) => {
+      if (plan[i].duplicateOf) return null;
+      const reusable = reuseIds && typeof art._id === "string" && art._id && art._id.length <= MAX_ID_LENGTH && !taken.has(art._id);
+      const id = reusable ? art._id : createArtId(taken);
+      taken.add(id);
+      return { ...art, name: plan[i].finalName, _id: id };
+    })
+    .filter(Boolean);
+  const fresh = splitByRoom(board.arts, candidates).fits.map((i) => candidates[i]);
+  // Whole-batch memory guard, planned against the committed board: if the projected total is over
+  // this device's limit nothing is added (no partial import), including when the existing board is
+  // already over the limit — adding can only grow it. Existing arts are never removed here.
+  if (fresh.length) {
+    const projected = projectMemory(board.arts, fresh, deviceClass);
+    if (projected.usedBytes > projected.limit) {
+      throw new Error(
+        `Not enough memory: adding these arts would use ${formatMemory(projected.usedBytes)} of the ${formatMemory(projected.limit)} limit (${formatMemory(projected.overBytes)} over). Remove some arts first — nothing was added.`,
+      );
+    }
+  }
+  return { fresh, skipped: newArts.length - fresh.length };
+}
+
+// Would adding these arts move or resize any art already in the board's free layout? (The upload
+// dialog asks before committing to a layout-changing add.) Pure: plans the additions against the
+// board, reconciles, and compares the existing arts' rects.
+export function wouldChangeLayout(board, newArts) {
+  if (!board.arts.length) return false;
+  const plan = planAdditions(board.arts, newArts);
+  const fresh = newArts.filter((_, i) => !plan[i].duplicateOf).map((art, i) => ({ ...art, _id: `preview-${i}` }));
+  const before = computeRects(board.home);
+  const after = computeRects(reconcile(board.home, [...board.arts, ...fresh], board.homeRatio));
+  return [...before].some(([id, r]) => {
+    const next = after.get(id);
+    return !next || ["x", "y", "w", "h"].some((side) => Math.abs(next[side] - r[side]) > 1e-6);
+  });
 }
 
 // Removing an art leaves its space free; reconcile drops it from the layout.
@@ -94,14 +161,19 @@ export function tidyBoard(board, ratio) {
 export function sameBoard(a, b) {
   if (!a || !b || a.homeRatio !== b.homeRatio || a.arts.length !== b.arts.length) return false;
   const artSignature = (art) => `${art._id}\u0000${art.name}\u0000${art.tx},${art.ty},${art.px},${art.py},${art.width},${art.height}`;
-  if (a.arts.some((art, i) => artSignature(art) !== artSignature(b.arts[i]))) return false;
+  // Id-keyed, not order-keyed: the same arts in a different array order (another tab's reconcile
+  // can produce one) are the same board, and must not manufacture a spurious adoption.
+  const byId = new Map(b.arts.map((art) => [art._id, artSignature(art)]));
+  if (a.arts.some((art) => byId.get(art._id) !== artSignature(art))) return false;
   // Compare what the board shows, rect by rect: the same boxes in a different chain order are the
-  // same board, and serialising both trees walked every node on every remote write.
+  // same board, and serialising both trees walked every node on every remote write. Rects compare
+  // with an epsilon: refit/unrefit round-trips leave ~1e-16 float residue, well under 1e-9, and
+  // exact equality there read as a different board.
   const shown = computeRects(a.home), other = computeRects(b.home);
   if (shown.size !== other.size) return false;
   for (const [id, r] of shown) {
     const s = other.get(id);
-    if (!s || r.x !== s.x || r.y !== s.y || r.w !== s.w || r.h !== s.h) return false;
+    if (!s || Math.abs(r.x - s.x) > 1e-9 || Math.abs(r.y - s.y) > 1e-9 || Math.abs(r.w - s.w) > 1e-9 || Math.abs(r.h - s.h) > 1e-9) return false;
   }
   return true;
 }

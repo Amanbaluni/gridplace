@@ -6,6 +6,8 @@
     "react-hooks/exhaustive-deps": "warn",
     "react/set-state-in-effect": "warn",
     "react/rules-of-hooks": "error",
+    "react/refs": "error",
+    "react/immutability": "error",
     "react/only-export-components": ["warn", { "allowConstantExport": true }]
   }
 }

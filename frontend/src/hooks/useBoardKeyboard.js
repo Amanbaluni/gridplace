@@ -4,6 +4,9 @@ import { useLatest } from "./useLatest.js";
 
 // Keyboard navigation for the board. Tab / Shift+Tab step through the arts in reading order; the
 // arrow keys and WASD jump to the nearest art in that direction; Enter zooms into the selected art.
+// Space grabs the selected art (free layout): arrows then move it, Shift+arrows resize it, [ ]
+// cycle the resize corner, PageUp/PageDown repeat the last step fivefold, Space/Enter drops it as
+// one commit and Esc cancels — the pointer drag's exact counterpart, through the same engine.
 // When the view is already zoomed in, moving to another art carries the zoom along. Esc abandons a
 // drag or zooms out (open dialogs and panels are closed before this handler sees Esc, see
 // utils/backStack.js). The handler is registered once and reads everything through `latest`, so a
@@ -11,11 +14,13 @@ import { useLatest } from "./useLatest.js";
 export function useBoardKeyboard({
   boardRef, targetsRef, sizeRef, view, focusRef,
   onSelect, zoomToArt, flashName, glideTo, cancelGesture, hasGesture,
+  isGrabbed, grabToggle, grabStep, grabCycle, grabDrop, grabCancel,
 }) {
   const selectedRef = useRef(null);   // the art the keyboard is on, even when nothing is highlighted any more
   const latest = useLatest({
     boardRef, targetsRef, sizeRef, view, focusRef,
     onSelect, zoomToArt, flashName, glideTo, cancelGesture, hasGesture,
+    isGrabbed, grabToggle, grabStep, grabCycle, grabDrop, grabCancel,
     readingOrder, nearestInDirection, selectByKey,
   });
 
@@ -63,7 +68,7 @@ export function useBoardKeyboard({
     } else next = nearestInDirection(current, dir);
     if (!next) return false;
     selectedRef.current = next;
-    onSelect(next);                                    // the yellow outline
+    onSelect(next);                                    // the accent outline
     if (view.get().z > 1.001) zoomToArt(next);         // already zoomed in: stay zoomed in, on the new art
     else flashName(next);
     return true;
@@ -73,15 +78,30 @@ export function useBoardKeyboard({
     const onKey = (e) => {
       const a = latest.current;
       if (e.key === "Escape") {
-        if (a.hasGesture()) a.cancelGesture();
+        if (a.isGrabbed()) a.grabCancel();
+        else if (a.hasGesture()) a.cancelGesture();
         else if (a.view.get().z > 1.001) a.glideTo(WHOLE_BOARD);
+        return;
+      }
+      // While an art is grabbed (Space), the board owns the keys: arrows move it (Shift resizes),
+      // [ ] cycle the resize corner, PageUp/PageDown repeat the last step fivefold, Space/Enter
+      // drops it. Anything else is swallowed so Tab cannot silently abandon the grab.
+      if (a.isGrabbed()) {
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        const dir = KEY_DIRECTIONS[e.key.toLowerCase()];
+        if (dir) { e.preventDefault(); a.grabStep(dir, e.shiftKey, 0); }
+        else if (e.key === "PageDown") { e.preventDefault(); a.grabStep(null, false, 1); }
+        else if (e.key === "PageUp") { e.preventDefault(); a.grabStep(null, false, -1); }
+        else if (e.key === "[") a.grabCycle(-1);
+        else if (e.key === "]") a.grabCycle(1);
+        else if (e.key === " " || e.key === "Enter") { e.preventDefault(); a.grabDrop(); }
         return;
       }
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
       // Leave typing, dialogs and every control around the board to the browser. `button, a` matter
       // most: once an art has been picked, Enter used to be swallowed by the zoom and the question in
       // the status rail (or a failing save's Export/Retry) could not be answered from the keyboard.
-      if (e.target.closest?.("input, textarea, select, [contenteditable], button, a, [role='button'], .modal, .status-rail, .dock-zone, .panel")) return;
+      if (e.target.closest?.("input, textarea, select, [contenteditable], button, a, [role='button'], .modal, .status-rail, .handle-zone, .panel")) return;
       if (document.querySelector(".modal-backdrop")) return;
       if (e.key === "Tab") {
         // Tab steps through the arts only while the board itself has the keyboard; at the first or last
@@ -96,6 +116,8 @@ export function useBoardKeyboard({
         e.preventDefault();
         a.onSelect(selectedRef.current);
         a.zoomToArt(selectedRef.current);
+      } else if (e.key === " ") {
+        if (a.grabToggle()) e.preventDefault();   // Space grabs/drops the selected art (free mode)
       } else if (KEY_DIRECTIONS[e.key.toLowerCase()]) {
         e.preventDefault();
         a.selectByKey(KEY_DIRECTIONS[e.key.toLowerCase()]);

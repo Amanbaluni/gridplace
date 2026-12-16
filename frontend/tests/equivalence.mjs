@@ -14,6 +14,11 @@
 // no overlaps, every art's shape kept, the dragged art still exactly where it was asked) instead of
 // byte equality; reconcile, tidy, refit and every arrangement stay byte-identical.
 //
+// L-12 (2026-12-16): collage deals its seeded random sizes in id order now, so the same seed gives
+// the same collage regardless of the caller's art order (the legacy copy deals in input order).
+// Collage is therefore also compared by invariants (same arts, inside the board, no overlaps,
+// shapes kept) plus its determinism; grid and sorted stay byte-identical.
+//
 //   npm run test:equivalence              # default cases, runs in `npm test`
 //   EQUIV_CASES=5000 node tests/equivalence.mjs
 //
@@ -213,6 +218,29 @@ function untouchedProblems(inputTree, legacyTree, actual, draggedId, ratio) {
   return problems;
 }
 
+// Arrangements return fraction rects (a Map), not trees: same invariants, on the map directly.
+function arrangementProblems(rects, ratio, aspects) {
+  const problems = [];
+  if (!rects.size) return ["no rects"];
+  for (const [id, r] of rects) {
+    if (![r.x, r.y, r.w, r.h].every(Number.isFinite)) { problems.push(`${id} has a non-finite rect`); continue; }
+    if (!(r.w > 0 && r.h > 0)) problems.push(`${id} has an empty rect`);
+    if (r.x < -1e-9 || r.y < -1e-9 || r.x + r.w > 1 + 1e-9 || r.y + r.h > 1 + 1e-9) problems.push(`${id} is outside the board`);
+    const shape = aspects.get(id);
+    if (shape && Math.abs((r.w * ratio) / r.h - shape) > 1e-6 * Math.max(1, shape)) problems.push(`${id} is stretched`);
+  }
+  const boxes = [...rects].map(([id, r]) => ({ id, x: r.x * ratio, y: r.y, w: r.w * ratio, h: r.h }));
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const p = boxes[i], q = boxes[j];
+      if (p.x < q.x + q.w - EPS && q.x < p.x + p.w - EPS && p.y < q.y + q.h - EPS && q.y < p.y + p.h - EPS) {
+        problems.push(`${p.id} overlaps ${q.id}`);
+      }
+    }
+  }
+  return problems;
+}
+
 function checkLayout(label, inputs, expected, actual, ratio, aspects, draggedId) {
   operations++;
   const problems = [...layoutProblems(actual, ratio, aspects).map((what) => `current: ${what}`)];
@@ -311,11 +339,24 @@ for (let i = 0; i < CASES && !failures.length; i++) {
   if (!check(`tidyTree(${n} arts, r=${ratio})`, inputs(), legacy.tidyTree(arts, ratio), current.tidyTree(arts, ratio))) break;
 
   // arrange: the three computed arrangements, with every sort key and two seeds for collage.
+  // Collage is invariant-compared only (see the header: its seed dealing changed on purpose).
   for (const mode of ["grid", "sorted", "collage"]) {
     const sortBy = ["name", "newest", "size"][i % 3];
     const seed = 1 + (i % 7);
     const arrangeInputs = { ...inputs(), mode, sortBy, seed };
-    if (!check(`arrange(${mode}, ${n} arts, r=${ratio}, seed=${seed}, ${sortBy})`, arrangeInputs,
+    const label = `arrange(${mode}, ${n} arts, r=${ratio}, seed=${seed}, ${sortBy})`;
+    if (mode === "collage") {
+      operations++;
+      const actual = currentArrangements.arrange(mode, arts, ratio, seed, sortBy);
+      const problems = arrangementProblems(actual, ratio, aspects);
+      if ([...actual.keys()].sort().join() !== arts.map((a) => a._id).sort().join()) problems.push("arranged art set differs");
+      if (problems.length) {
+        failures.push(`\nDIVERGED: ${label}\n  ${problems[0]}\n  seed: ${seedUsed}, case: ${cases}, operation: ${operations}\n  inputs: ${JSON.stringify(plain(arrangeInputs))}\n`);
+        break;
+      }
+      continue;
+    }
+    if (!check(label, arrangeInputs,
       legacyArrangements.arrange(mode, arts, ratio, seed, sortBy),
       currentArrangements.arrange(mode, arts, ratio, seed, sortBy))) break;
   }

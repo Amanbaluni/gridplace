@@ -13,4 +13,4 @@
 export { DEFAULT_BOARD_RATIO, aspectMap, computeRects, fitRect } from "./trees.js";
 export { moveLeafSmart, resizeLeafSmart } from "./moveResize.js";
 export { reconcile } from "./reconcile.js";
-export { parseTree, refitTree, tidyTree, unrefitTree } from "./refit.js";
+export { parseTree, refitBand, refitTree, tidyTree, unrefitTree } from "./refit.js";

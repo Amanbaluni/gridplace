@@ -161,10 +161,30 @@ console.log("== limits and validation ==");
   ok(MAX_BOARD_PIXELS>=11_200_000,"the shipped sample board (11.1M px) fits");
   const mk=(n,w,h)=>Array.from({length:n},(_,i)=>({...small,_id:"t"+i,width:w,height:h}));
   ok(pickTracked(mk(3,2000,1000)).ids.size===3,"small arts are all tracked"); ok(pickTracked(mk(1,2500,2000)).ids.size===1,"an art over 4M px IS tracked now: the per-art cap is replaced by the whole-app memory model (tests/memory.mjs, tests/tracker.mjs)");
-  const t=pickTracked([...mk(3,2000,1900)]); ok(t.ids.size===3,"three 3.8M-px arts fit in the canvas budget"); ok(pickTracked(mk(4,2000,1900)).ids.size===4,"four 3.8M-px arts fit the PC base tier (320 MB) entirely — the old 96 MB Compare budget that stopped at three is gone");
+  const t=pickTracked([...mk(3,2000,1900)]); ok(t.ids.size===3,"three 3.8M-px arts fit in the canvas budget"); ok(pickTracked(mk(4,2000,1900)).ids.size===3,"four 3.8M-px arts on the PC base tier (320 MB): honest pricing (120 MB PC fixed incl. the 96 MB tile reserve, R-05) tracks three exactly, the fourth is left out — see tests/tracker.mjs");
   ok([...pickTracked(mk(5,2000,1900)).ids].join()===[...pickTracked(mk(5,2000,1900)).ids].join(),"tracking choice is deterministic");
   for(const bad of [{type:"gridplace-board",arts:Array.from({length:MAX_FILE_ARTS+1},(_,i)=>({...small,_id:"z"+i}))},{type:"gridplace-board",arts:[{...small,width:1.5}]}]){ try{parseBoardFile(JSON.stringify(bad));ok(false,"bad file accepted")}catch{ok(true)} }
   const named=parseBoardFile(JSON.stringify({type:"gridplace-board",arts:[{...small,name:"q".repeat(900),extra:1}]})); ok(named.arts[0].name.length===MAX_NAME_LENGTH&&!("extra" in named.arts[0]),"file arts are sanitised"); }
+// Degenerate inputs at the pure-function boundary fail consistently, never creatively (L-01):
+{ const one = [{ _id: "x", name: "x", tx: 1, ty: 1, px: 0, py: 0, width: 10, height: 10 }];
+  try { A.arrange("bogus", one, 1.6); ok(false, "arrange with an unknown mode throws"); }
+  catch (e) { ok(e instanceof RangeError, "arrange with an unknown mode throws RangeError"); }
+  const tree = L.reconcile(null, one, 1.6);
+  const nullPoint = L.moveLeafSmart(tree, "x", null, 0.02, 1.6);
+  ok(nullPoint.tree === tree && !nullPoint.guides.length, "moveLeafSmart with a null point returns the tree unchanged");
+  const fr = L.fitRect({ x: 0, y: 0, w: 1, h: 1 }, 0);
+  ok([fr.x, fr.y, fr.w, fr.h].every(Number.isFinite) && fr.w > 0 && fr.h > 0, "fitRect with aspect 0 stays finite");
+  const sigOf = (t) => JSON.stringify([...L.computeRects(t)].map(([k, c]) => [k, c.x, c.y, c.w, c.h]));
+  const few = mkArts(6);
+  ok(sigOf(L.reconcile(null, few, 0)) === sigOf(L.reconcile(null, few, L.DEFAULT_BOARD_RATIO)), "reconcile with ratio 0 falls back to the default ratio");
+  ok(sigOf(L.tidyTree(few, NaN)) === sigOf(L.tidyTree(few)), "tidyTree with a NaN ratio falls back to the default ratio"); }
+// L-12: the collage seed contract must not depend on input order.
+{ const arts12 = mkArts(12);
+  const sigC = (m) => [...m.entries()].sort().map(([k, v]) => `${k}:${v.x.toFixed(9)},${v.y.toFixed(9)},${v.w.toFixed(9)},${v.h.toFixed(9)}`).join("|");
+  const forward = sigC(A.arrange("collage", arts12, 1.6, 42));
+  const shuffled = sigC(A.arrange("collage", [...arts12].reverse(), 1.6, 42));
+  ok(forward === shuffled, "collageLayout gives the same layout for the same seed regardless of item order");
+  ok(sigC(A.arrange("collage", arts12, 1.6, NaN)) === sigC(A.arrange("collage", arts12, 1.6, 0)), "a NaN collage seed normalises to 0"); }
 console.log(`\n${pass} passed, ${fail} failed`);
 // CI and `npm test` must see a broken layout as a failure, not just a line in the log.
 if (fail > 0) process.exitCode = 1;

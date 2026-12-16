@@ -5,12 +5,15 @@ import {
   buildBoard,
   clearBoard,
   coverage,
+  createArtId,
+  planBoardAdditions,
   removeArtFromBoard,
   sameBoard,
   tidyBoard,
+  wouldChangeLayout,
 } from "../src/board/state/boardReducer.js";
 import { computeRects, parseTree } from "../src/utils/layout.js";
-import { MAX_BOARD_ARTS } from "../src/board/model/limits.js";
+import { MAX_BOARD_ARTS, MAX_ID_LENGTH } from "../src/board/model/limits.js";
 
 // The reducer is the last line of defence for R6: commands are planned against a document that may
 // already be stale by the time they commit, so every cap and every merge is re-checked here against
@@ -110,6 +113,83 @@ t("sameBoard compares rectangles, not the shape of the tree", () => {
   assert.equal(sameBoard(first, reversed), true);
   assert.equal(sameBoard(first, moved), false);
   assert.equal(sameBoard(first, null), false);
+});
+
+t("a duplicate _id is refused even at a different spot, so no art vanishes from the layout", () => {
+  const board = boardOf([art(0)]);
+  const next = addToBoard(board, [art(1, { _id: "a0" })]);
+  assert.equal(next.arts.length, 1);
+  assert.equal(computeRects(next.home).size, 1);
+  // Duplicates within the batch itself are refused too (restore/reuse-ids path).
+  const batch = addToBoard(boardOf([]), [art(5), art(6, { _id: "a5" })]);
+  assert.equal(batch.arts.length, 1);
+  assert.equal(computeRects(batch.home).size, 1);
+  // An over-long caller id never reaches the board (isValidArt), and fresh ids stay unique.
+  const longId = addToBoard(boardOf([]), [art(7, { _id: "x".repeat(MAX_ID_LENGTH + 1) })]);
+  assert.equal(longId.arts.length, 0);
+});
+
+t("createArtId retries until the id is not taken", () => {
+  const realNow = Date.now, realRandom = Math.random;
+  try {
+    Date.now = () => 1700000000000;
+    let seq = [0.5], i = 0;
+    Math.random = () => seq[i++ % seq.length];
+    const first = createArtId();
+    seq = [0.5, 0.5, 0.25]; i = 0;
+    const second = createArtId(new Set([first]));
+    assert.notEqual(second, first);
+    assert.ok(!new Set([first]).has(second));
+  } finally {
+    Date.now = realNow;
+    Math.random = realRandom;
+  }
+});
+
+t("sameBoard ignores art order and float-roundtrip noise in rects", () => {
+  const board = boardOf([art(0), art(1)]);
+  const leaf = (id, r) => ({ id, a: 1, r });
+  const first = { ...board, home: parseTree({ dir: "h", f: 0.5, a: leaf("a0", [0, 0, 0.5, 1]), b: leaf("a1", [0.5, 0, 0.5, 1]) }) };
+  // Same arts in reverse array order, rects off by refit-roundtrip-scale float noise (< 1e-9).
+  const reversedArts = { ...board, arts: [...board.arts].reverse(), home: parseTree({ dir: "h", f: 0.5, a: leaf("a0", [1e-10, 0, 0.5, 1]), b: leaf("a1", [0.5, 0, 0.5 - 1e-10, 1]) }) };
+  assert.equal(sameBoard(first, reversedArts), true);
+  // A real difference (a moved edge) is still a difference.
+  const moved = { ...board, arts: [...board.arts].reverse(), home: parseTree({ dir: "h", f: 0.5, a: leaf("a0", [0.001, 0, 0.5, 1]), b: leaf("a1", [0.5, 0, 0.5, 1]) }) };
+  assert.equal(sameBoard(first, moved), false);
+});
+
+// planBoardAdditions (D-03 Step 2): the pure planning half of useBoard.addArts.
+t("planBoardAdditions throws when an art cannot be placed", () => {
+  assert.throws(() => planBoardAdditions(boardOf([]), [art(0, { width: 10.5 })]), /can't be placed/);
+});
+
+t("planBoardAdditions skips duplicates and numbers renamed arts", () => {
+  const board = boardOf([art(0)]);
+  const { fresh, skipped } = planBoardAdditions(board, [art(0), art(1, { name: "Art 0" }), art(2)]);
+  assert.equal(fresh.map((a) => a._id).length, 2, "the duplicate-spot art and the renamed one: fresh holds the usable two minus the dup");
+  assert.equal(skipped, 1, "one skipped (the same-spot duplicate)");
+  assert.ok(fresh.some((a) => a.name.startsWith("Art 0")), "the same-named art got a numbered final name");
+});
+
+t("planBoardAdditions reuses valid free ids on restore and mints fresh ones otherwise", () => {
+  const restore = { layout: { id: "a0", a: 1, r: [0, 0, 1, 1] }, ratio: 1.6 };
+  const { fresh } = planBoardAdditions(boardOf([]), [art(0), art(1, { _id: "x".repeat(MAX_ID_LENGTH + 5) }), art(2, { _id: "a0" })], restore);
+  assert.equal(fresh[0]._id, "a0", "a valid caller id is reused for the restore layout");
+  assert.ok(fresh[1]._id.length <= MAX_ID_LENGTH && fresh[1]._id !== "x".repeat(MAX_ID_LENGTH + 5), "an over-long caller id is replaced");
+  assert.ok(fresh[2]._id !== "a0", "a second use of the same id is replaced");
+  assert.equal(new Set(fresh.map((a) => a._id)).size, fresh.length, "all planned ids are unique");
+});
+
+t("planBoardAdditions throws over the memory limit and adds nothing", () => {
+  const big = Array.from({ length: 4 }, (_, i) => art(10 + i, { width: 2000, height: 1900 }));
+  assert.throws(() => planBoardAdditions(boardOf([]), big, null, 100 * 1024 * 1024), /Not enough memory/);
+});
+
+t("wouldChangeLayout answers from the board alone", () => {
+  const board = buildBoard({ arts: [art(0), art(1)], layout: null, ratio: 1.6 }, 1.6);
+  assert.equal(wouldChangeLayout(board, [art(2)]), true, "a new art that must be packed in changes the layout");
+  assert.equal(wouldChangeLayout(boardOf([]), [art(0)]), false, "an empty board has no layout to disturb");
+  assert.equal(wouldChangeLayout(board, [art(0)]), false, "a pure duplicate changes nothing");
 });
 
 console.log(`\n${ok} reducer tests passed`);

@@ -23,13 +23,13 @@ function boxArrays(boxes) {
   return { bx, by, br, bb };
 }
 
-function candidateLines(want, boxes, W) {
+function candidateLines(want, boxes, W, arrays) {
   const { w, h } = want;
   if (w > W + EPS || h > H + EPS) return null;
   const xs = new Set([clamp(want.x, 0, W - w), 0, W - w]);
   const ys = new Set([clamp(want.y, 0, H - h), 0, H - h]);
   const n = boxes.length;
-  const { bx, by, br, bb } = boxArrays(boxes);
+  const { bx, by, br, bb } = arrays ?? boxArrays(boxes);
   for (let i = 0; i < n; i++) {
     for (const x of [br[i], bx[i] - w]) if (x >= -EPS && x <= W - w + EPS) xs.add(x);
     for (const y of [bb[i], by[i] - h]) if (y >= -EPS && y <= H - h + EPS) ys.add(y);
@@ -82,8 +82,8 @@ function coversAllY(bands, h) {
 // The cheapest allowed spot, with "is it free?" answered from the bands above instead of a grid
 // lookup per art and pair. On a packed board almost every candidate pair is blocked, and this is the
 // sweep that runs on every drag step, so the difference is the difference between 40 ms and a frame.
-function freeSpotIn(want, space, boxes, W) {
-  const lines = candidateLines(want, boxes, W);
+function freeSpotIn(want, space, boxes, W, sharedLines) {
+  const lines = sharedLines ?? candidateLines(want, boxes, W);
   if (!lines) return null;
   const { xa, ya, bx, by, br, bb } = lines;
   const { w, h } = want;
@@ -118,8 +118,8 @@ function hitBand(bands, y, h) {
 // The push sweep: the cheapest spot where the art either fits or only pushes smaller arts.
 // `hard` are the arts that can never be pushed (locked, or at least as big as `want`); they are
 // enough to reject most candidate spots, and only the survivors pay for a real overlap count.
-function pushSpot(want, space, boxes, hardBoxes, W) {
-  const lines = candidateLines(want, boxes, W);
+function pushSpot(want, space, boxes, hardBoxes, W, sharedLines) {
+  const lines = sharedLines ?? candidateLines(want, boxes, W);
   if (!lines) return null;
   const { xa, ya } = lines;
   const { w, h } = want;
@@ -150,7 +150,7 @@ function pushSpot(want, space, boxes, hardBoxes, W) {
 
 // Find homes for the arts in `queue`. `settled` are arts that currently stay put.
 // `locked` ids may never be pushed. Returns Map(id -> box), or null if it can't be done.
-function settle(settled, queue, locked, W) {
+function settle(settled, queue, locked, W, deadline = 0) {
   const space = new Space(settled, W);
   // Largest first, so a big art claims its space before small ones fill it. The order is kept as
   // arts are pushed back (insertion, not a full re-sort), and `others` mirrors `space.map` in
@@ -167,10 +167,20 @@ function settle(settled, queue, locked, W) {
     waiting.splice(lo, 0, entry);
   };
   while (waiting.length) {
+    // A preview budget (drag frames only) abandons the search rather than overrunning the frame:
+    // the attempt fails, the caller falls back to the pre-drag tree for this frame, and the drop
+    // commit re-runs unbounded, so the committed result is always the exact one.
+    if (deadline && performance.now() > deadline) return null;
     const [id, want] = waiting.shift();
 
+    // One candidate-line build serves both sweeps below (identical want and boxes; only the
+    // acceptance test differs), and its typed arrays serve the shrink retries too, whose wants
+    // differ but whose obstacles do not change until this art is placed.
+    const arrays = boxArrays(others);
+    const lines = candidateLines(want, others, W, arrays);
+
     // same size, free space
-    let spot = freeSpotIn(want, space, others, W);
+    let spot = freeSpotIn(want, space, others, W, lines);
 
     // same size, pushing smaller arts (fewest and nearest wins)
     if (!spot) {
@@ -179,7 +189,7 @@ function settle(settled, queue, locked, W) {
       for (const [other, o] of space.map) {
         if (locked.has(other) || area(o) >= wantArea - EPS) hard.push(o);
       }
-      spot = pushSpot(want, space, others, hard, W);
+      spot = pushSpot(want, space, others, hard, W, lines);
       if (spot) {
         for (const [other, o] of space.overlapping(spot)) {
           space.delete(other);
@@ -191,7 +201,10 @@ function settle(settled, queue, locked, W) {
     }
 
     // shrink just this one
-    for (let k = 0.95; !spot && k >= MIN_OWN_SHRINK; k -= 0.05) spot = freeSpotIn(scaled(want, k, W), space, others, W);
+    for (let k = 0.95; !spot && k >= MIN_OWN_SHRINK; k -= 0.05) {
+      const shrunk = scaled(want, k, W);
+      spot = freeSpotIn(shrunk, space, others, W, candidateLines(shrunk, others, W, arrays));
+    }
 
     if (!spot) return null;
     space.set(id, spot);
@@ -207,7 +220,7 @@ const ROOM_STEP = 0.95;
 const ROOM_MIN_SCALE = 0.14;
 
 // Put `fixed` (the art the user is handling) where asked and move only what it hits.
-export function makeRoom(boxes, id, target, W) {
+export function makeRoom(boxes, id, target, W, deadline = 0) {
   const blockers = new Map();
   for (const [other, box] of boxes) {
     if (other !== id && overlaps(box, target)) blockers.set(other, box);
@@ -232,7 +245,7 @@ export function makeRoom(boxes, id, target, W) {
       else queue.push([other, k === 1 ? box : scaled(box, k, W)]);
     }
     settled.set(id, target);
-    return settle(settled, queue, new Set([id]), W);
+    return settle(settled, queue, new Set([id]), W, deadline);
   };
 
   let best = attempt(1);
@@ -241,12 +254,14 @@ export function makeRoom(boxes, id, target, W) {
   const at = (e) => attempt(ROOM_STEP ** e);
   let low = 1, high = null;            // low is known to fail, high is known to succeed
   for (let e = 1; ; e = Math.min(e * 2, lastExp)) {
+    if (deadline && performance.now() > deadline) return best;
     const result = at(e);
     if (result) { best = result; high = e; break; }
     low = e;
     if (e >= lastExp) return null;     // even the smallest factor does not fit
   }
   while (high - low > 1) {
+    if (deadline && performance.now() > deadline) return best;
     const mid = (low + high) >> 1;
     const result = at(mid);
     if (result) { best = result; high = mid; } else low = mid;
@@ -316,8 +331,8 @@ function grow(placed, W) {
         for (const [ox, oy] of [[0.5, 0.5], [0, 0], [1, 0], [0, 1], [1, 1]]) {
           const n = inBoard(r.x - dw * ox, r.y - dh * oy, w, h, W);
           const at = index.get(r);
+          if (space.anyOverlap(n, at)) continue;   // failed tries leave the index untouched
           space.delete(at);
-          if (space.anyOverlap(n)) { space.set(at, r); continue; }
           Object.assign(r, n);
           space.set(at, r);
           changed = true;

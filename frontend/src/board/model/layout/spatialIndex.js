@@ -39,14 +39,15 @@ export class Space {
     for (let r = this.row(box.y); r <= r1; r++) for (let c = this.col(box.x); c <= c1; c++) this.cells.get(r * GRID_COLS + c)?.delete(id);
     this.map.delete(id);
   }
-  // true if `s` hits any art
-  anyOverlap(s) {
+  // true if `s` hits any art (other than ignoreId, for the grow sweeps' try-a-bigger-box checks:
+  // asking with the art excluded means a failed try needs no delete/set churn in the index)
+  anyOverlap(s, ignoreId = null) {
     const c1 = this.col(s.x + s.w), r1 = this.row(s.y + s.h);
     for (let r = this.row(s.y); r <= r1; r++) {
       for (let c = this.col(s.x); c <= c1; c++) {
         const cell = this.cells.get(r * GRID_COLS + c);
         if (!cell) continue;
-        for (const id of cell) if (overlaps(s, this.map.get(id))) return true;
+        for (const id of cell) if (id !== ignoreId && overlaps(s, this.map.get(id))) return true;
       }
     }
     return false;

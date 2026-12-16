@@ -4,5 +4,5 @@ import StatusPlate from "./StatusPlate.jsx";
 // `n` changes with every message, so a new one replays the entrance.
 export default function Toast({ toast }) {
   if (!toast) return null;
-  return <StatusPlate key={toast.n} className="toast" role="status" single>{toast.text}</StatusPlate>;
+  return <StatusPlate key={toast.n} className="toast" role="presentation" single>{toast.text}</StatusPlate>;
 }

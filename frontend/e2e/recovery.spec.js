@@ -11,7 +11,7 @@ test("an unreadable saved board is quarantined, exportable and only deleted by D
   const raw = '{"arts": [';
   await openSeededBoard(page, { raw });
 
-  const dialog = page.getByRole("alertdialog", { name: "Recover saved board" });
+  const dialog = page.getByRole("alertdialog", { name: "Saved board needs attention" });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText("Nothing was overwritten");
 
@@ -40,7 +40,7 @@ test("an unreadable saved board is quarantined, exportable and only deleted by D
 test("Restore puts a fixed quarantined board back and reloads into it", async ({ page }) => {
   const errors = watchErrors(page);
   await openSeededBoard(page, { raw: "{broken" });
-  const dialog = page.getByRole("alertdialog", { name: "Recover saved board" });
+  const dialog = page.getByRole("alertdialog", { name: "Saved board needs attention" });
   await expect(dialog).toBeVisible();
 
   const fixed = JSON.stringify({ arts: [FIXTURE.arts[0]], layout: null, ratio: null });
@@ -56,7 +56,7 @@ test("Restore puts a fixed quarantined board back and reloads into it", async ({
 test("a still-broken Restore says why and leaves the board in quarantine", async ({ page }) => {
   const errors = watchErrors(page);
   await openSeededBoard(page, { raw: "{broken" });
-  const dialog = page.getByRole("alertdialog", { name: "Recover saved board" });
+  const dialog = page.getByRole("alertdialog", { name: "Saved board needs attention" });
   await expect(dialog).toBeVisible();
 
   await dialog.getByRole("button", { name: "Restore" }).click();
@@ -76,20 +76,21 @@ test("excluded arts are listed and download as exactly those entries", async ({ 
   await openSeededBoard(page, { board });
 
   await expect(page.locator(".art-tile")).toHaveCount(FIXTURE.arts.length);
-  const dialog = page.getByRole("dialog", { name: "Arts not loaded" });
+  const dialog = page.getByRole("dialog", { name: /not loaded/i });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText("2 arts not loaded");
   await expect(dialog).toContainText("Huge art");
   await expect(dialog).toContainText("Broken art");
   await expect(dialog).toContainText("2048");
 
+  await expect(dialog).toContainText("can't be re-imported");
   const downloading = page.waitForEvent("download");
-  await dialog.getByRole("button", { name: "Download list" }).click();
+  await dialog.getByRole("button", { name: "Download record" }).click();
   const download = await downloading;
   expect(download.suggestedFilename()).toMatch(/^gridplace-excluded-\d{4}-\d{2}-\d{2}\.json$/);
   const saved = JSON.parse(readFileSync(await download.path(), "utf8"));
-  expect(saved.type).toBe("gridplace-board");
-  expect(saved.arts).toEqual([huge, broken]);
+  expect(Array.isArray(saved)).toBe(true);
+  expect(saved).toEqual([{ ...huge, reason: "too-large" }, { ...broken, reason: "invalid" }]);
 
   await dialog.getByRole("button", { name: "Close" }).click();
   await expect(dialog).toBeHidden();
@@ -104,7 +105,7 @@ test("a reload without dismissing keeps the arts that could not load", async ({ 
   const huge = { _id: "huge", name: "Huge art", tx: 4, ty: 4, px: 0, py: 0, width: 5000, height: 5000 };
   await openSeededBoard(page, { board: { ...FIXTURE, arts: [...FIXTURE.arts, huge] } });
 
-  const dialog = page.getByRole("dialog", { name: "Arts not loaded" });
+  const dialog = page.getByRole("dialog", { name: /not loaded/i });
   await expect(dialog).toBeVisible();
   const savedArts = () => page.evaluate(() => JSON.parse(localStorage.getItem("gridplace-board")).arts.length);
   const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem("gridplace-excluded") ?? "null")?.length ?? null);
@@ -176,7 +177,7 @@ test("a refused save leaves a persistent banner and Retry clears it", async ({ p
 test("a board that loads cleanly shows no recovery dialogs", async ({ page }) => {
   const errors = watchErrors(page);
   await openBoard(page);
-  await expect(page.getByRole("alertdialog", { name: "Recover saved board" })).toBeHidden();
-  await expect(page.getByRole("dialog", { name: "Arts not loaded" })).toBeHidden();
+  await expect(page.getByRole("alertdialog", { name: "Saved board needs attention" })).toBeHidden();
+  await expect(page.getByRole("dialog", { name: /not loaded/i })).toBeHidden();
   expect(errors).toEqual([]);
 });

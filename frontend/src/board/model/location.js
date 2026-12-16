@@ -1,4 +1,4 @@
-import { isValidArt } from "../../utils/artValidation.js";
+import { isValidArt, truncateByCodePoints } from "../../utils/artValidation.js";
 import { MAX_ART_SIDE, MAX_NAME_LENGTH, TILE_COUNT, TILE_SIZE } from "./limits.js";
 
 const WORLD_PX = TILE_COUNT * TILE_SIZE;
@@ -47,7 +47,7 @@ export function locateArt(wplace) {
     throw new Error(`This art is too large (${width} x ${height}px). The limit is ${MAX_ART_SIDE}px per side.`);
   }
 
-  const name = typeof wplace.name === "string" ? wplace.name.trim().slice(0, MAX_NAME_LENGTH) : "";
+  const name = typeof wplace.name === "string" ? truncateByCodePoints(wplace.name.trim(), MAX_NAME_LENGTH) : "";
   const art = { name, ...splitPixel(left, top), width, height };
   // The rounded bounds can land just off the canvas; check the finished art with the same rules the
   // board uses at save time instead of discovering the problem later.
