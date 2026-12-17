@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version-file: frontend/.nvmrc
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
@@ -30,21 +30,41 @@ jobs:
       # Includes tests/equivalence.mjs (legacy vs current layout engine) and real exit codes.
       - run: npm test
       - run: npm run build
+      - run: npm run check:bundle
 
   e2e:
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: frontend
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version-file: frontend/.nvmrc
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ matrix.browser }}-${{ hashFiles('frontend/package-lock.json') }}
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
       # perf.spec.js is excluded by playwright.config.js; perf baselines are machine-specific and run
-      # locally via `npm run test:perf`.
-      - run: npm run test:e2e
+      # locally via `npm run test:perf`. Chromium runs the whole suite; Firefox/WebKit run the smoke
+      # subset below (the full suite there is manual — touch drag is CDP/Chromium-only and the
+      # offline-reload test is Chromium-only, see AGENTS.md engine limits).
+      - if: matrix.browser == 'chromium'
+        run: npm run test:e2e
+        env:
+          PW_BROWSER: chromium
+      - if: matrix.browser != 'chromium'
+        # 2 workers: these engines decode the stub tiles slower, and 4-way parallelism starves
+        # the 45s test timeout locally (verified: the same subset passes clean at 2).
+        run: npx playwright test e2e/board.spec.js e2e/tiles.spec.js e2e/changes.spec.js e2e/a11y.spec.js e2e/recovery.spec.js e2e/tray.spec.js --workers=2
+        env:
+          PW_BROWSER: ${{ matrix.browser }}

@@ -7,7 +7,7 @@
 //   PERF_UPDATE=1 npm run test:perf                    # rewrite e2e/perf-baseline.json
 //   npx playwright test e2e/perf.spec.js               # same as test:perf
 //
-// What it records (see .agents/plan/06-performance.md §3):
+// What it records:
 //   * load: time until every visible art finished painting, canvas bytes, JS heap / DOM counters (CDP)
 //   * pan: a continuous 4 s pan, rAF frame deltas + long tasks
 //   * zoom: wheel zoom in and out

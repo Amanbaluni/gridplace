@@ -2,8 +2,9 @@
 /* P1 scope: token blocks only — no component overrides yet (later phases add per-theme laws here).
    Every block defines the IDENTICAL variable set; components use semantic tokens only.
 
-   Preview values (hex-for-hex) come from `.agents/plan/Ui-plan/final3/01-r3-final.html` lines 9-16,
-   with preview names mapped to the app contract: --surface2→--surface-2, --lineStrong→--line-strong,
+   Preview values (hex-for-hex) came from the original R3 concept preview (since removed;
+   this file is now the canonical record), with preview names mapped to the app contract:
+   --surface2→--surface-2, --lineStrong→--line-strong,
    --accentHi→--accent-hi, --accentInk→--accent-ink, --accentSoft→--accent-soft,
    --changedSoft→--changed-soft, --dangerSoft→--danger-soft, --warnSoft→--warn-soft,
    --rCard→--r-card, --rCtl→--r-ctl, --rPill→--r-pill, --boardLine→--board-line,
@@ -43,7 +44,7 @@
      soft (composited over --surface); stepped toward ink/paper where it does not. Text-coloured
      usages take the -on-soft token; borders and fills keep the base token. tests/themes.mjs
      computes and gates all of these ratios for every block.
-   - Retro CRT (from `.agents/plan/mk1300v2-theme-preview.html`): --accent-on-soft/-hi derived for
+   - Retro CRT (from its original concept preview, since removed): --accent-on-soft/-hi derived for
      contrast on its soft pink; --surface-3 uses the shared formula; --shadow-hover uses the shared
      formula; --shadow-drag is a hard 4px offset in --line-strong. --crt-line/--crt-op drive the
      scanline sheets (retro only; every other block sets --crt-op: 0 so the sheets paint nothing). */

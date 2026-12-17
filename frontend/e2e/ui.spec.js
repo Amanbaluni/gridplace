@@ -620,6 +620,7 @@ test("a phone's dialogs and drawer float in the middle and step above the keyboa
   await page.getByRole("button", { name: "Add art" }).click();
   const add = page.getByRole("dialog", { name: "Add art" });
   await expect(add).toBeVisible();
+  await page.waitForTimeout(300);   // the pop entrance (translateY 6px) settles; measure the rest pose
   const addBox = await add.boundingBox();
   expect(Math.abs(centre(addBox) - PHONE.height / 2), "the dialog is centred").toBeLessThanOrEqual(1);
   expect(bottomGap(addBox), "a gap under the card, clear of the nav bar").toBeGreaterThan(20);
@@ -639,6 +640,7 @@ test("a phone's dialogs and drawer float in the middle and step above the keyboa
   await page.getByRole("button", { name: "Export or import board" }).click();
   const files = page.getByRole("dialog", { name: "Export or import" });
   await expect(files).toBeVisible();
+  await page.waitForTimeout(300);   // settle the pop entrance before measuring (as above)
   const filesBox = await files.boundingBox();
   expect(Math.abs(centre(filesBox) - PHONE.height / 2), "the files dialog is centred too").toBeLessThanOrEqual(1);
   expect(bottomGap(filesBox), "and clears the bottom edge").toBeGreaterThan(20);

@@ -1,9 +1,10 @@
 // Per-theme icon glyphs: pure data, no JSX/DOM (Node-testable from tests/themes.mjs).
-// Geometry copied from the four original concept sprites in .agents/plan/Ui-plan/:
-//   atelier  01-atelier.html   (filled duotone, rounded, 24 grid; accent = its --green)
-//   drafting 02-drafting.html  (2px stroke, square caps, corner ticks, 24 grid)
-//   pixel    03-pixel-toy.html (chunky filled rects, 20 grid)
-//   swiss    04-swiss.html     (Bauhaus filled primitives, 24 grid)
+// Geometry copied from the four original concept sprites (prototypes removed in the
+// 2026-12 docs restructure; this file is now the canonical record):
+//   atelier  (filled duotone, rounded, 24 grid; accent = its --green)
+//   drafting (2px stroke, square caps, corner ticks, 24 grid)
+//   pixel    (chunky filled rects, 20 grid)
+//   swiss    (Bauhaus filled primitives, 24 grid)
 // Node = {tag:"path",d,cls?,op?,dash?,sw?,evenodd?} | {tag:"rect",x,y,width,height,rx?,cls?,op?}
 //      | {tag:"circle",cx,cy,r,cls?,op?}
 // cls is a paint class resolved in themes.css (.g-accent/.g-changed/.g-ink/.g-paper/

@@ -1,9 +1,8 @@
 // Node benchmark for the pure layout engine, on the committed 100-art fixture.
 // Run from frontend/: `node tests/bench.mjs` (or `npm run bench`).
 //
-// It reports the numbers the plan's phase-2 gate asks for: moveLeafSmart, resizeLeafSmart,
-// collageLayout, reconcile from scratch and reconcile per add. Keep the same script for the
-// before/after table in .agents/plan/06-performance.md so the comparison means something.
+// It reports: moveLeafSmart, resizeLeafSmart, collageLayout, reconcile from scratch and
+// reconcile per add. Keep the same script for before/after comparisons so they mean something.
 //
 // Manual before/after tool, not a gate: averages over a few samples on this machine say nothing
 // portable. The gating harness is e2e/perf.spec.js (`npm run test:perf`) against its baseline.
