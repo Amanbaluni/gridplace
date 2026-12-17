@@ -7,7 +7,7 @@
 //
 // Everything is imperative, so this file has no hooks: Board owns the elements and passes them in.
 
-import { computeRects, fitRect } from "../../utils/layout.js";
+import { computeRects, fitRect } from "../../board/model/layout/trees.js";
 
 export const DRAG_MS = 190;   // how long the other arts take to glide out of the way
 

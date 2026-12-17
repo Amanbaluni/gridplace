@@ -338,9 +338,12 @@ function tintInPlace(mask) {
 // as bright as the tint (far above the noise cut in every theme) and black stays black, the threshold
 // restores pure white/black, and the new tint multiplies over it. One transient copy of the overlay
 // is made and released; the steady-state canvas count is unchanged.
-function retintOverlayInPlace(overlay) {
-  // No minimum size: every step below is a full-canvas fill/blend sized from the canvas itself,
-  // so a 1px-wide (or 1×1 placeholder) overlay recolours exactly like any other.
+function retintOverlayInPlace(overlay, prepared) {
+  // An overlay that was never prepared (still the 1×1 placeholder every tracker starts with) has
+  // no marks to recolour: retinting it would paint its single pixel in the changed colour, and
+  // CSS stretches that pixel over the whole art — the Compare-on flash. A genuine 1×1 art's
+  // overlay IS prepared (by startFrom/addToOverlay), so it recolours normally.
+  if (!prepared) return;
   const { width, height } = overlay;
   const copy = createCanvas(width, height);
   context(copy).drawImage(overlay, 0, 0);
@@ -379,6 +382,7 @@ function addToOverlay(overlay, mask) {
 export function createChangeTracker() {
   const overlay = createCanvas(1, 1);
   overlay.className = "change-layer";
+  let overlayPrepared = false;   // becomes true when startFrom/addToOverlay first sizes the overlay
   let previousFrame = null;   // the picture as it was after the last finished comparison
   let activeBefore = null;    // the baseline of the comparison that is running
   let lastToken = null;       // the draw token of that update (not the tile version: a retry that
@@ -403,6 +407,7 @@ export function createChangeTracker() {
   }
 
   function startFrom(frame, loaded) {
+    overlayPrepared = true;
     prepareOverlay(overlay, frame.width, frame.height);
     noteLoaded(loaded);
     requestCompare();
@@ -483,6 +488,7 @@ export function createChangeTracker() {
         flag = createChangedFlag(mask);
         applyChangedFlag(mask, flag);
         tintInPlace(mask);
+        overlayPrepared = true;
         addToOverlay(overlay, mask);
       },
       () => releaseCanvas(mask, flag),
@@ -514,7 +520,7 @@ export function createChangeTracker() {
   // it cannot interleave with a comparison step: queued steps only run between queue turns.
   function retint() {
     if (disposed) return;
-    retintOverlayInPlace(overlay);
+    retintOverlayInPlace(overlay, overlayPrepared);
   }
 
   // For tests and the e2e tracker spec: at most one frame waits, and at most one comparison runs.

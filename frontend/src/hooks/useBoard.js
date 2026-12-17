@@ -24,7 +24,7 @@ import {
   wouldChangeLayout,
 } from "../board/state/boardReducer.js";
 import { useLatest } from "./useLatest.js";
-import { refitTree, unrefitTree } from "../utils/layout.js";
+import { refitTree, unrefitTree } from "../board/model/layout/refit.js";
 
 // Owns the arts and the layout, keeps both saved, remembers earlier states for undo, and adopts a
 // newer board written by another tab. `viewportRatio` is the window's width / height; the board

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { locateArt } from "../utils/artLocation.js";
+import { locateArt } from "../board/model/location.js";
 import { planAdditions } from "../utils/artDuplicates.js";
 import { drawThumb } from "../utils/tileDrawing.js";
 import { versionFor } from "../services/tileRefresh.js";

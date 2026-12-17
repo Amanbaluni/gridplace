@@ -17,7 +17,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { MAX_BOARD_ARTS, MAX_BOARD_PIXELS, isValidArt } from "../src/utils/artValidation.js";
-import { computeRects, reconcile } from "../src/utils/layout.js";
+import { computeRects } from "../src/board/model/layout/trees.js";
+import { reconcile } from "../src/board/model/layout/reconcile.js";
 import { parseBoardFile } from "../src/services/boardFile.js";
 
 const SEED = 20260101;

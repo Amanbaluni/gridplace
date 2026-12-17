@@ -58,6 +58,58 @@ test("the status rail shows one message at a time", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+// One press standard for every theme, and no scrollbars from pressing: the Export/Import tiles
+// used to translate 1-2px inside the exactly-fitting .modal-scroll, overflowing it by exactly
+// the press distance (scrollbars flashing bottom+right), with per-theme durations/directions
+// scattered across law files. The standard lives in modals.css now; nothing themeable remains.
+for (const theme of ["atelier", "drafting", "pixel", "swiss", "retro"]) {
+  test(`Export/Import press is the shared standard in ${theme} (no scrollbar flash)`, async ({ page }) => {
+    const errors = watchErrors(page);
+    await openBoard(page);
+    await page.evaluate(({ t }) => {
+      localStorage.setItem("gridplace-theme", JSON.stringify({ v: 1, theme: t, mode: "light" }));
+    }, { t: theme });
+    await page.reload();
+    await expect(page.locator(".art-tile")).toHaveCount(FIXTURE.arts.length);
+    await openToolsPanel(page);
+    await page.getByRole("button", { name: "Export or import board" }).click();
+    await expect(page.getByRole("dialog", { name: "Export or import" })).toBeVisible();
+
+    const btn = page.locator(".tile-btn").first();
+    const box = await btn.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(150);
+    const pressed = await page.evaluate(() => {
+      const el = document.querySelector(".tile-btn");
+      const s = getComputedStyle(el);
+      const scrollEl = el.closest(".modal-scroll");
+      return {
+        transform: s.transform,
+        // The standard is the token, not a number: --m-press is itself per-theme (40-80ms), so
+        // compare the transform duration against this theme's own token value.
+        duration: (() => {
+          const props = s.transitionProperty.split(",").map((p) => p.trim());
+          const durs = s.transitionDuration.split(",").map((d) => d.trim());
+          const toMs = (v) => (v.endsWith("ms") ? parseFloat(v) : parseFloat(v) * 1000);
+          const token = getComputedStyle(document.documentElement).getPropertyValue("--m-press").trim();
+          return { got: toMs(durs[props.indexOf("transform")] ?? s.transitionDuration), token: toMs(token) };
+        })(),
+        scrollable: !!scrollEl,
+        overflowAmount: scrollEl ? Math.max(scrollEl.scrollHeight - scrollEl.clientHeight, scrollEl.scrollWidth - scrollEl.clientWidth) : 0,
+      };
+    });
+    await page.mouse.up();
+
+    expect(pressed.transform, "the shared press travel applies").toContain("matrix(1, 0, 0, 1, 0, 1)");
+    expect(pressed.duration.got, "the press runs on the shared --m-press token").toBe(pressed.duration.token);
+    expect(pressed.scrollable, "pressable tiles never live inside a scroll region").toBe(false);
+    expect(pressed.overflowAmount).toBe(0);
+    await page.keyboard.press("Escape");
+    expect(errors).toEqual([]);
+  });
+}
+
 test("the rail, tools panel and drawer do not overlap at 390px", async ({ page }) => {
   const errors = watchErrors(page);
   await page.setViewportSize({ width: 390, height: 844 });

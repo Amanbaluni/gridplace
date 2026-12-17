@@ -423,7 +423,7 @@ test.describe("coarse pointers", () => {
     const dialog = page.getByRole("dialog", { name: "Add art" });
     await expect(dialog).toBeVisible();
     const closeBox = await page.locator(".modal-close").boundingBox();
-    expect(Math.min(closeBox.width, closeBox.height)).toBeGreaterThanOrEqual(44);
+    expect(Math.min(closeBox.width, closeBox.height)).toBeGreaterThanOrEqual(43.5);   // sub-pixel rounding at emulated DPR
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
 
@@ -431,7 +431,7 @@ test.describe("coarse pointers", () => {
     await page.getByRole("button", { name: "My arts" }).click();
     await expect(page.locator(".panel")).toHaveClass(/open/);
     const thumbBox = await page.locator(".panel-thumb").first().boundingBox();
-    expect(Math.min(thumbBox.width, thumbBox.height)).toBeGreaterThanOrEqual(44);
+    expect(Math.min(thumbBox.width, thumbBox.height)).toBeGreaterThanOrEqual(43.5);
 
     // A rendered .btn (the confirm's Cancel/Add buttons) reaches the coarse min-height.
     await page.locator(".panel-clear").click();

@@ -1,4 +1,8 @@
-import * as L from "../src/utils/layout.js";
+import * as Ltrees from "../src/board/model/layout/trees.js";
+import * as Lmove from "../src/board/model/layout/moveResize.js";
+import * as Lrefit from "../src/board/model/layout/refit.js";
+import { reconcile } from "../src/board/model/layout/reconcile.js";
+const L = { ...Ltrees, ...Lmove, ...Lrefit, reconcile };
 function rng(seed){ let t=seed; return ()=>{ t=(t+0x6d2b79f5)>>>0; let r=Math.imul(t^(t>>>15),1|t); r=(r+Math.imul(r^(r>>>7),61|r))^r; return ((r^(r>>>14))>>>0)/4294967296; }; }
 const r=rng(2); const arts=Array.from({length:30},(_,i)=>({_id:"a"+i,name:"A",tx:1,ty:1,px:0,py:0,width:20+Math.floor(r()*400),height:20+Math.floor(r()*400)}));
 const cov=(tree,R)=>[...L.computeRects(tree).values()].reduce((s,c)=>s+c.w*R*c.h,0)/R;

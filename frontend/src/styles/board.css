@@ -164,6 +164,12 @@
 .toast, .name-flash { width: fit-content; max-width: 100%; padding: 8px 12px 8px 9px; }
 .toast .status-text, .name-flash .status-text { flex: 0 1 auto; }
 .toast .status-text.is-single { text-align: left; }
+/* A small box of the changed colour beside the Compare-on toast: shows the mark, never names it.
+   It sits in the plate's flex row (not inside the text block), so swatch and text stay on one line. */
+.toast-swatch {
+  flex: none; width: 12px; height: 12px; align-self: center;
+  background: var(--changed); border: 1px solid var(--line-strong); border-radius: 3px;
+}
 .name-flash .status-text.is-single { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* The question's second line names what changed, once: no wrapping, no room for it to grow the plate. */

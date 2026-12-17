@@ -34,8 +34,13 @@ function ChangeWatcher({ canvasRef, tileRef, lastDraw, trackerRef, tintKey }) {
   }, [trackerRef, canvasRef, tileRef, lastDraw]);
 
   // A theme switch recolours the accumulated overlay in place (the tracker resolves the live tint
-  // itself, so tintKey is only the trigger); a fresh tracker would throw the marks away.
+  // itself, so tintKey is only the trigger); a fresh tracker would throw the marks away. Skipped
+  // on the mount render: a brand-new tracker's overlay is still the unsized 1×1 placeholder, and
+  // retinting it paints that single pixel in the changed colour — stretched over the whole tile
+  // by CSS, that was the "everything flashes the changed colour on Compare-on" bug.
+  const mounted = useRef(false);
   useEffect(() => {
+    if (!mounted.current) { mounted.current = true; return; }
     trackerRef.current?.retint?.();
   }, [tintKey, trackerRef]);
 

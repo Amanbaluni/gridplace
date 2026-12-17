@@ -80,6 +80,23 @@ async function changeScenario(page) {
   await openBoard(page, FIXTURE, () => tile);
   await enableChanges(page);
 
+  // 0. Toggling Compare on must not flash the whole board. Two regressions are pinned here:
+  //    (a) a fresh tracker's retint used to paint its still-unsized 1x1 overlay placeholder in
+  //        the changed colour — CSS stretched that one pixel over the whole art (the reported
+  //        "everything flashes the changed colour on Compare-on"). Unsized overlays must stay
+  //        hidden, and no overlay may carry tint before any tile has actually changed.
+  //    (b) the seed frame is the baseline, so the first redraws after enabling mark nothing.
+  await page.waitForTimeout(300);
+  const placeholderState = await page.evaluate(() =>
+    [...document.querySelectorAll(".change-layer")].map((layer) => ({
+      w: layer.width,
+      visibility: getComputedStyle(layer).visibility,
+    })));
+  const unsizedHidden = placeholderState.filter((l) => l.w <= 1).every((l) => l.visibility === "hidden");
+  expect(unsizedHidden, "unsized overlay placeholders are never painted").toBe(true);
+  await page.waitForTimeout(1200);
+  noChange(await cyanByArt(page), "immediately after switching Compare on");
+
   // 1. The same pictures arrive again (the normal 60 s refresh): nothing is marked.
   await settle(page);
   noChange(await cyanByArt(page), "identical refresh");

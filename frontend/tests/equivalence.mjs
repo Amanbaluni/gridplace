@@ -26,9 +26,13 @@
 // non-zero.
 
 import { readFileSync } from "node:fs";
-import * as current from "../src/utils/layout.js";
+import * as currentTrees from "../src/board/model/layout/trees.js";
+import * as currentMove from "../src/board/model/layout/moveResize.js";
+import * as currentRefit from "../src/board/model/layout/refit.js";
+import { reconcile as currentReconcile } from "../src/board/model/layout/reconcile.js";
 import * as legacy from "./legacy/layout.js";
-import * as currentArrangements from "../src/utils/arrangements.js";
+import * as currentArrangements from "../src/board/model/layout/arrangements.js";
+const current = { ...currentTrees, ...currentMove, ...currentRefit, reconcile: currentReconcile };
 import * as legacyArrangements from "./legacy/arrangements.js";
 
 const EPS = 1e-9;                    // absolute/relative tolerance for every number compared

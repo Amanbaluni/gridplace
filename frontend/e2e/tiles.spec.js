@@ -7,7 +7,7 @@
 
 import { expect, test } from "@playwright/test";
 import { FIXTURE, openSeededBoard, refreshTiles, watchErrors } from "./helpers.js";
-import { reconcile } from "../src/utils/layout.js";
+import { reconcile } from "../src/board/model/layout/reconcile.js";
 import { planTiles } from "../src/utils/tileDrawing.js";
 import { slotFor } from "../src/services/tileRefresh.js";
 import { KEEP_MS } from "../src/services/persistence.js";
@@ -211,6 +211,7 @@ test("a superseded draw paints nothing late and does not retry", async ({ page }
   // Past the first retry delay: a cancelled draw is not a missing tile, so the superseded tile is
   // never asked for a second time. A refresh slot can roll over to a new version while we wait —
   // that is a fresh picture, not a retry — so only a repeated version would be a bug.
+  // Intentional: this waits out the real 4s first-retry delay to prove no retry was scheduled.
   await page.waitForTimeout(5000);
   expect(urls.filter((url) => url === urls[0]), "the superseded tile is not re-requested").toHaveLength(1);
   expect(new Set(urls).size, "no version is requested twice").toBe(urls.length);

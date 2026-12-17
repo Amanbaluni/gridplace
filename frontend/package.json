@@ -14,6 +14,7 @@
     "test": "node tests/logic.mjs && node tests/refit.mjs && node tests/schema.mjs && node tests/reducer.mjs && node tests/storage.mjs && node tests/tiles.mjs && node tests/tracker.mjs && node tests/queue.mjs && node tests/backStack.mjs && node tests/polling.mjs && node tests/security.mjs && node tests/memory.mjs && node tests/themes.mjs && node tests/errorLog.mjs && node tests/equivalence.mjs",
     "test:equivalence": "node tests/equivalence.mjs",
     "bench": "node tests/bench.mjs",
+    "check:bundle": "node tests/bundle-size.mjs",
     "test:e2e": "playwright test",
     "test:perf": "playwright test e2e/perf.spec.js"
   },

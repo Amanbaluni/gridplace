@@ -9,9 +9,11 @@ import { useBoardChrome } from "../hooks/useBoardChrome.js";
 import { useTileGeometry } from "../hooks/useTileGeometry.js";
 import { useReducedMotion } from "../hooks/useReducedMotion.js";
 import { DRAG_MS, GUIDE_POOL, createDragSession } from "./board/DragSession.js";
-import { aspectMap, computeRects, fitRect, moveLeafSmart, refitBand, resizeLeafSmart } from "../utils/layout.js";
+import { aspectMap, computeRects, fitRect } from "../board/model/layout/trees.js";
+import { moveLeafSmart, resizeLeafSmart } from "../board/model/layout/moveResize.js";
+import { refitBand } from "../board/model/layout/refit.js";
 import { SNAP } from "../board/model/layout/snap.js";
-import { arrange } from "../utils/arrangements.js";
+import { arrange } from "../board/model/layout/arrangements.js";
 import { holdWork } from "../utils/workQueue.js";
 import { WHOLE_BOARD, clampView, fitView } from "../utils/viewMath.js";
 

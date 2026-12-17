@@ -12,7 +12,8 @@ import {
   tidyBoard,
   wouldChangeLayout,
 } from "../src/board/state/boardReducer.js";
-import { computeRects, parseTree } from "../src/utils/layout.js";
+import { computeRects } from "../src/board/model/layout/trees.js";
+import { parseTree } from "../src/board/model/layout/refit.js";
 import { MAX_BOARD_ARTS, MAX_ID_LENGTH } from "../src/board/model/limits.js";
 
 // The reducer is the last line of defence for R6: commands are planned against a document that may

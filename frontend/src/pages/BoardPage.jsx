@@ -21,7 +21,7 @@ import { keepAlive, loadMode, saveMode, loadSort, saveSort, takeSessionNotice, t
 import { downloadJson } from "../services/boardFile.js";
 import QuarantineDialog from "../components/QuarantineDialog.jsx";
 import ExcludedArtsDialog from "../components/ExcludedArtsDialog.jsx";
-import { MODE_IDS, SORT_KEYS } from "../utils/arrangements.js";
+import { MODE_IDS, SORT_KEYS } from "../board/model/layout/arrangements.js";
 import { pickTracked } from "../utils/changeTracker.js";
 import { CollageIcon, FreeIcon, GripIcon, GridIcon, SortNameIcon, SortNewestIcon, SortSizeIcon, SortedIcon } from "../components/Icons.jsx";
 import HandleTray from "../components/HandleTray.jsx";
@@ -339,7 +339,7 @@ export default function BoardPage() {
       const left = overBudget.length
         ? ` (not tracked: ${overBudget.length} ${overBudget.length === 1 ? "art" : "arts"} — this board is over this device's memory limit; see My arts)`
         : "";
-      showToast(`The changed colour shows pixels that changed since you turned Compare on${left}`);
+      showToast(`Shows pixels that changed since you turned Compare on${left}`, undefined, true);
     }
     setIsShowingChanges(!isShowingChanges);
   }

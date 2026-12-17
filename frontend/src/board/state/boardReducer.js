@@ -1,6 +1,8 @@
 import { artPixels, isValidArt, splitByRoom } from "../../utils/artValidation.js";
 import { planAdditions, sameSpot } from "../../utils/artDuplicates.js";
-import { DEFAULT_BOARD_RATIO, computeRects, parseTree, reconcile, tidyTree } from "../../utils/layout.js";
+import { DEFAULT_BOARD_RATIO, computeRects } from "../model/layout/trees.js";
+import { reconcile } from "../model/layout/reconcile.js";
+import { parseTree, tidyTree } from "../model/layout/refit.js";
 import { MAX_ART_SIDE, MAX_BOARD_ARTS, MAX_BOARD_PIXELS, MAX_ID_LENGTH } from "../model/limits.js";
 import { formatMemory, projectMemory } from "../model/memory.js";
 

@@ -4,10 +4,16 @@
 // It reports the numbers the plan's phase-2 gate asks for: moveLeafSmart, resizeLeafSmart,
 // collageLayout, reconcile from scratch and reconcile per add. Keep the same script for the
 // before/after table in .agents/plan/06-performance.md so the comparison means something.
+//
+// Manual before/after tool, not a gate: averages over a few samples on this machine say nothing
+// portable. The gating harness is e2e/perf.spec.js (`npm run test:perf`) against its baseline.
 
 import { readFileSync } from "node:fs";
-import { arrange } from "../src/utils/arrangements.js";
-import { computeRects, moveLeafSmart, reconcile, resizeLeafSmart, tidyTree } from "../src/utils/layout.js";
+import { arrange } from "../src/board/model/layout/arrangements.js";
+import { computeRects } from "../src/board/model/layout/trees.js";
+import { moveLeafSmart, resizeLeafSmart } from "../src/board/model/layout/moveResize.js";
+import { reconcile } from "../src/board/model/layout/reconcile.js";
+import { tidyTree } from "../src/board/model/layout/refit.js";
 
 const board = JSON.parse(readFileSync(new URL("./fixtures/board-large.json", import.meta.url), "utf8"));
 const arts = board.arts;

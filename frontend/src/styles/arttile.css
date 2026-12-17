@@ -56,6 +56,9 @@
   mix-blend-mode: screen;
   opacity: 0.95;
 }
+/* An overlay that has not been sized yet is a 1×1 placeholder stretched over the tile: never
+   paint it (one tinted placeholder pixel would wash the whole art in the changed colour). */
+.change-layer[width="1"] { visibility: hidden; }
 
 /* the spot the dragged art will land in: a translucent accent fill with an accent outline, no shadow.
    It snaps instantly to the landing spot (never glides or trails — DragSession repaints it every

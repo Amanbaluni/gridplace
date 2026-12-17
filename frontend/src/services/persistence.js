@@ -1,6 +1,6 @@
 import { DROP_DETAIL, DROP_REASONS, parseBoardDocument } from "../board/model/schema.js";
 import { MAX_NAME_LENGTH } from "../board/model/limits.js";
-import { MODE_IDS, SORT_KEYS } from "../utils/arrangements.js";
+import { MODE_IDS, SORT_KEYS } from "../board/model/layout/arrangements.js";
 
 // Everything is kept in localStorage, so the board is still there when the browser is closed and
 // opened again. It is kept for 30 days: every visit, every save and every hour while the page stays

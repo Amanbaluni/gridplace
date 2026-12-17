@@ -1,8 +1,12 @@
-import * as L from "../src/utils/layout.js";
-import * as A from "../src/utils/arrangements.js";
+import * as Ltrees from "../src/board/model/layout/trees.js";
+import * as Lmove from "../src/board/model/layout/moveResize.js";
+import * as Lrefit from "../src/board/model/layout/refit.js";
+import { reconcile } from "../src/board/model/layout/reconcile.js";
+import * as A from "../src/board/model/layout/arrangements.js";
+const L = { ...Ltrees, ...Lmove, ...Lrefit, reconcile };
 import { readFileSync } from "node:fs";
 import { planTiles } from "../src/utils/tileDrawing.js";
-import { locateArt } from "../src/utils/artLocation.js";
+import { locateArt } from "../src/board/model/location.js";
 import { isValidArt, sanitizeArt, splitByRoom } from "../src/utils/artValidation.js";
 import { MAX_BOARD_ARTS, MAX_BOARD_PIXELS, MAX_FILE_ARTS, MAX_ID_LENGTH, MAX_NAME_LENGTH } from "../src/board/model/limits.js";
 import { pickTracked } from "../src/utils/changeTracker.js";
