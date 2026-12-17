@@ -8,9 +8,10 @@ import { useBoardKeyboard } from "../hooks/useBoardKeyboard.js";
 import { useBoardChrome } from "../hooks/useBoardChrome.js";
 import { useTileGeometry } from "../hooks/useTileGeometry.js";
 import { useReducedMotion } from "../hooks/useReducedMotion.js";
+import { useLatest } from "../hooks/useLatest.js";
 import { DRAG_MS, GUIDE_POOL, createDragSession } from "./board/DragSession.js";
 import { aspectMap, computeRects, fitRect } from "../board/model/layout/trees.js";
-import { moveLeafSmart, resizeLeafSmart } from "../board/model/layout/moveResize.js";
+import { moveLeafSmart, prepareMove, prepareResize, resizeLeafSmart } from "../board/model/layout/moveResize.js";
 import { refitBand } from "../board/model/layout/refit.js";
 import { SNAP } from "../board/model/layout/snap.js";
 import { arrange } from "../board/model/layout/arrangements.js";
@@ -132,17 +133,17 @@ function Board({ arts, tracked, tree, mode, ratio, homeRatio, seed, firstRun, hi
     view, sizeRef, targets, liveRef, gesture, syncOverlays,
   });
 
-  // One gesture at a time. It paints the tiles, ghost and guides itself and leaves React alone until
-  // the drop is committed (see board/DragSession.js).
+  // One gesture at a time. It paints the ghost/guides (and the resized tile) itself and leaves
+  // React alone until the drop is committed (see board/DragSession.js).
   const sessionRef = useRef(null);
-  // Created once, after mount: the session captures this render's geometry functions, which read
-  // everything through refs/overrides thereafter (see DragSession), so first-render closures stay
-  // correct for the session's life — the same lifetime the old lazy-ref init gave it.
+  const dragDeps = useLatest({ applyGeometry, syncOverlays });
+  // Created once, after mount: the session reads the latest geometry/overlay callbacks through
+  // dragDeps and everything else through refs, so later renders never leave it with stale closures.
   useLayoutEffect(() => {
     if (!sessionRef.current) {
       sessionRef.current = createDragSession({
-        els, liveRef, targets: targetsRef, view, sizeRef, artsRef, reducedRef,
-        ghost: ghostRef, guides: guideRefs, applyGeometry, syncOverlays,
+        els, geom, anims, liveRef, targets: targetsRef, view, sizeRef, artsRef, reducedRef,
+        ghost: ghostRef, guides: guideRefs, deps: dragDeps,
       });
     }
     // Create-once: later renders' closures must not replace the live session.
@@ -638,12 +639,16 @@ function Board({ arts, tracked, tree, mode, ratio, homeRatio, seed, firstRun, hi
       if (!g.moved && Math.hypot(dx, dy) < g.threshold) return;
       if (!g.moved) eachHandle((el) => el.classList.remove("on"));
       g.moved = true;
+      if (!g.moveCtx || g.moveCtx.ratio !== ratio || g.ctxHomeRatio !== homeRatio) {
+        g.moveCtx = prepareMove(g.base, g.id, ratio, band);
+        g.ctxHomeRatio = homeRatio;
+      }
       // where the art's centre is now, so it doesn't jump when you grab it near a corner
       const point = { u: g.start.x + g.start.w / 2 + dx / (W * z), v: g.start.y + g.start.h / 2 + dy / (H * z) };
-      const result = moveLeafSmart(g.base, g.id, point, snap, ratio, band);
-      g.latest = result.tree;
+      const result = g.moveCtx.step(point, snap);
+      g.rect = result.rect;
       g.valid = result.valid;
-      // the tile follows the pointer itself; everything else glides to make room
+      // the tile follows the pointer itself; locked neighbours never move
       const start = geom.current.get(g.id) ?? targetsRef.current.get(g.id);
       if (!g.origin) g.origin = start;
       const el = els.current.get(g.id);
@@ -654,7 +659,7 @@ function Board({ arts, tracked, tree, mode, ratio, homeRatio, seed, firstRun, hi
       }
       el.style.transform = `translate(${at.x}px, ${at.y}px)`;
       geom.current.set(g.id, at);
-      sessionRef.current.paint(result.tree, { id: g.id, kind: "move", guides: result.guides, ratio, valid: result.valid, rect: result.rect });
+      sessionRef.current.paintChrome({ id: g.id, kind: "move", guides: result.guides, ratio, valid: result.valid, rect: result.rect });
     } else {
       // Scale the art itself (its own proportions, as drawn inside the cell), so the cell it is
       // given fits it with as little empty space around it as possible.
@@ -665,10 +670,14 @@ function Board({ arts, tracked, tree, mode, ratio, homeRatio, seed, firstRun, hi
       const k = ((sx * dx) / (visW * W * z) + (sy * dy) / (visH * H * z)) / 2;
       const scale = Math.max(0.05, 1 + k);
       g.moved = true;
-      const result = resizeLeafSmart(g.base, g.id, visW * scale, visH * scale, snap, g.corner, ratio, band);
-      g.latest = result.tree;
+      if (!g.resizeCtx || g.resizeCtx.ratio !== ratio || g.ctxHomeRatio !== homeRatio) {
+        g.resizeCtx = prepareResize(g.base, g.id, g.corner, ratio, band);
+        g.ctxHomeRatio = homeRatio;
+      }
+      const result = g.resizeCtx.step(visW * scale, visH * scale, snap);
+      g.rect = result.rect;
       g.valid = result.valid;
-      sessionRef.current.paint(result.tree, { id: g.id, kind: "resize", guides: result.guides, ratio, valid: result.valid, rect: result.rect });
+      sessionRef.current.paintRect({ id: g.id, kind: "resize", guides: result.guides, ratio, valid: result.valid, rect: result.rect });
     }
   }
 
@@ -696,9 +705,14 @@ function Board({ arts, tracked, tree, mode, ratio, homeRatio, seed, firstRun, hi
     press.current = null;
     if (g) {
       dropTile(g);
-      const committed = g.moved && g.valid !== false && g.latest && g.latest !== g.base;
+      let tree = null;
+      if (g.moved && g.valid !== false) {
+        if (g.type === "move" && g.moveCtx) tree = g.moveCtx.treeFor(g.rect);
+        else if (g.type === "resize" && g.resizeCtx) tree = g.resizeCtx.treeFor(g.rect);
+      }
+      const committed = !!(tree && tree !== g.base);
       sessionRef.current.end({ keep: committed });
-      if (committed) onCommit(g.latest, { id: g.id, type: g.type });
+      if (committed) onCommit(tree, { id: g.id, type: g.type });
     }
     // pressed and let go without moving: that is a click on the art
     if (p && !p.moved && !p.resize && !p.long && !g?.moved && !swiped) {

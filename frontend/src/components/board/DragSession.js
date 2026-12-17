@@ -1,15 +1,15 @@
 // One drag or resize, painted without React.
 //
-// A gesture asks the layout engine for a new tree on (at most) every frame. Handing that tree to
-// React would mean a render, a reconcile of every tile and a new set of props per frame; instead the
-// tree is turned into rectangles here and written straight onto the tile elements, the ghost and the
-// snap guides. React hears about the result exactly once: when the board commits the drop.
+// Pointer drags/resizes use the delta paths: neighbours are locked, so a move only updates the
+// ghost and guides (the dragged tile follows the pointer in Board), and a resize writes just
+// the resized tile (plus ghost/guides). The tree is built once on drop by Board, not per frame.
+// Keyboard grab still paints a full tree through `paint`, since its steps are discrete.
 //
 // Everything is imperative, so this file has no hooks: Board owns the elements and passes them in.
 
 import { computeRects, fitRect } from "../../board/model/layout/trees.js";
 
-export const DRAG_MS = 190;   // how long the other arts take to glide out of the way
+export const DRAG_MS = 190;   // how long a committed layout glides when a gesture commits mid-render
 
 const GUIDE_POOL = 4;         // one move or resize never asks for more than two edges
 
@@ -80,17 +80,22 @@ function placeGuides(elements, guides, view, size, ratio) {
   });
 }
 
-export function createDragSession({ els, liveRef, targets, view, sizeRef, artsRef, reducedRef, ghost, guides, applyGeometry, syncOverlays }) {
-  let active = null;   // { id, kind, base } for the gesture in progress
+export function createDragSession({ els, geom, anims, liveRef, targets, view, sizeRef, artsRef, reducedRef, ghost, guides, deps }) {
+  let active = null;   // { id, kind, base, art } for the gesture in progress
 
-  // Paint the tree the layout engine found for this frame: everything except the dragged art glides
-  // to its new place, the ghost shows where it lands, the guides show the edges it snapped to. The
-  // first paint of a gesture also starts it and lifts the art, so there is no separate begin step.
-  function paint(tree, { id, kind, guides: bands = [], ratio, valid = true, rect = null }) {
+  const latestDeps = () => deps?.current ?? {};
+  const artOf = (id) => artsRef.current.find((a) => a._id === id) ?? null;
+  function begin(id, kind) {
     if (!active) {
-      active = { id, kind, base: targets.current };
+      active = { id, kind, base: targets.current, art: artOf(id) };
       els.current.get(id)?.classList.toggle("dragging", kind === "move");
     }
+    return active;
+  }
+  // Paint a whole layout tree (keyboard grab, discrete steps): turns the tree into tile targets,
+  // applies them through the geometry hook, and moves the ghost/guides.
+  function paint(tree, { id, kind, guides: bands = [], ratio, valid = true, rect = null }) {
+    const a = begin(id, kind);
     liveRef.current = {
       tree,
       dragId: kind === "move" ? id : null,
@@ -100,12 +105,65 @@ export function createDragSession({ els, liveRef, targets, view, sizeRef, artsRe
     };
     const next = tileTargets(tree, artsRef.current, sizeRef.current);
     targets.current = next;
-    applyGeometry(!reducedRef?.current, DRAG_MS, { targets: next, live: liveRef.current });
-    const art = artsRef.current.find((a) => a._id === id);
-    const ghostPx = rect ? ghostRectPx(rect, art, sizeRef.current) : next.get(id);
-    placeGhost(ghost.current, ghostPx, view.get(), !valid);
-    placeGuides(guides.current, bands, view.get(), sizeRef.current, ratio);
-    syncOverlays();
+    latestDeps().applyGeometry?.(!reducedRef?.current, DRAG_MS, { targets: next, live: liveRef.current });
+    const v = view.get();
+    const ghostPx = rect ? ghostRectPx(rect, a.art, sizeRef.current) : next.get(id);
+    placeGhost(ghost.current, ghostPx, v, !valid);
+    placeGuides(guides.current, bands, v, sizeRef.current, ratio);
+    latestDeps().syncOverlays?.();
+  }
+
+  // Pointer move preview: neighbours are locked and the dragged tile follows the pointer in
+  // Board, so only the ghost and guides change. No tree, no tile map, no DOM scan.
+  function paintChrome({ id, kind = "move", guides: bands = [], ratio, valid = true, rect = null }) {
+    const a = begin(id, kind);
+    const v = view.get();
+    liveRef.current = {
+      tree: null,
+      dragId: kind === "move" ? id : null,
+      resizeId: kind === "resize" ? id : null,
+      guides: bands,
+      valid,
+    };
+    const ghostPx = rect ? ghostRectPx(rect, a.art, sizeRef.current) : null;
+    placeGhost(ghost.current, ghostPx, v, !valid);
+    placeGuides(guides.current, bands, v, sizeRef.current, ratio);
+    latestDeps().syncOverlays?.();
+  }
+
+  // Pointer resize preview: only the resized tile changes; write its rect directly instead of
+  // rebuilding every tile target (and keep the ghost/guides in sync).
+  function paintRect({ id, kind = "resize", guides: bands = [], ratio, valid = true, rect = null }) {
+    const a = begin(id, kind);
+    const v = view.get();
+    const size = sizeRef.current;
+    liveRef.current = {
+      tree: null,
+      dragId: kind === "move" ? id : null,
+      resizeId: kind === "resize" ? id : null,
+      guides: bands,
+      valid,
+    };
+    const px = rect ? ghostRectPx(rect, a.art, size) : null;
+    const el = els.current.get(id);
+    if (el && px) {
+      const prev = geom?.current.get(id);
+      // Same sub-half-pixel skip as useTileGeometry's glides (unless reduced motion).
+      const tiny = !reducedRef?.current && prev
+        && Math.abs(px.x - prev.x) < 0.5 && Math.abs(px.y - prev.y) < 0.5
+        && Math.abs(px.w - prev.w) < 0.5 && Math.abs(px.h - prev.h) < 0.5;
+      if (!tiny) {
+        const running = anims?.current.get(id);
+        if (running) { running.cancel(); anims.current.delete(id); }
+        el.style.setProperty("width", `${px.w}px`);
+        el.style.setProperty("height", `${px.h}px`);
+        el.style.setProperty("transform", `translate(${px.x}px, ${px.y}px)`);
+        geom?.current.set(id, px);
+      }
+    }
+    placeGhost(ghost.current, px, v, !valid);
+    placeGuides(guides.current, bands, v, size, ratio);
+    latestDeps().syncOverlays?.();
   }
 
   // `keep`: the caller is committing the tree, so the tiles stay where they are until React hands
@@ -114,8 +172,9 @@ export function createDragSession({ els, liveRef, targets, view, sizeRef, artsRe
     const gesture = active;
     active = null;
     liveRef.current = null;
-    placeGhost(ghost.current, null);
-    placeGuides(guides.current, [], view.get(), sizeRef.current, 1);
+    const v = view.get();
+    placeGhost(ghost.current, null, v);
+    placeGuides(guides.current, [], v, sizeRef.current, 1);
     if (gesture) {
       const tile = els.current.get(gesture.id);
       tile?.classList.remove("dragging", "resizing");
@@ -123,11 +182,11 @@ export function createDragSession({ els, liveRef, targets, view, sizeRef, artsRe
     }
     if (keep || !gesture) return;
     targets.current = gesture.base;
-    applyGeometry(false, 0, { targets: gesture.base, live: null });
-    syncOverlays();
+    latestDeps().applyGeometry?.(false, 0, { targets: gesture.base, live: null });
+    latestDeps().syncOverlays?.();
   }
 
-  return { paint, end };
+  return { paint, paintChrome, paintRect, end };
 }
 
 export { GUIDE_POOL };

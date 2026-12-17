@@ -10,7 +10,7 @@
 import { readFileSync } from "node:fs";
 import { arrange } from "../src/board/model/layout/arrangements.js";
 import { computeRects } from "../src/board/model/layout/trees.js";
-import { moveLeafSmart, resizeLeafSmart } from "../src/board/model/layout/moveResize.js";
+import { moveLeafSmart, prepareMove, prepareResize, resizeLeafSmart } from "../src/board/model/layout/moveResize.js";
 import { reconcile } from "../src/board/model/layout/reconcile.js";
 import { tidyTree } from "../src/board/model/layout/refit.js";
 
@@ -65,6 +65,13 @@ report("resizeLeafSmart (100 steps)", (i) => {
   const cell = rects.get(id) ?? { w: 0.2, h: 0.2 };
   return resizeLeafSmart(tree, id, cell.w * (0.6 + rand()), cell.h * (0.6 + rand()), 0.02, i % 2 ? "tl" : "br", ratio);
 }, 100);
+
+// The pointer gesture path: prepare once per gesture, step the handled rect every frame.
+const moveCtx = prepareMove(tree, ids[0], ratio);
+report("move step (prepared, 100 steps)", () => moveCtx.step({ u: 0.1 + rand() * 0.8, v: 0.1 + rand() * 0.8 }, 0.02), 100);
+const resizeCell = rects.get(ids[0]) ?? { w: 0.2, h: 0.2 };
+const resizeCtx = prepareResize(tree, ids[0], "br", ratio);
+report("resize step (prepared, 100 steps)", () => resizeCtx.step(resizeCell.w * (0.6 + rand()), resizeCell.h * (0.6 + rand()), 0.02), 100);
 report("collageLayout", () => arrange("collage", arts, ratio, 3), 3);
 
 // Reconcile per added art against a board that already holds 60 of them: the import path.

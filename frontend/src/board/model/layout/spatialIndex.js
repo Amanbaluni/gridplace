@@ -1,5 +1,7 @@
 // A coarse grid over the board, so "does this box hit anything?" only looks at the few arts in the
-// cells it covers instead of at every art. This is what keeps dragging smooth with hundreds of arts.
+// cells it covers instead of at every art. Used by the packing/collage grow sweeps; at the 100-art
+// cap drag, resize and findShrunkSpot scan their already-prepared box lists linearly (cheaper than
+// maintaining an index per gesture).
 
 import { clamp, overlaps } from "../../../utils/geometry.js";
 import { DEFAULT_BOARD_RATIO, H } from "./trees.js";

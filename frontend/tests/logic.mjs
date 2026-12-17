@@ -123,7 +123,7 @@ console.log("== locked drag/resize/add: shrink-to-fit, floor, clamp ==");
   const sb=boxesOf(shrunk.tree).get("big");
   console.log("shrink-to-fit rect:",sb,"valid:",shrunk.valid);
   ok(shrunk.valid===true && Math.abs(sb.h-0.3)<1e-3, "drag takes the exact maximal fit in the strip (shrunk, aspect kept)");
-  ok(Math.abs(sb.x-1)<1e-6 && Math.abs(sb.y)<1e-9, "the shrunk rect anchors flush to the space's corner (edge-to-edge)");
+  ok(Math.abs(sb.x-1.2)<1e-6 && Math.abs(sb.y)<1e-9, "the shrunk rect sits as close to the asked centre as the space allows");
   ok(sb.h>=MIN_ART_HEIGHT-1e-9, "shrunk height stays at/above the absolute floor");
   ok(["block","bottom"].every((id)=>{const n=boxesOf(shrunk.tree).get(id),b=before.get(id); return ["x","y","w","h"].every(k=>Math.abs(n[k]-b[k])<1e-9);}), "shrink-to-fit moves no neighbour");
   // step 3 stability: the same space keeps the same maximal rect as the asked footprint moves
@@ -133,6 +133,20 @@ console.log("== locked drag/resize/add: shrink-to-fit, floor, clamp ==");
     const s2=findShrunkSpot(obs,{x:1.1,y:0.05,w:1,h:0.5},W,{minScale:0.1,zone:0.02,bounds:{x0:0,y0:0,x1:W,y1:1}});
     ok(s1&&s2&&Math.abs(s1.w-s2.w)<1e-9&&Math.abs(s1.h-s2.h)<1e-9&&Math.abs(s1.h-0.3)<1e-9,
       "step-3 recommendation does not shrink as the art drags within the zone (same maximal size)"); }
+  // step 3 placement inside a tall narrow band: the nearest point to the asked centre can be in
+  // the middle of the band, not only its corners (centered fits near the pointer must qualify).
+  { const walls=[{x:0,y:0,w:0.8,h:1},{x:1,y:0,w:1,h:1}];
+    const mid=findShrunkSpot(walls,{x:0.7,y:0.4,w:0.4,h:0.2},2,{minScale:0.1,zone:0.02,bounds:{x0:0,y0:0,x1:2,y1:1}});
+    ok(mid && Math.abs(mid.x-0.8)<1e-9 && Math.abs(mid.y-0.45)<1e-9 && Math.abs(mid.w-0.2)<1e-9 && Math.abs(mid.h-0.1)<1e-9,
+      "findShrunkSpot centres the fit inside a tall free band (corner-only placement missed it)"); }
+  // one prepared drag context can be stepped across frames and still rebuild the exact same tree
+  { const ctx=L.prepareMove(tree,"big",W);
+    const p1={u:0.75,v:0.15}, p2={u:0.25,v:0.25};
+    const s1=ctx.step(p1,0.02), t1=ctx.treeFor(s1.rect);
+    const s2=ctx.step(p2,0.02), t2=ctx.treeFor(s2.rect);
+    const one=L.moveLeafSmart(tree,"big",p2,0.02,W);
+    ok(t1!==tree && JSON.stringify([...L.computeRects(t2)])===JSON.stringify([...L.computeRects(one.tree)]),
+      "prepareMove stays anchored to the base tree across repeated frames"); }
   // step 2: asked footprint free, no snap valid -> ghost rect is the asked footprint exactly
   const free=L.moveLeafSmart(tree,"big",{u:0.25,v:0.25},0,W);
   ok(free.valid===true && Math.abs(free.rect.x-(0.25*W-0.5))<1e-9 && Math.abs(free.rect.w-before.get("big").w)<1e-9, "free asked footprint: ghost rect is the asked position, full size");

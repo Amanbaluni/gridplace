@@ -164,11 +164,11 @@ const rectDistance = (a, b) => {
 // largest edge-to-edge fit the space admits — computed in the full space, never clipped by
 // the zone border, so the recommendation stays the same size while the art drags away and
 // only expires when the space leaves the zone (rect-to-rect distance over `zone`). Placement
-// inside the space anchors toward the asked footprint (largest scale first, then smallest
-// centre distance — the space edge nearest the centre wins — then corner distance). `asked`
-// is the full-size footprint at
-// the pointer; `obstacles` must already include the dragged art's home rect when it is to be
-// excluded from recommendations. Returns {x,y,w,h,scale} or null when no space qualifies.
+// inside the space is the point nearest the asked footprint's centre (clamped into the
+// space's placement range; largest scale first, then smallest centre distance, then corner
+// distance). `asked` is the full-size footprint at the pointer; `obstacles` must already
+// include the dragged art's home rect when it is to be excluded from recommendations.
+// Returns {x,y,w,h,scale} or null when no space qualifies.
 export function findShrunkSpot(obstacles, asked, W, { minScale = 1, zone = 0, bounds = null } = {}) {
   const b = bounds ?? BOARD_BOUNDS(W);
   if (!(asked.w > 0) || !(asked.h > 0)) return null;
@@ -181,7 +181,15 @@ export function findShrunkSpot(obstacles, asked, W, { minScale = 1, zone = 0, bo
   };
   if (z.x1 - z.x0 < asked.w * floor - EPS || z.y1 - z.y0 < asked.h * floor - EPS) return null;
   const obs = obstacles.filter((o) => o.x < z.x1 - EPS && o.x + o.w > z.x0 + EPS && o.y < z.y1 - EPS && o.y + o.h > z.y0 + EPS);
-  const xs = [...new Set([z.x0, z.x1, ...obs.flatMap((o) => [clamp(o.x, z.x0, z.x1), clamp(o.x + o.w, z.x0, z.x1)])])].sort((p, q) => p - q);
+  const n = obs.length;
+  const ox = new Float64Array(n), oy = new Float64Array(n), oright = new Float64Array(n), obottom = new Float64Array(n);
+  const xEdges = [z.x0, z.x1];
+  for (let i = 0; i < n; i++) {
+    const o = obs[i];
+    ox[i] = o.x; oy[i] = o.y; oright[i] = o.x + o.w; obottom[i] = o.y + o.h;
+    xEdges.push(clamp(o.x, z.x0, z.x1), clamp(o.x + o.w, z.x0, z.x1));
+  }
+  const xs = [...new Set(xEdges)].sort((p, q) => p - q);
   const askedCorners = [
     [asked.x, asked.y], [asked.x + asked.w, asked.y],
     [asked.x, asked.y + asked.h], [asked.x + asked.w, asked.y + asked.h],
@@ -192,12 +200,17 @@ export function findShrunkSpot(obstacles, asked, W, { minScale = 1, zone = 0, bo
     for (let j = i + 1; j < xs.length; j++) {
       const l = xs[i], r = xs[j], gw = r - l;
       if (gw < asked.w * floor - EPS) continue;
+      // Prune intervals that can no longer tie the best scale found so far.
+      if (best && gw / asked.w < best.scale - 1e-9) continue;
       // Free y-bands for this x-interval: the obstacles crossing it, merged.
-      const blocked = obs
-        .filter((o) => o.x < r - EPS && o.x + o.w > l + EPS)
-        .map((o) => [Math.max(o.y, z.y0), Math.min(o.y + o.h, z.y1)])
-        .filter(([a, c]) => c > a + EPS)
-        .sort((p, q) => p[0] - q[0]);
+      const blocked = [];
+      for (let k = 0; k < n; k++) {
+        if (ox[k] < r - EPS && oright[k] > l + EPS) {
+          const a = Math.max(oy[k], z.y0), c = Math.min(obottom[k], z.y1);
+          if (c > a + EPS) blocked.push([a, c]);
+        }
+      }
+      blocked.sort((p, q) => p[0] - q[0]);
       const bands = [];
       let cursor = z.y0;
       for (const [a, c] of blocked) {
@@ -208,23 +221,24 @@ export function findShrunkSpot(obstacles, asked, W, { minScale = 1, zone = 0, bo
       for (const [t, bb] of bands) {
         const gh = bb - t;
         if (gh < asked.h * floor - EPS) continue;
+        if (best && gh / asked.h < best.scale - 1e-9) continue;
         const s = Math.min(gw / asked.w, gh / asked.h, 1);
         if (s < floor - EPS) continue;
         const w = asked.w * s, h = asked.h * s;
-        for (const x of new Set([l, r - w])) {
-          for (const y of new Set([t, bb - h])) {
-            if (rectDistance({ x, y, w, h }, asked) > zone) continue;
-            let cornerD = Infinity;
-            for (const [rx, ry] of [[x, y], [x + w, y], [x, y + h], [x + w, y + h]]) {
-              for (const [ax, ay] of askedCorners) cornerD = Math.min(cornerD, Math.hypot(rx - ax, ry - ay));
-            }
-            const centreD = Math.hypot(x + w / 2 - acx, y + h / 2 - acy);
-            if (!best || s > best.scale + 1e-9
-              || (Math.abs(s - best.scale) <= 1e-9 && (centreD < best.centreD - 1e-9
-                || (Math.abs(centreD - best.centreD) <= 1e-9 && cornerD < best.cornerD)))) {
-              best = { x, y, w, h, scale: s, cornerD, centreD };
-            }
-          }
+        // Clamp the asked centre into the space's placement range: the true closest placement
+        // (not just the band corners), so a tall band doesn't push the ghost to its top/bottom
+        // edge when the pointer is in the middle, and near-zone fits are not rejected.
+        const x = clamp(acx - w / 2, l, r - w), y = clamp(acy - h / 2, t, bb - h);
+        if (rectDistance({ x, y, w, h }, asked) > zone) continue;
+        let cornerD = Infinity;
+        for (const [rx, ry] of [[x, y], [x + w, y], [x, y + h], [x + w, y + h]]) {
+          for (const [ax, ay] of askedCorners) cornerD = Math.min(cornerD, Math.hypot(rx - ax, ry - ay));
+        }
+        const centreD = Math.hypot(x + w / 2 - acx, y + h / 2 - acy);
+        if (!best || s > best.scale + 1e-9
+          || (Math.abs(s - best.scale) <= 1e-9 && (centreD < best.centreD - 1e-9
+            || (Math.abs(centreD - best.centreD) <= 1e-9 && cornerD < best.cornerD)))) {
+          best = { x, y, w, h, scale: s, cornerD, centreD };
         }
       }
     }
