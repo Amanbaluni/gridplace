@@ -21,7 +21,6 @@ import {
   removeArtFromBoard,
   sameBoard,
   tidyBoard,
-  wouldChangeLayout,
 } from "../board/state/boardReducer.js";
 import { useLatest } from "./useLatest.js";
 import { refitTree, unrefitTree } from "../board/model/layout/refit.js";
@@ -124,11 +123,7 @@ export function useBoard(viewportRatio, onSaveFailed) {
     return { added: fresh.length, skipped };
   }, [commit]);
 
-  // Would adding these move or resize any art that is already in the free layout?
-  const changesLayout = useCallback(
-    (newArts) => wouldChangeLayout(boardRef.current, newArts),
-    [],
-  );
+
 
   // Empties the board. `name` is what the undo question calls what was removed.
   const removeAll = useCallback((name) => {
@@ -176,8 +171,8 @@ export function useBoard(viewportRatio, onSaveFailed) {
   return {
     arts: board.arts,
     tree,
+    home: board.home,   // the saved free layout as-is (the upload dialog checks new arts against it)
     addArts,
-    changesLayout,
     removeArt,
     removeAll,
     updateLayout,

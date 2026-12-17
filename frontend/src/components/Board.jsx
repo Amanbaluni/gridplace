@@ -19,8 +19,8 @@ import { WHOLE_BOARD, clampView, fitView } from "../utils/viewMath.js";
 
 const DRAG_THRESHOLD = 4;     // pixels a press has to move before it counts as a drag
 const TOUCH_THRESHOLD = 10;
-const SNAP_PX = 9;            // how close (on screen) an edge has to be to stick to another
-const PREVIEW_MS = 8;         // drag-preview layout budget per frame; the drop commit is exact
+const SNAP_PX = 14;           // the one small zone (on screen): snap validity and the
+                              // smaller-space search both look only this far from the art
 const MODE_MS = 520, LAYOUT_MS = 340;   // how long arts take to glide to a new place (drag: DRAG_MS)
 
 const LONG_PRESS_MS = 450;    // a finger held this long on an art (free layout) shows its resize grips
@@ -375,24 +375,24 @@ function Board({ arts, tracked, tree, mode, ratio, homeRatio, seed, firstRun, hi
   // resize it (aspect kept, like the pointer), [ ] choose the anchored corner, PageDown/PageUp
   // repeat the last step fivefold, Space/Enter drops (one commit, one undo step), Esc cancels.
   // Plain arrows keep their listbox navigation role while nothing is grabbed. Previews paint
-  // through the same DragSession as pointer drags (budgeted); the drop recomputes exact.
+  // through the same DragSession as pointer drags; the drop recomputes the same locked search.
   const grab = useRef(null);
   const GRAB_CORNERS = ["br", "bl", "tl", "tr"];
   const CORNER_LABELS = { br: "bottom-right", bl: "bottom-left", tl: "top-left", tr: "top-right" };
 
   function isGrabbed() { return !!grab.current; }
 
-  function grabPreview(g, exact = false) {
+  function grabPreview(g) {
     const band = refitBand(homeRatio, ratio);
-    const budget = exact ? null : { ms: 8 };
     return g.kind === "resize"
-      ? resizeLeafSmart(g.base, g.id, g.size.w, g.size.h, SNAP, g.corner, ratio, band, budget)
-      : moveLeafSmart(g.base, g.id, g.center, SNAP, ratio, band, budget);
+      ? resizeLeafSmart(g.base, g.id, g.size.w, g.size.h, SNAP, g.corner, ratio, band)
+      : moveLeafSmart(g.base, g.id, g.center, SNAP, ratio, band);
   }
 
   function grabPaint(g, result) {
     g.latest = result.tree;
-    sessionRef.current.paint(result.tree, { id: g.id, kind: g.kind, guides: result.guides, ratio });
+    g.valid = result.valid;
+    sessionRef.current.paint(result.tree, { id: g.id, kind: g.kind, guides: result.guides, ratio, valid: result.valid, rect: result.rect });
     // The grabbed tile itself: paint() leaves it to the pointer transform on pointer drags, so a
     // keyboard grab writes its landing rect directly (the drop's React render lands identically).
     const el = els.current.get(g.id), t = targetsRef.current.get(g.id);
@@ -459,7 +459,12 @@ function Board({ arts, tracked, tree, mode, ratio, homeRatio, seed, firstRun, hi
     const g = grab.current;
     if (!g) return;
     grab.current = null;
-    const exact = grabPreview(g, true);
+    const exact = grabPreview(g);
+    if (exact.valid === false) {           // no valid spot near: revert, like an invalid pointer drop
+      sessionRef.current.end({ keep: false });
+      hideGrips();
+      return;
+    }
     sessionRef.current.end({ keep: true });
     hideGrips();
     if (exact.tree && exact.tree !== g.base) onCommit(exact.tree, { id: g.id, type: g.kind });
@@ -622,7 +627,7 @@ function Board({ arts, tracked, tree, mode, ratio, homeRatio, seed, firstRun, hi
     if (!g || !g.pointer) return;
     const { w: W, h: H } = sizeRef.current;
     const z = view.get().z;
-    const budget = final ? null : { ms: PREVIEW_MS };
+    void final;   // previews are exact now (no settling to abandon), so a frame and the drop agree
     // Where the saved layout sits on this window shape; drags and resizes stay inside it so the
     // committed home rect can never land in the letterbox margin.
     const band = refitBand(homeRatio, ratio);
@@ -635,8 +640,9 @@ function Board({ arts, tracked, tree, mode, ratio, homeRatio, seed, firstRun, hi
       g.moved = true;
       // where the art's centre is now, so it doesn't jump when you grab it near a corner
       const point = { u: g.start.x + g.start.w / 2 + dx / (W * z), v: g.start.y + g.start.h / 2 + dy / (H * z) };
-      const result = moveLeafSmart(g.base, g.id, point, snap, ratio, band, budget);
+      const result = moveLeafSmart(g.base, g.id, point, snap, ratio, band);
       g.latest = result.tree;
+      g.valid = result.valid;
       // the tile follows the pointer itself; everything else glides to make room
       const start = geom.current.get(g.id) ?? targetsRef.current.get(g.id);
       if (!g.origin) g.origin = start;
@@ -648,7 +654,7 @@ function Board({ arts, tracked, tree, mode, ratio, homeRatio, seed, firstRun, hi
       }
       el.style.transform = `translate(${at.x}px, ${at.y}px)`;
       geom.current.set(g.id, at);
-      sessionRef.current.paint(result.tree, { id: g.id, kind: "move", guides: result.guides, ratio });
+      sessionRef.current.paint(result.tree, { id: g.id, kind: "move", guides: result.guides, ratio, valid: result.valid, rect: result.rect });
     } else {
       // Scale the art itself (its own proportions, as drawn inside the cell), so the cell it is
       // given fits it with as little empty space around it as possible.
@@ -659,9 +665,10 @@ function Board({ arts, tracked, tree, mode, ratio, homeRatio, seed, firstRun, hi
       const k = ((sx * dx) / (visW * W * z) + (sy * dy) / (visH * H * z)) / 2;
       const scale = Math.max(0.05, 1 + k);
       g.moved = true;
-      const result = resizeLeafSmart(g.base, g.id, visW * scale, visH * scale, snap, g.corner, ratio, band, budget);
+      const result = resizeLeafSmart(g.base, g.id, visW * scale, visH * scale, snap, g.corner, ratio, band);
       g.latest = result.tree;
-      sessionRef.current.paint(result.tree, { id: g.id, kind: "resize", guides: result.guides, ratio });
+      g.valid = result.valid;
+      sessionRef.current.paint(result.tree, { id: g.id, kind: "resize", guides: result.guides, ratio, valid: result.valid, rect: result.rect });
     }
   }
 
@@ -689,7 +696,7 @@ function Board({ arts, tracked, tree, mode, ratio, homeRatio, seed, firstRun, hi
     press.current = null;
     if (g) {
       dropTile(g);
-      const committed = g.moved && g.latest && g.latest !== g.base;
+      const committed = g.moved && g.valid !== false && g.latest && g.latest !== g.base;
       sessionRef.current.end({ keep: committed });
       if (committed) onCommit(g.latest, { id: g.id, type: g.type });
     }

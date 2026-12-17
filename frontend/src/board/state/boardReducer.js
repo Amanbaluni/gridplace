@@ -1,6 +1,7 @@
 import { artPixels, isValidArt, splitByRoom } from "../../utils/artValidation.js";
 import { planAdditions, sameSpot } from "../../utils/artDuplicates.js";
-import { DEFAULT_BOARD_RATIO, computeRects } from "../model/layout/trees.js";
+import { DEFAULT_BOARD_RATIO, computeRects, saneRatio } from "../model/layout/trees.js";
+import { insertAll } from "../model/layout/packing.js";
 import { reconcile } from "../model/layout/reconcile.js";
 import { parseTree, tidyTree } from "../model/layout/refit.js";
 import { MAX_ART_SIDE, MAX_BOARD_ARTS, MAX_BOARD_PIXELS, MAX_ID_LENGTH } from "../model/limits.js";
@@ -106,7 +107,21 @@ export function planBoardAdditions(board, newArts, restore, deviceClass) {
       return { ...art, name: plan[i].finalName, _id: id };
     })
     .filter(Boolean);
-  const fresh = splitByRoom(board.arts, candidates).fits.map((i) => candidates[i]);
+  let fresh = splitByRoom(board.arts, candidates).fits.map((i) => candidates[i]);
+  // Spatial room, checked against the saved free layout: placed arts are locked, so a new art
+  // may only enter an existing gap (shrinking itself towards the minimum). Arts with no
+  // fitting gap are skipped here — the upload dialog already marked them — and existing arts
+  // are never moved to make room. With no placed rects there is nothing to fit around (first
+  // pack on an empty board, or a backup restored onto one: its saved layout is the packing),
+  // so the check is skipped — exactly as the upload dialog skips it.
+  if (fresh.length) {
+    const W = saneRatio(board.homeRatio);
+    const boxes = new Map([...computeRects(board.home)].map(([id, r]) => [id, { x: r.x * W, y: r.y, w: r.w * W, h: r.h }]));
+    if (boxes.size) {
+      const { placed } = insertAll(boxes, fresh.map((a) => ({ id: a._id, aspect: a.width / a.height })), W);
+      fresh = fresh.filter((a) => placed.has(a._id));
+    }
+  }
   // Whole-batch memory guard, planned against the committed board: if the projected total is over
   // this device's limit nothing is added (no partial import), including when the existing board is
   // already over the limit — adding can only grow it. Existing arts are never removed here.
@@ -119,21 +134,6 @@ export function planBoardAdditions(board, newArts, restore, deviceClass) {
     }
   }
   return { fresh, skipped: newArts.length - fresh.length };
-}
-
-// Would adding these arts move or resize any art already in the board's free layout? (The upload
-// dialog asks before committing to a layout-changing add.) Pure: plans the additions against the
-// board, reconciles, and compares the existing arts' rects.
-export function wouldChangeLayout(board, newArts) {
-  if (!board.arts.length) return false;
-  const plan = planAdditions(board.arts, newArts);
-  const fresh = newArts.filter((_, i) => !plan[i].duplicateOf).map((art, i) => ({ ...art, _id: `preview-${i}` }));
-  const before = computeRects(board.home);
-  const after = computeRects(reconcile(board.home, [...board.arts, ...fresh], board.homeRatio));
-  return [...before].some(([id, r]) => {
-    const next = after.get(id);
-    return !next || ["x", "y", "w", "h"].some((side) => Math.abs(next[side] - r[side]) > 1e-6);
-  });
 }
 
 // Removing an art leaves its space free; reconcile drops it from the layout.

@@ -30,14 +30,29 @@ function tileTargets(tree, arts, size) {
 }
 
 // Where the dragged art will land. It is inside the zoomed board, so it is given board pixels.
-function placeGhost(element, rect, view) {
+// `invalid` paints it red: no free spot exists near the pointer, so dropping would revert.
+function placeGhost(element, rect, view, invalid = false) {
   if (!element) return;
-  if (!rect) { element.hidden = true; return; }
+  if (!rect) { element.hidden = true; element.classList.remove("invalid"); return; }
   element.hidden = false;
+  element.classList.toggle("invalid", invalid);
   element.style.setProperty("--z", view.z);
   element.style.width = `${rect.w}px`;
   element.style.height = `${rect.h}px`;
   element.style.transform = `translate(${rect.x}px, ${rect.y}px)`;
+}
+
+// The ghost rect for a landing cell: the same aspect-fit the tiles get, so the box shows the
+// art exactly as it would sit there (including a shrunk-to-fit landing). The model hands over
+// W-unit boxes (x/w in board widths), while fitRect — like tileTargets above — works in
+// fractions, so convert first; feeding W-units straight in floated the ghost ~a board-ratio
+// too far right.
+function ghostRectPx(rect, art, size) {
+  if (!rect || !art) return null;
+  const shape = size.w / size.h;
+  const cell = { x: rect.x / shape, y: rect.y, w: rect.w / shape, h: rect.h };
+  const r = fitRect(cell, art.width / art.height, shape);
+  return { x: r.x * size.w, y: r.y * size.h, w: r.w * size.w, h: r.h * size.h };
 }
 
 // Snap guides are drawn on the screen, not in the zoomed board, so they stay one pixel wide at any
@@ -71,7 +86,7 @@ export function createDragSession({ els, liveRef, targets, view, sizeRef, artsRe
   // Paint the tree the layout engine found for this frame: everything except the dragged art glides
   // to its new place, the ghost shows where it lands, the guides show the edges it snapped to. The
   // first paint of a gesture also starts it and lifts the art, so there is no separate begin step.
-  function paint(tree, { id, kind, guides: bands = [], ratio }) {
+  function paint(tree, { id, kind, guides: bands = [], ratio, valid = true, rect = null }) {
     if (!active) {
       active = { id, kind, base: targets.current };
       els.current.get(id)?.classList.toggle("dragging", kind === "move");
@@ -81,11 +96,14 @@ export function createDragSession({ els, liveRef, targets, view, sizeRef, artsRe
       dragId: kind === "move" ? id : null,
       resizeId: kind === "resize" ? id : null,
       guides: bands,
+      valid,
     };
     const next = tileTargets(tree, artsRef.current, sizeRef.current);
     targets.current = next;
     applyGeometry(!reducedRef?.current, DRAG_MS, { targets: next, live: liveRef.current });
-    placeGhost(ghost.current, next.get(id), view.get());
+    const art = artsRef.current.find((a) => a._id === id);
+    const ghostPx = rect ? ghostRectPx(rect, art, sizeRef.current) : next.get(id);
+    placeGhost(ghost.current, ghostPx, view.get(), !valid);
     placeGuides(guides.current, bands, view.get(), sizeRef.current, ratio);
     syncOverlays();
   }

@@ -7,6 +7,8 @@ import { MAX_BOARD_ARTS, MAX_BOARD_PIXELS, MAX_FILE_ARTS, MAX_NAME_LENGTH } from
 import { splitByRoom } from "../utils/artValidation.js";
 import { CloseIcon, UploadIcon } from "./Icons.jsx";
 import { artSteadyBytes, formatMemory, projectMemory } from "../board/model/memory.js";
+import { computeRects, saneRatio } from "../board/model/layout/trees.js";
+import { insertAll } from "../board/model/layout/packing.js";
 import MemoryMeter from "./MemoryMeter.jsx";
 
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -69,7 +71,7 @@ function Thumb({ art }) {
 // Pick or drop one or several .wplace files. The list shows what will happen to each: added, added
 // under a different name, skipped as a duplicate, or unreadable. `existing` are the arts already
 // on the board; `onUpload(arts)` adds the arts that are going to be added.
-export default function FileUpload({ existing, imported, onPreview, onUpload, preview }) {
+export default function FileUpload({ existing, home, homeRatio, imported, onPreview, onUpload, preview }) {
     const [items, setItems] = useState(() => (imported ?? []).map(importedRow));
     const [error, setError] = useState("");
     const [uploading, setUploading] = useState(false);
@@ -89,8 +91,23 @@ export default function FileUpload({ existing, imported, onPreview, onUpload, pr
     // only what the board has room for (arts and pixels); taking one off the list lets the next one in
     const candidates = withArt.filter((item) => !plan.get(item.key).duplicateOf);
     const { fits, overflow: tooMany } = splitByRoom(existing, candidates.map((item) => item.art));
-    const toAdd = fits.map((i) => candidates[i]);
-    const overflow = new Set(tooMany.map((i) => candidates[i].key));
+    const roomOk = fits.map((i) => candidates[i]);
+    // Spatial room in the locked free layout: each art must fit an existing gap at (shrunk
+    // towards) the minimum, existing arts never move. Simulated in list order against the
+    // saved layout — the same check planBoardAdditions re-runs at commit. Skipped when the
+    // board has no layout yet (first pack / backup restore onto an empty board).
+    const spatialPlaced = useMemo(() => {
+        if (!home) return null;
+        const W = saneRatio(homeRatio);
+        const rects = computeRects(home);
+        if (!rects.size) return null;
+        const boxes = new Map([...rects].map(([id, r]) => [id, { x: r.x * W, y: r.y, w: r.w * W, h: r.h }]));
+        return insertAll(boxes, roomOk.map((item) => ({ id: `k${item.key}`, aspect: item.art.width / item.art.height })), W).placed;
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [home, homeRatio, existing, items]);
+    const noSpace = new Set(spatialPlaced ? roomOk.filter((item) => !spatialPlaced.has(`k${item.key}`)).map((item) => item.key) : []);
+    const toAdd = roomOk.filter((item) => !noSpace.has(item.key));
+    const overflow = new Set([...tooMany.map((i) => candidates[i].key), ...noSpace]);
     const duplicates = withArt.length - candidates.length;
     const unreadable = items.length - withArt.length;
     const unnamed = toAdd.some((item) => !item.name.trim());
@@ -148,7 +165,8 @@ export default function FileUpload({ existing, imported, onPreview, onUpload, pr
         `${toAdd.length} added`,
         duplicates && `${duplicates} already on the board`,
         unreadable && `${unreadable} unreadable`,
-        overflow.size && `${overflow.size} won't fit (board limit: ${MAX_BOARD_ARTS} arts or ${MAX_BOARD_PIXELS / 1e6}M pixels)`,
+        tooMany.length && `${tooMany.length} won't fit (board limit: ${MAX_BOARD_ARTS} arts or ${MAX_BOARD_PIXELS / 1e6}M pixels)`,
+        noSpace.size && `${noSpace.size} won't fit (no free space on the board)`,
     ].filter(Boolean).join(", ");
 
     return (
@@ -208,7 +226,9 @@ export default function FileUpload({ existing, imported, onPreview, onUpload, pr
                                                 ? item.error
                                                 : duplicate
                                                     ? `Already on the board as "${duplicate}"`
-                                                    : overflow.has(item.key)
+                                                    : noSpace.has(item.key)
+                                                        ? "No space on the board"
+                                                        : overflow.has(item.key)
                                                         ? "Board is full"
                                                         : `${item.size === null ? `${item.art.width} × ${item.art.height}` : formatSize(item.size)}${renamed ? ` · added as "${result.finalName}"` : ""}${toAddKeys.has(item.key) ? ` · ${formatMemory(artSteadyBytes(item.art))}` : ""}`}
                                         </small>
@@ -235,6 +255,11 @@ export default function FileUpload({ existing, imported, onPreview, onUpload, pr
                                 </p>
                             )}
                         </div>
+                    )}
+                    {noSpace.size > 0 && !toAdd.length && (
+                        <p className="error upload-memory-warning" role="alert">
+                            There is no free space on the board for these arts. Remove some arts, or shrink arts in the free layout to make room.
+                        </p>
                     )}
                     {items.length > 0 && (
                         <div className="upload-foot">

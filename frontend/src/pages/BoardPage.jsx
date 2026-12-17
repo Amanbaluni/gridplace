@@ -55,7 +55,7 @@ export default function BoardPage() {
   const { toast, showToast, hideToast } = useToast();
   // a warning the user has to act on: without it the board would be lost on reload without them knowing
   const warnSaveFailed = useCallback(() => showToast(SAVE_WARNING, WARNING_MS), [showToast]);
-  const { arts, tree, addArts, changesLayout, removeArt, removeAll, updateLayout, tidy, undo, undoStep, homeRatio, exportBoard,
+  const { arts, tree, home, addArts, removeArt, removeAll, updateLayout, tidy, undo, undoStep, homeRatio, exportBoard,
     saveNow, shownCoverage, refitLost, adoption, dismissAdoption } = useBoard(viewportRatio, warnSaveFailed);
   const tracked = useMemo(() => pickTracked(arts), [arts]);   // the arts whose changes can be shown
   const handleBtnRef = useRef(null);   // the handle button (theme popover + panel close return focus here)
@@ -518,8 +518,9 @@ export default function BoardPage() {
       {isUploadOpen && (
         <UploadModal
           arts={arts}
+          home={home}
+          homeRatio={homeRatio}
           imported={imported?.arts}
-          changesLayout={changesLayout}
           onClose={closeUpload}
           onSave={(list) => { firstToolUse(); return addArts(list, imported); }}
         />

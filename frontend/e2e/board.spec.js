@@ -6,6 +6,29 @@ const COUNT = FIXTURE.arts.length;
 const LONG_NAME = "82212_wplace_0.41823529411764704x_20260721T1155_wplace_dithered_20260721T1911_wplace.png";
 const named = { ...FIXTURE, arts: FIXTURE.arts.map((art) => ({ ...art, name: LONG_NAME })) };
 
+// A sparse board for gesture tests that need genuine free space: placed arts are locked, so a
+// resize or drag on the packed fixture board correctly refuses to grow into a neighbour. Here
+// the first art sits mid-board with empty room on every side (cells shaped to the arts, so the
+// drawn art fills its cell and growing the cell grows the art).
+function sparseBoard() {
+  const ratio = 16 / 9;
+  const picked = FIXTURE.arts.filter((a) => a.width / a.height >= 0.7 && a.width / a.height <= 1.6).slice(0, 3);
+  expect(picked.length, "three near-square fixture arts for the sparse board").toBe(3);
+  const arts = picked.map((a, i) => ({ ...a, _id: `sparse-${i}`, name: `Sparse ${i}` }));
+  const cell = (art, x, y, h) => [x, y, (h * (art.width / art.height)) / ratio, h];
+  const leaf = (art, r) => ({ id: art._id, a: art.width / art.height, r });
+  const layout = {
+    dir: "h", f: 0.5,
+    a: leaf(arts[0], cell(arts[0], 0.18, 0.15, 0.4)),
+    b: {
+      dir: "h", f: 0.5,
+      a: leaf(arts[1], cell(arts[1], 0.6, 0.42, 0.38)),
+      b: leaf(arts[2], cell(arts[2], 0.08, 0.74, 0.18)),
+    },
+  };
+  return { type: "gridplace-board", version: 1, arts, layout, ratio };
+}
+
 test("restores the real board from a backup file", async ({ page }) => {
   const errors = watchErrors(page);
   await openEmptyBoard(page);
@@ -170,9 +193,112 @@ test("the drag ghost snaps to its landing spot with a translucent fill", async (
   expect(errors).toEqual([]);
 });
 
+// The ghost must show exactly where the art lands: its inline rect (board-view coordinates,
+// the same space the tiles live in) equals the dropped tile's rect. Regression: the ghost was
+// fed W-unit boxes where fractions belong and floated ~a board-ratio too far right.
+test("the drag ghost sits exactly on the landing spot the drop commits", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openBoard(page, sparseBoard());
+  const spot = await findGrabbableTile(page);
+
+  await page.mouse.move(spot.x, spot.y);
+  await page.mouse.down();
+  await page.mouse.move(spot.x + 160, spot.y + 110, { steps: 12 });
+  await expect.poll(async () => page.evaluate(() => !document.querySelector(".art-ghost")?.hidden), { timeout: 5_000 }).toBe(true);
+  const ghost = await page.evaluate(() => {
+    const el = document.querySelector(".art-ghost");
+    const [, x, y] = /translate\(([\d.-]+)px,\s*([\d.-]+)px\)/.exec(el.style.transform) || [];
+    return { x: Number(x), y: Number(y), w: parseFloat(el.style.width), h: parseFloat(el.style.height) };
+  });
+  await page.mouse.up();
+
+  await expect.poll(async () => {
+    const s = await tileStyle(page, spot.id);
+    const [, x, y] = /translate\(([\d.-]+)px,\s*([\d.-]+)px\)/.exec(s?.transform ?? "") || [];
+    if (!x) return false;
+    return Math.abs(Number(x) - ghost.x) <= 1.5 && Math.abs(Number(y) - ghost.y) <= 1.5
+      && Math.abs(parseFloat(s.width) - ghost.w) <= 1.5 && Math.abs(parseFloat(s.height) - ghost.h) <= 1.5;
+  }, { timeout: 5_000 }).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+// Locked layout: dragging an art onto a neighbour never moves the neighbour. With no fitting
+// gap in the zone around the art the ghost stays on the art and turns red, and dropping
+// reverts the drag whole.
+test("dragging onto a neighbour turns the ghost red, moves nothing else, and reverts", async ({ page }) => {
+  const errors = watchErrors(page);
+  const sparse = sparseBoard();
+  await openBoard(page, sparse);
+  const [bigId, , targetId] = sparse.arts.map((a) => a._id);
+  // the smallest art centred inside the biggest: every snap shift still overlaps, and the
+  // nearest free space outside the big art is far beyond the 14px zone on every side
+  const target = await page.locator(`.art-tile[data-id="${targetId}"]`).boundingBox();
+  const other = await page.locator(`.art-tile[data-id="${bigId}"]`).boundingBox();
+  expect(target && other, "both tiles hittable").toBeTruthy();
+  const otherBefore = await tileStyle(page, bigId);
+  const targetBefore = await tileStyle(page, targetId);
+  const savedBefore = await page.evaluate(() => localStorage.getItem("gridplace-board"));
+
+  await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(other.x + other.width / 2, other.y + other.height / 2, { steps: 12 });
+  await expect.poll(async () => page.evaluate(() =>
+    document.querySelector(".art-ghost")?.classList.contains("invalid")), { timeout: 5_000 }).toBe(true);
+  // red means the ghost is on the art: its rect is the tile's rect at the pointer
+  const onArt = await page.evaluate((id) => {
+    const parse = (el) => {
+      const [, x, y] = /translate\(([\d.-]+)px,\s*([\d.-]+)px\)/.exec(el?.style.transform ?? "") || [];
+      return x === undefined ? null : { x: Number(x), y: Number(y), w: parseFloat(el.style.width), h: parseFloat(el.style.height) };
+    };
+    const ghost = parse(document.querySelector(".art-ghost"));
+    const tile = parse(document.querySelector(`.art-tile[data-id="${CSS.escape(id)}"]`));
+    return ghost && tile && Math.abs(ghost.x - tile.x) <= 2 && Math.abs(ghost.y - tile.y) <= 2
+      && Math.abs(ghost.w - tile.w) <= 2 && Math.abs(ghost.h - tile.h) <= 2;
+  }, targetId);
+  expect(onArt, "the red ghost sits exactly on the dragged art").toBe(true);
+  await page.mouse.up();
+
+  await expect.poll(async () => (await tileStyle(page, targetId)).transform).toBe(targetBefore.transform);
+  expect(await tileStyle(page, bigId), "the neighbour never moved").toEqual(otherBefore);
+  expect(await page.evaluate(() => localStorage.getItem("gridplace-board"))).toBe(savedBefore);
+  await expect(page.locator('[data-testid="undo-btn"]')).toBeDisabled();
+  expect(errors).toEqual([]);
+});
+
+// Locked layout: an add that fits no existing gap (even at the minimum size) is refused in the
+// dialog itself — the row is marked, the warning shows, and Add stays locked.
+test("adding an art with no free space on the board is refused in the dialog", async ({ page }) => {
+  const errors = watchErrors(page);
+  const cover = FIXTURE.arts[0];
+  const full = {
+    type: "gridplace-board", version: 1, ratio: 16 / 9,
+    arts: [{ ...cover, _id: "full-cover", name: "Full cover" }],
+    layout: { id: "full-cover", a: cover.width / cover.height, r: [0, 0, 1, 1] },
+  };
+  await openBoard(page, full);
+
+  const incoming = { ...FIXTURE.arts[5], _id: "no-space-new", name: "New art" };
+  const backup = { type: "gridplace-board", version: 1, arts: [incoming], layout: null, ratio: 16 / 9 };
+  await openToolsPanel(page);
+  await page.getByRole("button", { name: "Export or import board" }).click();
+  await page.locator('.modal input[type="file"]').setInputFiles({
+    name: "more-arts.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backup)),
+  });
+
+  await expect(page.getByRole("dialog", { name: "Restore backup" })).toBeVisible();
+  await expect(page.locator(".upload-row")).toContainText("No space on the board");
+  await expect(page.locator(".upload-memory-warning")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add 0", exact: true })).toBeDisabled();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("gridplace-board")).arts.length)).toBe(1);
+  expect(errors).toEqual([]);
+});
+
 test("resizing from a corner updates the saved layout", async ({ page }) => {
   const errors = watchErrors(page);
-  await openBoard(page);
+  await openBoard(page, sparseBoard());
+  // the first-run panel starts open over the board's bottom centre — over this art's br grip
+  await page.locator('[data-testid="handle"]').click();
+  await expect(page.locator('[data-testid="tools-panel"]')).toHaveCSS("opacity", "0");
 
   const spot = await findGrabbableTile(page);
   await page.mouse.move(spot.x, spot.y);   // hovering shows the corner grips
@@ -197,7 +323,10 @@ test("resizing from a corner updates the saved layout", async ({ page }) => {
 for (const [corner, dx, dy] of [["br", 70, 60], ["bl", -70, 60], ["tr", 70, -60], ["tl", -70, -60]]) {
   test(`resizing from the ${corner} corner makes the art bigger`, async ({ page }) => {
     const errors = watchErrors(page);
-    await openBoard(page);
+    await openBoard(page, sparseBoard());
+    // the first-run panel starts open over the board's bottom centre — over this art's br grip
+    await page.locator('[data-testid="handle"]').click();
+    await expect(page.locator('[data-testid="tools-panel"]')).toHaveCSS("opacity", "0");
 
     const spot = await findGrabbableTile(page);
     await page.mouse.move(spot.x, spot.y);
@@ -220,9 +349,34 @@ for (const [corner, dx, dy] of [["br", 70, 60], ["bl", -70, 60], ["tr", 70, -60]
   });
 }
 
-test("a drag after the window changes shape does not shrink the saved board", async ({ page }) => {
+// Regression: on the packed fixture board some corners carry sub-EPS dust overlaps between
+// neighbours; resize feasibility must tolerate those (engine EPS) or shrink from such a corner
+// silently does nothing.
+test("resizing a corner inwards shrinks the art on the packed fixture board", async ({ page }) => {
   const errors = watchErrors(page);
   await openBoard(page);
+  await page.locator('[data-testid="handle"]').click();
+  await expect(page.locator('[data-testid="tools-panel"]')).toHaveCSS("opacity", "0");
+
+  const spot = await findGrabbableTile(page);
+  await page.mouse.move(spot.x, spot.y);
+  const handle = page.locator('.resize-handle[data-corner="br"].on');
+  await expect(handle).toBeVisible();
+  const grip = await handle.boundingBox();
+  expect(grip).not.toBeNull();
+  const was = await tileStyle(page, spot.id);
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + grip.width / 2 - 70, grip.y + grip.height / 2 - 50, { steps: 12 });
+  await page.mouse.up();
+
+  await expect.poll(async () => parseFloat((await tileStyle(page, spot.id)).width)).toBeLessThan(parseFloat(was.width) - 5);
+  expect(errors).toEqual([]);
+});
+
+test("a drag after the window changes shape does not shrink the saved board", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openBoard(page, sparseBoard());
 
   // The saved layout was made for its own board shape. Keep the shape and every tile's width.
   const savedBefore = await page.evaluate(() => JSON.parse(localStorage.getItem("gridplace-board")));
@@ -407,7 +561,8 @@ test("keyboard zoom goes in with Enter and out with Esc", async ({ page }) => {
 
 test("Space grabs the selected art, arrows move it, and the drop commits for good", async ({ page }) => {
   const errors = watchErrors(page);
-  await openBoard(page);
+  const sparse = sparseBoard();
+  await openBoard(page, sparse);
   const xy = (s) => {
     const m = /translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)/.exec(s?.transform ?? "");
     return m ? { x: parseFloat(m[1]), y: parseFloat(m[2]), w: parseFloat(s.width) } : null;
@@ -435,7 +590,7 @@ test("Space grabs the selected art, arrows move it, and the drop commits for goo
 
   // The commit is the saved layout: a reload keeps the moved position.
   await page.reload();
-  await expect(page.locator(".art-tile")).toHaveCount(COUNT);
+  await expect(page.locator(".art-tile")).toHaveCount(sparse.arts.length);
   await expect.poll(() => page.evaluate(() =>
     [...document.querySelectorAll(".art-tile")].filter((t) => !t.hidden && t.classList.contains("loading")).length,
   ), { timeout: 30_000 }).toBe(0);
@@ -446,7 +601,7 @@ test("Space grabs the selected art, arrows move it, and the drop commits for goo
 
 test("Shift+arrows resize a grabbed art, and Esc cancels the whole grab", async ({ page }) => {
   const errors = watchErrors(page);
-  await openBoard(page);
+  await openBoard(page, sparseBoard());
   const widthOf = async (id) => parseFloat((await tileStyle(page, id)).width);
 
   await page.locator(".board").focus();

@@ -10,7 +10,6 @@ import {
   removeArtFromBoard,
   sameBoard,
   tidyBoard,
-  wouldChangeLayout,
 } from "../src/board/state/boardReducer.js";
 import { computeRects } from "../src/board/model/layout/trees.js";
 import { parseTree } from "../src/board/model/layout/refit.js";
@@ -186,11 +185,29 @@ t("planBoardAdditions throws over the memory limit and adds nothing", () => {
   assert.throws(() => planBoardAdditions(boardOf([]), big, null, 100 * 1024 * 1024), /Not enough memory/);
 });
 
-t("wouldChangeLayout answers from the board alone", () => {
-  const board = buildBoard({ arts: [art(0), art(1)], layout: null, ratio: 1.6 }, 1.6);
-  assert.equal(wouldChangeLayout(board, [art(2)]), true, "a new art that must be packed in changes the layout");
-  assert.equal(wouldChangeLayout(boardOf([]), [art(0)]), false, "an empty board has no layout to disturb");
-  assert.equal(wouldChangeLayout(board, [art(0)]), false, "a pure duplicate changes nothing");
+t("planBoardAdditions skips the spatial check on an empty board (first pack)", () => {
+  const { fresh, skipped } = planBoardAdditions(boardOf([]), [art(0), art(1)], null);
+  assert.equal(fresh.length, 2, "with nothing placed, every in-room art is planned (the packer fits them)");
+  assert.equal(skipped, 0);
+});
+
+t("planBoardAdditions refuses an art when no gap fits even at the minimum size", () => {
+  const full = buildBoard({ arts: [art(0)], layout: { id: "a0", a: 1, r: [0, 0, 1, 1] }, ratio: 1.6 }, 1.6);
+  const { fresh, skipped } = planBoardAdditions(full, [art(1)], null);
+  assert.equal(fresh.length, 0, "the whole board is covered, so nothing may be added");
+  assert.equal(skipped, 1, "the refused art is counted as skipped");
+});
+
+t("an added art never moves or resizes an existing art in the free layout", () => {
+  const half = buildBoard({ arts: [art(0)], layout: { id: "a0", a: 1, r: [0, 0, 0.4, 1] }, ratio: 1.6 }, 1.6);
+  const before = computeRects(half.home).get("a0");
+  const { fresh } = planBoardAdditions(half, [art(1)], null);
+  assert.equal(fresh.length, 1, "the free half fits the new art");
+  const next = addToBoard(half, fresh);
+  const kept = computeRects(next.home).get("a0");
+  assert.ok(["x", "y", "w", "h"].every((k) => Math.abs(kept[k] - before[k]) < 1e-9), "the placed art keeps its exact rect");
+  const placed = computeRects(next.home).get(fresh[0]._id);
+  assert.ok(placed && placed.x >= before.x + before.w - 1e-9, "the new art sits in the free half");
 });
 
 console.log(`\n${ok} reducer tests passed`);

@@ -72,6 +72,12 @@
   border: calc(2px / var(--z, 1)) solid var(--accent); box-shadow: none; border-radius: 0;
   background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
+/* no valid landing spot near the pointer: the drop would revert, so the ghost turns red
+   (the one deliberate exception to "danger red is for danger/failed saves" — see AGENTS.md) */
+.art-ghost.invalid {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+}
 /* while changes are shown: transparent parts of an art must show the board's colour under the
    difference overlay (black unchanged leaves it, white changed inverts it) */
 .art-tile.showing-changes { background: var(--bg); }

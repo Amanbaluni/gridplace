@@ -8,16 +8,19 @@
 // Phase 0: identical implementations, so it passes trivially and proves the harness works.
 // Phase 2: the same script still passes after the optimisation, because no geometry changed.
 // Phase 4: pack keeps the identical result (its probe bound is started where the old dead probes
-// ended), but two drag/resize fixes intentionally change which box an art gets: `makeRoom` now
-// shrinks only the arts the target lands on (2.24) and resize no longer grows a very short art
-// (2.23). Those two operations are therefore compared by invariants (same arts, inside the board,
-// no overlaps, every art's shape kept, the dragged art still exactly where it was asked) instead of
-// byte equality; reconcile, tidy, refit and every arrangement stay byte-identical.
+// ended). (Phase 4's drag/resize divergences were later superseded by the locked layout below.)
 //
 // L-12 (2026-12-16): collage deals its seeded random sizes in id order now, so the same seed gives
 // the same collage regardless of the caller's art order (the legacy copy deals in input order).
 // Collage is therefore also compared by invariants (same arts, inside the board, no overlaps,
 // shapes kept) plus its determinism; grid and sorted stay byte-identical.
+//
+// Locked free layout: drag/resize/add no longer push or shrink neighbours — the handled art
+// alone moves (shrinking to fit a nearby gap, or not at all), and an incremental reconcile may
+// now refuse to squeeze a newcomer in (falling back to a full pack only as a safety net). Those
+// operations are compared by invariants plus the lock itself: every art but the handled one
+// keeps the exact rect it had in the input tree. Scratch reconcile (the packer), tidy, refit
+// and grid/sorted stay byte-identical.
 //
 //   npm run test:equivalence              # default cases, runs in `npm test`
 //   EQUIV_CASES=5000 node tests/equivalence.mjs
@@ -160,11 +163,10 @@ function compare(a, b, path, problems) {
 }
 
 // ---------- layout invariants (Phase 4) ----------
-// Three operations are allowed to change their *outcome* on purpose: `makeRoom` now shrinks only
-// the arts the target lands on (2.24) and resize no longer grows a very short art (2.23). Their
-// trees are compared by the invariants every layout must keep instead of byte equality, while the
-// dragged art (and, for a move, the guides) must still match the legacy engine exactly.
-function layoutProblems(tree, ratio, aspects) {
+// Drag, resize and incremental add intentionally change their *outcome* (locked layout, see the
+// header). Their trees are compared by the invariants every layout must keep, plus the lock:
+// every art but the handled one keeps its input rect exactly.
+function layoutProblems(tree, ratio, aspects, ovEps = EPS) {
   const problems = [];
   if (!tree) return ["the result is null"];
   const rects = current.computeRects(tree);
@@ -172,7 +174,7 @@ function layoutProblems(tree, ratio, aspects) {
   for (const [id, r] of rects) {
     if (![r.x, r.y, r.w, r.h].every(Number.isFinite)) { problems.push(`${id} has a non-finite rect`); continue; }
     if (!(r.w > 0 && r.h > 0)) problems.push(`${id} has an empty rect`);
-    if (r.x < -1e-9 || r.y < -1e-9 || r.x + r.w > 1 + 1e-9 || r.y + r.h > 1 + 1e-9) problems.push(`${id} is outside the board`);
+    if (r.x < -ovEps || r.y < -ovEps || r.x + r.w > 1 + ovEps || r.y + r.h > 1 + ovEps) problems.push(`${id} is outside the board`);
     const shape = aspects.get(id);
     if (shape && Math.abs((r.w * ratio) / r.h - shape) > 1e-6 * Math.max(1, shape)) problems.push(`${id} is stretched`);
   }
@@ -180,7 +182,7 @@ function layoutProblems(tree, ratio, aspects) {
   for (let i = 0; i < boxes.length; i++) {
     for (let j = i + 1; j < boxes.length; j++) {
       const p = boxes[i], q = boxes[j];
-      if (p.x < q.x + q.w - EPS && q.x < p.x + p.w - EPS && p.y < q.y + q.h - EPS && q.y < p.y + p.h - EPS) {
+      if (p.x < q.x + q.w - ovEps && q.x < p.x + p.w - ovEps && p.y < q.y + q.h - ovEps && q.y < p.y + p.h - ovEps) {
         problems.push(`${p.id} overlaps ${q.id}`);
       }
     }
@@ -188,37 +190,22 @@ function layoutProblems(tree, ratio, aspects) {
   return problems;
 }
 
-// Size preservation (2.24): the old engine scaled *every* art down on each attempt; the new one keeps
-// the arts the dropped box does not touch at their full size. So for every art outside the dropped
-// box, the result may never be smaller than what the old engine had to give it, and a non-blocker
-// that did not get displaced (a push cascade can re-queue it) keeps its exact size.
-function untouchedProblems(inputTree, legacyTree, actual, draggedId, ratio) {
-  if (!inputTree || !legacyTree) return [];
+// The lock: every art but the handled one keeps the exact rect it had in the input tree.
+function lockedProblems(inputTree, actual, draggedId) {
+  if (!inputTree || !actual) return [actual ? "no input tree" : "the result is null"];
   const before = current.computeRects(inputTree);
-  const legacy = current.computeRects(legacyTree);
   const after = current.computeRects(actual);
-  const placed = after.get(draggedId);
-  if (!placed) return [`the dragged art ${draggedId} vanished`];
-  const box = (r) => ({ x: r.x * ratio, y: r.y, w: r.w * ratio, h: r.h });
-  const target = box(placed);
+  if (before.size !== after.size) return [`rect count ${before.size} vs ${after.size}`];
   const problems = [];
   for (const [id, r] of before) {
     if (id === draggedId) continue;
-    const original = box(r);
-    const inTheWay = original.x < target.x + target.w - EPS && target.x < original.x + original.w - EPS
-      && original.y < target.y + target.h - EPS && target.y < original.y + original.h - EPS;
-    if (inTheWay) continue;
     const now = after.get(id);
-    if (!now) { problems.push(`${id} vanished although it was not in the way`); continue; }
-    const was = legacy.get(id);
-    if (was && now.w * now.h < r.w * r.h * Math.min(1, (was.w * was.h) / (r.w * r.h)) - EPS) {
-      problems.push(`${id} was shrunk below the old engine`);
-    }
-    const still = Math.abs(now.x - r.x) <= EPS && Math.abs(now.y - r.y) <= EPS;
-    if (still && !["w", "h"].every((k) => Math.abs(now[k] - r[k]) <= EPS * Math.max(1, Math.abs(r[k])))) {
-      problems.push(`${id} was resized in place although it was not in the way`);
+    if (!now) { problems.push(`${id} vanished`); continue; }
+    if (["x", "y", "w", "h"].some((k) => Math.abs(now[k] - r[k]) > EPS * Math.max(1, Math.abs(r[k])))) {
+      problems.push(`${id} moved or resized although it is locked`);
     }
   }
+  if (draggedId && !after.has(draggedId)) problems.push(`the handled art ${draggedId} vanished`);
   return problems;
 }
 
@@ -247,18 +234,37 @@ function arrangementProblems(rects, ratio, aspects) {
 
 function checkLayout(label, inputs, expected, actual, ratio, aspects, draggedId) {
   operations++;
-  const problems = [...layoutProblems(actual, ratio, aspects).map((what) => `current: ${what}`)];
-  if (!problems.length && expected && actual && draggedId) {
-    const before = current.computeRects(expected);
-    const after = current.computeRects(actual);
-    if (before.size !== after.size) problems.push(`rect count ${before.size} vs ${after.size}`);
-    else {
-      // The art the user is handling goes exactly where the old engine put it.
-      const want = before.get(draggedId), got = after.get(draggedId);
-      const near = (p, q) => p && q && ["x", "y", "w", "h"].every((k) => Math.abs(p[k] - q[k]) <= EPS * Math.max(1, Math.abs(p[k]), Math.abs(q[k])));
-      if (!near(want, got)) problems.push(`dragged art ${draggedId} moved`);
+  void expected;   // the legacy outcome is intentionally different now (locked layout)
+  // Engine EPS (1e-7): packed layouts carry EPS-deep dust overlaps, and the engine's own
+  // overlap tests tolerate exactly that; violations already present in the input tree are
+  // filtered out as not the operation's doing.
+  const inputProblems = new Set(inputs.tree ? layoutProblems(inputs.tree, ratio, aspects, 1e-7) : []);
+  const problems = layoutProblems(actual, ratio, aspects, 1e-7)
+    .filter((what) => !inputProblems.has(what))
+    .map((what) => `current: ${what}`);
+  if (!problems.length && actual && draggedId) {
+    problems.push(...lockedProblems(inputs.tree, actual, draggedId));
+  }
+  if (problems.length) {
+    failures.push(`\nDIVERGED: ${label}\n  ${problems[0]}\n  seed: ${seedUsed}, case: ${cases}, operation: ${operations}\n  inputs: ${JSON.stringify(plain(inputs))}\n`);
+    return false;
+  }
+  return true;
+}
+
+// Every guide line must sit exactly on an edge/middle of the landed art (in W x H units).
+function checkGuides(label, inputs, result, ratio, draggedId) {
+  operations++;
+  const r = result.tree ? current.computeRects(result.tree).get(draggedId) : null;
+  const problems = [];
+  if (!result.guides?.length) return true;
+  if (!r) problems.push("guides drawn but the handled art has no rect");
+  else {
+    const bx = r.x * ratio, by = r.y, bw = r.w * ratio, bh = r.h;
+    for (const g of result.guides) {
+      const edges = g.o === "v" ? [bx, bx + bw / 2, bx + bw] : [by, by + bh / 2, by + bh];
+      if (!edges.some((e) => Math.abs(e - g.p) < 1e-6)) problems.push(`guide ${g.o}@${g.p} is not on the landed art`);
     }
-    problems.push(...untouchedProblems(inputs.tree, expected, actual, draggedId, ratio));
   }
   if (problems.length) {
     failures.push(`\nDIVERGED: ${label}\n  ${problems[0]}\n  seed: ${seedUsed}, case: ${cases}, operation: ${operations}\n  inputs: ${JSON.stringify(plain(inputs))}\n`);
@@ -310,7 +316,20 @@ for (let i = 0; i < CASES && !failures.length; i++) {
   const keep = Math.max(1, Math.floor(n / 2));
   const existing = legacy.reconcile(null, arts.slice(0, keep), ratio);
   const withExisting = { ...inputs(), tree: existing, kept: keep };
-  if (!check(`reconcile(tree, ${n} arts, r=${ratio})`, withExisting, legacy.reconcile(existing, arts, ratio), current.reconcile(existing, arts, ratio))) break;
+  {
+    // Locked insert may refuse a newcomer the old engine squeezed in by shrinking everyone;
+    // reconcile's safety net then packs from scratch. Compared by invariants + full art set.
+    operations++;
+    const actual = current.reconcile(existing, arts, ratio);
+    // Engine EPS (1e-7), not the strict 1e-9: reconcile's own leaf sanitisation can clamp a
+    // float-dust out-of-board leaf by ~1e-8 into its neighbour (pre-existing behaviour).
+    const problems = layoutProblems(actual, ratio, aspects, 1e-7);
+    if (actual && current.computeRects(actual).size !== n) problems.push(`placed ${current.computeRects(actual).size} of ${n} arts`);
+    if (problems.length) {
+      failures.push(`\nDIVERGED: reconcile(tree, ${n} arts, r=${ratio})\n  ${problems[0]}\n  seed: ${seedUsed}, case: ${cases}, operation: ${operations}\n  inputs: ${JSON.stringify(plain(withExisting))}\n`);
+      break;
+    }
+  }
 
   // moveLeafSmart: a random art, mostly to a point inside the board, sometimes outside / invalid.
   const tree = scratchLegacy;
@@ -318,12 +337,9 @@ for (let i = 0; i < CASES && !failures.length; i++) {
   const point = i % 5 === 0 ? { u: NaN, v: rng() } : { u: -0.2 + rng() * 1.4, v: -0.2 + rng() * 1.4 };
   const snap = rng() < 0.5 ? 0.02 : rng() * 0.1;
   const moveInputs = { ...inputs(), tree, id, point, snap };
-  const moveLegacy = legacy.moveLeafSmart(tree, id, point, snap, ratio);
   const moveCurrent = current.moveLeafSmart(tree, id, point, snap, ratio);
-  if (!checkLayout(`moveLeafSmart(${id}, ${JSON.stringify(point)})`, moveInputs, moveLegacy.tree, moveCurrent.tree, ratio, aspects, id)) break;
-  // If both engines could make room, the snapped target is untouched by the fix.
-  if (moveLegacy.tree && moveCurrent.tree
-    && !check(`moveLeafSmart(${id}) guides`, moveInputs, moveLegacy.guides, moveCurrent.guides)) break;
+  if (!checkLayout(`moveLeafSmart(${id}, ${JSON.stringify(point)})`, moveInputs, null, moveCurrent.tree, ratio, aspects, id)) break;
+  if (!checkGuides(`moveLeafSmart(${id}) guides`, moveInputs, moveCurrent, ratio, id)) break;
 
   // resizeLeafSmart: the art's own size scaled by 0.3x-2.5x, from each of the four corners.
   const cell = legacy.computeRects(tree).get(id) ?? { w: 0.2, h: 0.2 };

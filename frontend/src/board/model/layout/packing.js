@@ -1,11 +1,14 @@
-// Finding and freeing space: candidate spots, settling displaced arts, inserting one new art, and
-// the first-time pack used by a new board / tidy. Pure geometry over boxes in W x H units.
+// Finding free space without disturbing placed arts, and the first-time pack used by a new
+// board / tidy. Pure geometry over boxes in W x H units. Placed arts are locked in the free
+// layout: a drag, resize or add may only shrink the art being handled into an existing gap,
+// never push or resize a neighbour.
 
-import { EPS, clamp, carve, overlaps } from "../../../utils/geometry.js";
+import { EPS, clamp, carve } from "../../../utils/geometry.js";
 import { Space } from "./spatialIndex.js";
-import { H, area, inBoard, scaled } from "./trees.js";
+import { H, area, inBoard } from "./trees.js";
+import { MIN_ART_HEIGHT } from "../limits.js";
 
-const MIN_OWN_SHRINK = 0.6;          // one art shrinks at most this far before everyone helps
+const BOARD_BOUNDS = (W) => ({ x0: 0, y0: 0, x1: W, y1: H });
 
 // Positions worth trying: where it already is, the board edges, and flush against other arts.
 // The candidate lines are the same for every query on the same board; only the order by distance
@@ -23,16 +26,17 @@ function boxArrays(boxes) {
   return { bx, by, br, bb };
 }
 
-function candidateLines(want, boxes, W, arrays) {
+function candidateLines(want, boxes, W, arrays, bounds = BOARD_BOUNDS(W)) {
   const { w, h } = want;
-  if (w > W + EPS || h > H + EPS) return null;
-  const xs = new Set([clamp(want.x, 0, W - w), 0, W - w]);
-  const ys = new Set([clamp(want.y, 0, H - h), 0, H - h]);
+  const { x0, y0, x1, y1 } = bounds;
+  if (w > x1 - x0 + EPS || h > y1 - y0 + EPS) return null;
+  const xs = new Set([clamp(want.x, x0, x1 - w), x0, x1 - w]);
+  const ys = new Set([clamp(want.y, y0, y1 - h), y0, y1 - h]);
   const n = boxes.length;
   const { bx, by, br, bb } = arrays ?? boxArrays(boxes);
   for (let i = 0; i < n; i++) {
-    for (const x of [br[i], bx[i] - w]) if (x >= -EPS && x <= W - w + EPS) xs.add(x);
-    for (const y of [bb[i], by[i] - h]) if (y >= -EPS && y <= H - h + EPS) ys.add(y);
+    for (const x of [br[i], bx[i] - w]) if (x >= x0 - EPS && x <= x1 - w + EPS) xs.add(x);
+    for (const y of [bb[i], by[i] - h]) if (y >= y0 - EPS && y <= y1 - h + EPS) ys.add(y);
   }
   // Nearest candidates first. Once the best cost found so far is smaller than the distance
   // to a candidate, no later one can win, so the loops stop early instead of testing every pair.
@@ -66,10 +70,10 @@ function blockedBands(x, w, bx, by, br, bb) {
 // True when the bands on one x line, taken a hair narrower than they really are, cover every y the
 // art could take. Shrinking makes the answer one-sided and safe: a line this rejects really has no
 // free spot, while a line it keeps still goes through the exact scan below.
-function coversAllY(bands, h) {
+function coversAllY(bands, h, bounds) {
   const SLACK = 1e-9;
-  const yMax = H - h;
-  let covered = 0;
+  const yMax = bounds.y1 - h;
+  let covered = bounds.y0;
   for (const [a, b] of bands) {
     const lo = a - h + EPS + SLACK, hi = b - EPS - SLACK;
     if (hi <= lo) continue;
@@ -82,8 +86,8 @@ function coversAllY(bands, h) {
 // The cheapest allowed spot, with "is it free?" answered from the bands above instead of a grid
 // lookup per art and pair. On a packed board almost every candidate pair is blocked, and this is the
 // sweep that runs on every drag step, so the difference is the difference between 40 ms and a frame.
-function freeSpotIn(want, space, boxes, W, sharedLines) {
-  const lines = sharedLines ?? candidateLines(want, boxes, W);
+function freeSpotIn(want, space, boxes, W, sharedLines, bounds = BOARD_BOUNDS(W)) {
+  const lines = sharedLines ?? candidateLines(want, boxes, W, undefined, bounds);
   if (!lines) return null;
   const { xa, ya, bx, by, br, bb } = lines;
   const { w, h } = want;
@@ -93,7 +97,7 @@ function freeSpotIn(want, space, boxes, W, sharedLines) {
     if (dx >= bestCost) break;
     let bands = bandsByX.get(x);
     if (bands === undefined) { bands = blockedBands(x, w, bx, by, br, bb); bandsByX.set(x, bands); }
-    if (bands && coversAllY(bands, h)) continue;          // nothing free on this line at all
+    if (bands && coversAllY(bands, h, bounds)) continue;          // nothing free on this line at all
     for (const { y, d: dy } of ya) {
       if (dy >= bestCost) break;
       const dist = Math.hypot(dx, dy);
@@ -115,185 +119,146 @@ function hitBand(bands, y, h) {
   return false;
 }
 
-// The push sweep: the cheapest spot where the art either fits or only pushes smaller arts.
-// `hard` are the arts that can never be pushed (locked, or at least as big as `want`); they are
-// enough to reject most candidate spots, and only the survivors pay for a real overlap count.
-function pushSpot(want, space, boxes, hardBoxes, W, sharedLines) {
-  const lines = sharedLines ?? candidateLines(want, boxes, W);
-  if (!lines) return null;
-  const { xa, ya } = lines;
-  const { w, h } = want;
-  const hard = boxArrays(hardBoxes);
-  const bandsByX = new Map();
-  const spot = { x: 0, y: 0, w, h };
-  let best = null, bestCost = Infinity;
-  for (const { x, d: dx } of xa) {
-    if (dx >= bestCost) break;
-    let bands = bandsByX.get(x);
-    if (bands === undefined) {
-      bands = blockedBands(x, w, hard.bx, hard.by, hard.br, hard.bb);
-      bandsByX.set(x, bands);
+// The closest free spot for one art among locked obstacles — the only search a drag needs.
+// `want` is the desired rect (its centre is the anchor); obstacles never move. Preference:
+// the largest scale that has a spot whose centre is within `nearby` (board-height units,
+// Infinity for anywhere) of the desired centre, then the closest such spot. Scales step down
+// from 1 to `minScale`, so the common case (fits at full size) costs a single sweep, and the
+// obstacle typed arrays are built once for every scale tried. Returns {x,y,w,h,scale}|null.
+const SHRINK_STEP = 0.85;
+export function findFreeSpot(obstacles, want, W, { minScale = 1, nearby = Infinity, bounds = null } = {}) {
+  const b = bounds ?? BOARD_BOUNDS(W);
+  if (!(want.w > 0) || !(want.h > 0)) return null;
+  const arrays = boxArrays(obstacles);
+  const cx = want.x + want.w / 2, cy = want.y + want.h / 2;
+  const floor = clamp(Number.isFinite(minScale) ? minScale : 1, 1e-9, 1);
+  for (let s = 1; ; s *= SHRINK_STEP) {
+    const scale = Math.max(s, floor);
+    const w = want.w * scale, h = want.h * scale;
+    if (w <= b.x1 - b.x0 + EPS && h <= b.y1 - b.y0 + EPS) {
+      const sized = { x: cx - w / 2, y: cy - h / 2, w, h };
+      const lines = candidateLines(sized, obstacles, W, arrays, b);
+      const spot = freeSpotIn(sized, null, obstacles, W, lines, b);
+      if (spot && Math.hypot(spot.x + w / 2 - cx, spot.y + h / 2 - cy) <= nearby) {
+        return { ...spot, scale };
+      }
     }
-    if (bands && coversAllY(bands, h)) continue;
-    for (const { y, d: dy } of ya) {
-      if (dy >= bestCost) break;
-      const dist = Math.hypot(dx, dy);
-      if (dist >= bestCost) break;
-      if (bands && hitBand(bands, y, h)) continue;
-      spot.x = x; spot.y = y;
-      const cost = space.countOverlap(spot) * 10 + dist;
-      if (cost < bestCost) { bestCost = cost; best = { x, y, w, h }; }
-    }
+    if (scale <= floor) return null;
   }
-  return best;
 }
 
-// Find homes for the arts in `queue`. `settled` are arts that currently stay put.
-// `locked` ids may never be pushed. Returns Map(id -> box), or null if it can't be done.
-function settle(settled, queue, locked, W, deadline = 0) {
-  const space = new Space(settled, W);
-  // Largest first, so a big art claims its space before small ones fill it. The order is kept as
-  // arts are pushed back (insertion, not a full re-sort), and `others` mirrors `space.map` in
-  // insertion order instead of being rebuilt for every placed art.
-  const byArea = (p, q) => area(q[1]) - area(p[1]);
-  const waiting = [...queue].sort(byArea);
-  const others = [...space.map.values()];
-  const pushBack = (entry) => {
-    let lo = 0, hi = waiting.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (area(waiting[mid][1]) >= area(entry[1])) lo = mid + 1; else hi = mid;
-    }
-    waiting.splice(lo, 0, entry);
+// The smallest scale at which an art of height `h` may be placed: the absolute floor, or 1
+// when the art is already at/below it (never shrink a tiny art further, never grow it either).
+export const minScaleFor = (h) => (h > MIN_ART_HEIGHT ? MIN_ART_HEIGHT / h : 1);
+
+// Edge-to-edge distance between two rects (0 when they touch or overlap), in board units.
+const rectDistance = (a, b) => {
+  const dx = Math.max(0, Math.max(a.x - (b.x + b.w), b.x - (a.x + a.w)));
+  const dy = Math.max(0, Math.max(a.y - (b.y + b.h), b.y - (a.y + a.h)));
+  return Math.hypot(dx, dy);
+};
+
+// Step 3 of the drag ghost logic: the best smaller space near the asked footprint. Spaces are
+// enumerated as true free rectangles (x-intervals between obstacle edges × free y-bands
+// between obstacles) over a region around the footprint, so the recommended rect is the
+// largest edge-to-edge fit the space admits — computed in the full space, never clipped by
+// the zone border, so the recommendation stays the same size while the art drags away and
+// only expires when the space leaves the zone (rect-to-rect distance over `zone`). Placement
+// inside the space anchors toward the asked footprint (largest scale first, then smallest
+// centre distance — the space edge nearest the centre wins — then corner distance). `asked`
+// is the full-size footprint at
+// the pointer; `obstacles` must already include the dragged art's home rect when it is to be
+// excluded from recommendations. Returns {x,y,w,h,scale} or null when no space qualifies.
+export function findShrunkSpot(obstacles, asked, W, { minScale = 1, zone = 0, bounds = null } = {}) {
+  const b = bounds ?? BOARD_BOUNDS(W);
+  if (!(asked.w > 0) || !(asked.h > 0)) return null;
+  const floor = clamp(Number.isFinite(minScale) ? minScale : 1, 1e-9, 1);
+  // Search region: any qualifying rect (within `zone` of the footprint, at most asked-sized)
+  // lies inside the footprint expanded by zone + its own size on each side.
+  const z = {
+    x0: Math.max(b.x0, asked.x - zone - asked.w), x1: Math.min(b.x1, asked.x + asked.w + zone + asked.w),
+    y0: Math.max(b.y0, asked.y - zone - asked.h), y1: Math.min(b.y1, asked.y + asked.h + zone + asked.h),
   };
-  while (waiting.length) {
-    // A preview budget (drag frames only) abandons the search rather than overrunning the frame:
-    // the attempt fails, the caller falls back to the pre-drag tree for this frame, and the drop
-    // commit re-runs unbounded, so the committed result is always the exact one.
-    if (deadline && performance.now() > deadline) return null;
-    const [id, want] = waiting.shift();
-
-    // One candidate-line build serves both sweeps below (identical want and boxes; only the
-    // acceptance test differs), and its typed arrays serve the shrink retries too, whose wants
-    // differ but whose obstacles do not change until this art is placed.
-    const arrays = boxArrays(others);
-    const lines = candidateLines(want, others, W, arrays);
-
-    // same size, free space
-    let spot = freeSpotIn(want, space, others, W, lines);
-
-    // same size, pushing smaller arts (fewest and nearest wins)
-    if (!spot) {
-      const wantArea = area(want);
-      const hard = [];
-      for (const [other, o] of space.map) {
-        if (locked.has(other) || area(o) >= wantArea - EPS) hard.push(o);
+  if (z.x1 - z.x0 < asked.w * floor - EPS || z.y1 - z.y0 < asked.h * floor - EPS) return null;
+  const obs = obstacles.filter((o) => o.x < z.x1 - EPS && o.x + o.w > z.x0 + EPS && o.y < z.y1 - EPS && o.y + o.h > z.y0 + EPS);
+  const xs = [...new Set([z.x0, z.x1, ...obs.flatMap((o) => [clamp(o.x, z.x0, z.x1), clamp(o.x + o.w, z.x0, z.x1)])])].sort((p, q) => p - q);
+  const askedCorners = [
+    [asked.x, asked.y], [asked.x + asked.w, asked.y],
+    [asked.x, asked.y + asked.h], [asked.x + asked.w, asked.y + asked.h],
+  ];
+  const acx = asked.x + asked.w / 2, acy = asked.y + asked.h / 2;
+  let best = null;
+  for (let i = 0; i < xs.length; i++) {
+    for (let j = i + 1; j < xs.length; j++) {
+      const l = xs[i], r = xs[j], gw = r - l;
+      if (gw < asked.w * floor - EPS) continue;
+      // Free y-bands for this x-interval: the obstacles crossing it, merged.
+      const blocked = obs
+        .filter((o) => o.x < r - EPS && o.x + o.w > l + EPS)
+        .map((o) => [Math.max(o.y, z.y0), Math.min(o.y + o.h, z.y1)])
+        .filter(([a, c]) => c > a + EPS)
+        .sort((p, q) => p[0] - q[0]);
+      const bands = [];
+      let cursor = z.y0;
+      for (const [a, c] of blocked) {
+        if (a > cursor + EPS) bands.push([cursor, a]);
+        cursor = Math.max(cursor, c);
       }
-      spot = pushSpot(want, space, others, hard, W, lines);
-      if (spot) {
-        for (const [other, o] of space.overlapping(spot)) {
-          space.delete(other);
-          const at = others.indexOf(o);
-          if (at !== -1) others.splice(at, 1);
-          pushBack([other, o]);
+      if (cursor < z.y1 - EPS) bands.push([cursor, z.y1]);
+      for (const [t, bb] of bands) {
+        const gh = bb - t;
+        if (gh < asked.h * floor - EPS) continue;
+        const s = Math.min(gw / asked.w, gh / asked.h, 1);
+        if (s < floor - EPS) continue;
+        const w = asked.w * s, h = asked.h * s;
+        for (const x of new Set([l, r - w])) {
+          for (const y of new Set([t, bb - h])) {
+            if (rectDistance({ x, y, w, h }, asked) > zone) continue;
+            let cornerD = Infinity;
+            for (const [rx, ry] of [[x, y], [x + w, y], [x, y + h], [x + w, y + h]]) {
+              for (const [ax, ay] of askedCorners) cornerD = Math.min(cornerD, Math.hypot(rx - ax, ry - ay));
+            }
+            const centreD = Math.hypot(x + w / 2 - acx, y + h / 2 - acy);
+            if (!best || s > best.scale + 1e-9
+              || (Math.abs(s - best.scale) <= 1e-9 && (centreD < best.centreD - 1e-9
+                || (Math.abs(centreD - best.centreD) <= 1e-9 && cornerD < best.cornerD)))) {
+              best = { x, y, w, h, scale: s, cornerD, centreD };
+            }
+          }
         }
       }
     }
-
-    // shrink just this one
-    for (let k = 0.95; !spot && k >= MIN_OWN_SHRINK; k -= 0.05) {
-      const shrunk = scaled(want, k, W);
-      spot = freeSpotIn(shrunk, space, others, W, candidateLines(shrunk, others, W, arrays));
-    }
-
-    if (!spot) return null;
-    space.set(id, spot);
-    others.push(spot);
-    locked.add(id);              // placed once, never pushed again (so this always ends)
   }
-  return space.map;
+  return best ? { x: best.x, y: best.y, w: best.w, h: best.h, scale: best.scale } : null;
 }
 
-// How far a queued art may shrink while making room for the dragged one: the same 5% step the old
-// 40-round loop walked, reached with a gallop + bisection instead of one settle per step.
-const ROOM_STEP = 0.95;
-const ROOM_MIN_SCALE = 0.14;
-
-// Put `fixed` (the art the user is handling) where asked and move only what it hits.
-export function makeRoom(boxes, id, target, W, deadline = 0) {
-  const blockers = new Map();
-  for (const [other, box] of boxes) {
-    if (other !== id && overlaps(box, target)) blockers.set(other, box);
-  }
-  // Nothing in the way: the common case while dragging over free space. Returning here avoids
-  // building a spatial index for a board nothing is going to move on.
-  if (!blockers.size) {
-    const result = new Map(boxes);
-    result.set(id, target);
-    return result;
-  }
-
-  // Shrink only the arts the target actually lands on, and only when pushing them does not fit.
-  // Everything else keeps its size. A drag frame cannot run 40 settles, so the factors are probed
-  // at a galloping pace (0.95, 0.95², 0.95⁴, …) from the top and the bracket is bisected: the common
-  // lightly-blocked drag costs two settles, a hard one is bounded instead of stepping all the way.
-  const attempt = (k) => {
-    const settled = new Map(), queue = [];
-    for (const [other, box] of boxes) {
-      if (other === id) continue;
-      if (!blockers.has(other)) settled.set(other, box);
-      else queue.push([other, k === 1 ? box : scaled(box, k, W)]);
-    }
-    settled.set(id, target);
-    return settle(settled, queue, new Set([id]), W, deadline);
-  };
-
-  let best = attempt(1);
-  if (best) return best;
-  const lastExp = Math.ceil(Math.log(ROOM_MIN_SCALE) / Math.log(ROOM_STEP));
-  const at = (e) => attempt(ROOM_STEP ** e);
-  let low = 1, high = null;            // low is known to fail, high is known to succeed
-  for (let e = 1; ; e = Math.min(e * 2, lastExp)) {
-    if (deadline && performance.now() > deadline) return best;
-    const result = at(e);
-    if (result) { best = result; high = e; break; }
-    low = e;
-    if (e >= lastExp) return null;     // even the smallest factor does not fit
-  }
-  while (high - low > 1) {
-    if (deadline && performance.now() > deadline) return best;
-    const mid = (low + high) >> 1;
-    const result = at(mid);
-    if (result) { best = result; high = mid; } else low = mid;
-  }
-  return best;
-}
-
-// Add one new art without disturbing the others unless there is no room.
+// Add one new art into an existing gap, at the typical size (the median placed art's area)
+// shrunk towards the minimum only as far as a gap requires. Placed arts never move or resize;
+// null means no gap fits even at the minimum, and the caller must refuse the art (the upload
+// flow checks this before committing, so the repack fallback in reconcile is only a safety
+// net for inconsistent saved data, never a user-visible add).
 export function insert(boxes, id, aspect, W) {
   const areas = [...boxes.values()].map(area).sort((p, q) => p - q);
   const typical = areas.length ? areas[Math.floor(areas.length / 2)] : (W * H) / 4;
-  const sized = (s) => {
-    const k = Math.min(1, W / Math.sqrt(s * aspect), H / Math.sqrt(s / aspect));
-    return { x: 0, y: 0, w: Math.sqrt(s * aspect) * k, h: Math.sqrt(s / aspect) * k };
-  };
+  const k = Math.min(1, W / Math.sqrt(typical * aspect), H / Math.sqrt(typical / aspect));
+  const pref = { x: 0, y: 0, w: Math.sqrt(typical * aspect) * k, h: Math.sqrt(typical / aspect) * k };
+  const spot = findFreeSpot([...boxes.values()], pref, W, { minScale: minScaleFor(pref.h) });
+  if (!spot) return null;
+  return new Map(boxes).set(id, { x: spot.x, y: spot.y, w: spot.w, h: spot.h });
+}
 
-  for (let round = 0, k = 1; round < 60; round++, k *= 0.93) {
-    // The obstacles do not move while the newcomer tries its five sizes, so index them once.
-    const current = k === 1 ? boxes : new Map([...boxes].map(([i, b]) => [i, scaled(b, k, W)]));
-    const obstacles = [...current.values()];
-    const space = new Space(current, W);
-    // an existing gap: only the newcomer adapts to it
-
-    for (let s = 1; s >= 0.6; s -= 0.1) {
-      const spot = freeSpotIn(sized(typical * k * k * s), space, obstacles, W);
-      if (spot) return new Map(current).set(id, spot);
-    }
-    // shuffle a few smaller arts to open a gap
-    const result = settle(current, [[id, sized(typical * k * k)]], new Set(), W);
-    if (result) return result;
+// Place several arts into free space one at a time, in order (earlier arts claim gaps first):
+// the shared simulation behind the upload dialog's per-file "no space" rows and the commit-time
+// check in planBoardAdditions, so both agree on which arts fit. `items` are {id, aspect};
+// returns the resulting boxes and the ids that were placed (the rest had no fitting gap).
+export function insertAll(boxes, items, W) {
+  let current = boxes;
+  const placed = new Set();
+  for (const item of items) {
+    const next = insert(current, item.id, item.aspect, W);
+    if (next) { current = next; placed.add(item.id); }
   }
-  return null;
+  return { boxes: current, placed };
 }
 
 // ---------- first-time packing (only used when there is no arrangement to preserve) ----------

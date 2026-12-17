@@ -79,17 +79,14 @@ const recKept = !!reconciled && inBoard(reconciled) && L.computeRects(reconciled
 console.log("reconcile clamps an out-of-board saved leaf, keeps every art:", recKept);
 allGood = allGood && recKept;
 
-// --- H-03 Phase 2: a spent preview budget abandons the search (base tree, no throw); an ample
-// budget changes nothing. The drop commit always runs unbounded (Board.jsx step(true)).
+// --- Locked free layout: there is no settling search left to abandon, so the old preview
+// budget option is ignored and every call returns the exact result (preview === drop).
 const ontoC = { u: onto.x + onto.w / 2, v: onto.y + onto.h / 2 };
 const spent = L.moveLeafSmart(portrait, dragged, ontoC, 0.02, ROT, L.refitBand(R0, ROT), { ms: 0 });
-const spentOk = spent.tree === portrait;
-console.log("spent preview budget leaves the tree untouched:", spentOk);
-allGood = allGood && spentOk;
 const exactMove = L.moveLeafSmart(portrait, dragged, ontoC, 0.02, ROT, L.refitBand(R0, ROT));
 const ampleMove = L.moveLeafSmart(portrait, dragged, ontoC, 0.02, ROT, L.refitBand(R0, ROT), { ms: 10000 });
-const ampleOk = sig(ampleMove.tree) === sig(exactMove.tree);
-console.log("ample preview budget matches the unbounded result:", ampleOk);
-allGood = allGood && ampleOk;
+const budgetIgnored = sig(spent.tree) === sig(exactMove.tree) && sig(ampleMove.tree) === sig(exactMove.tree);
+console.log("legacy preview-budget option is ignored, result is exact:", budgetIgnored);
+allGood = allGood && budgetIgnored;
 // A check that fails must fail the process: `npm test` and CI rely on the exit code.
 if (!allGood) process.exitCode = 1;

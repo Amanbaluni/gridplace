@@ -13,6 +13,12 @@ export const MAX_ART_SIDE = 2048;
 // The most arts one board takes.
 export const MAX_BOARD_ARTS = 100;
 
+// The smallest height an art may be shrunk to, as a fraction of the board height. This is the
+// floor for drag-to-fit shrinking, resizing and placing a newly added art: locked neighbours
+// never move, so an art only ever gets smaller than this by being imported already tiny (such
+// an art keeps its current height as its floor rather than being grown).
+export const MIN_ART_HEIGHT = 0.05;
+
 // The most pixels all arts of one board may add up to. Every art keeps a full-size canvas (4 bytes
 // per pixel, more while its changes are tracked), so without a cap a few huge arts could use more
 // memory than a phone has and the browser would kill the page.

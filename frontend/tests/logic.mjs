@@ -8,7 +8,8 @@ import { readFileSync } from "node:fs";
 import { planTiles } from "../src/utils/tileDrawing.js";
 import { locateArt } from "../src/board/model/location.js";
 import { isValidArt, sanitizeArt, splitByRoom } from "../src/utils/artValidation.js";
-import { MAX_BOARD_ARTS, MAX_BOARD_PIXELS, MAX_FILE_ARTS, MAX_ID_LENGTH, MAX_NAME_LENGTH } from "../src/board/model/limits.js";
+import { MAX_BOARD_ARTS, MAX_BOARD_PIXELS, MAX_FILE_ARTS, MAX_ID_LENGTH, MAX_NAME_LENGTH, MIN_ART_HEIGHT } from "../src/board/model/limits.js";
+import { findShrunkSpot, insert } from "../src/board/model/layout/packing.js";
 import { pickTracked } from "../src/utils/changeTracker.js";
 import { planAdditions } from "../src/utils/artDuplicates.js";
 import { parseBoardFile, createBoardFile } from "../src/services/boardFile.js";
@@ -69,6 +70,7 @@ console.log("== drag / resize fuzz ==");
 { const arts=mkArts(40,5); let tree=L.reconcile(null,arts,16/9); const r=rng(99); let bad=0, nulls=0, slow=0, worst=0;
   for(let k=0;k<300;k++){
     const a=arts[Math.floor(r()*arts.length)];
+    const beforeCells=L.computeRects(tree);
     const s=performance.now();
     let res;
     if(r()<0.6) res=L.moveLeafSmart(tree,a._id,{u:r(),v:r()},0.02,16/9); else { const cell=L.computeRects(tree).get(a._id); res=L.resizeLeafSmart(tree,a._id,cell.w*(0.5+r()*1.5),cell.h*(0.5+r()*1.5),0.02,"br",16/9); }
@@ -77,31 +79,84 @@ console.log("== drag / resize fuzz ==");
     tree=res.tree;
     const cells=L.computeRects(tree); const boxes=[...cells.values()].map(c=>({x:c.x*16/9,y:c.y,w:c.w*16/9,h:c.h}));
     let ov=0; for(let i=0;i<boxes.length;i++)for(let j=i+1;j<boxes.length;j++){const p=boxes[i],q=boxes[j]; if(p.x<q.x+q.w-EPS&&q.x<p.x+p.w-EPS&&p.y<q.y+q.h-EPS&&q.y<p.y+p.h-EPS)ov++;}
-    if(ov||cells.size!==arts.length) bad++;
+    // locked neighbours: every art but the handled one keeps its exact rect, whatever happened
+    let movedOthers=0; for(const [id,b] of beforeCells){ if(id===a._id) continue; const n=cells.get(id); if(!n||["x","y","w","h"].some(key=>Math.abs(n[key]-b[key])>1e-9)) movedOthers++; }
+    if(ov||cells.size!==arts.length||movedOthers) bad++;
   }
-  console.log(`fuzz 300 ops: broken states=${bad}, no-op results=${nulls}, ops slower than 16ms=${slow}, worst=${worst.toFixed(1)}ms`);
-  ok(bad===0,"fuzz broken states"); ok(nulls===0,"fuzz has no no-op results"); }
+  console.log(`fuzz 300 ops: broken states=${bad}, no-op results=${nulls} (invalid drags / clamped resizes), ops slower than 16ms=${slow}, worst=${worst.toFixed(1)}ms`);
+  ok(bad===0,"fuzz broken states (overlaps, lost arts, or a locked neighbour moved)"); }
 
-console.log("== make room keeps arts that are not in the way ==");
+console.log("== locked neighbours: dropping onto an art moves nothing else ==");
 { const arts=mkArts(20,13); const W=16/9; const tree=L.reconcile(null,arts,W);
   const before=L.computeRects(tree); const mover=arts[0]._id;
   const onto=before.get(arts[1]._id);
   const res=L.moveLeafSmart(tree,mover,{u:onto.x+onto.w/2,v:onto.y+onto.h/2},0,W);
-  const after=L.computeRects(res.tree); const drop=after.get(mover);
-  const box=(r)=>({x:r.x*W,y:r.y,w:r.w*W,h:r.h});
-  const dropBox=box(drop);
-  let untouched=0, resized=0;
+  const after=L.computeRects(res.tree);
+  const moved=[];
   for(const [id,r] of before){ if(id===mover) continue;
-    const now=after.get(id); if(!now) continue;
-    const b=box(now);
-    const inTheWay = dropBox.x < b.x+b.w+EPS && b.x < dropBox.x+dropBox.w+EPS && dropBox.y < b.y+b.h+EPS && b.y < dropBox.y+dropBox.h+EPS;
-    if(!inTheWay){ untouched++; if(Math.abs(r.w*r.h-now.w*now.h) > 1e-9) resized++; }
+    const now=after.get(id);
+    if(!now||["x","y","w","h"].some(key=>Math.abs(now[key]-r[key])>1e-9)) moved.push(id);
   }
-  const start=before.get(mover);
-  console.log(`dropped art ${mover} on a neighbour: ${untouched} arts untouched, ${resized} wrongfully resized`);
-  ok(after.get(mover).x!==start.x || after.get(mover).y!==start.y, "the drag actually happened");
-  ok(untouched>0, "some arts were not in the way");
-  ok(resized===0, "arts not in the way keep their size"); }
+  const start=before.get(mover), drop=after.get(mover);
+  const overlapsOther=[...after].some(([id,r])=>id!==mover && drop.x<r.x+r.w-EPS&&r.x<drop.x+drop.w-EPS&&drop.y<r.y+r.h-EPS&&r.y<drop.y+drop.h-EPS);
+  console.log(`drop ${mover} onto a neighbour: valid=${res.valid}, neighbours moved=${moved.length}, overlaps another=${overlapsOther}`);
+  ok(moved.length===0, "every neighbour keeps its exact rect");
+  ok(res.valid ? !overlapsOther : res.tree===tree && drop.x===start.x && drop.y===start.y,
+    "the handled art lands in free space, or the drag is refused whole (base tree)"); }
+
+console.log("== locked drag/resize/add: shrink-to-fit, floor, clamp ==");
+{ // hand-built board in W=2 units: "big" top-left, a block top-right leaving only a 0.3-high
+  // strip, and a bottom strip. Big is 1 x 0.5; that strip fits it only shrunk.
+  const leaf=(id,a,r)=>({id,a,r});
+  const tree=L.chain([
+    leaf("big",2,[0,0,0.5,0.5]),
+    leaf("block",1,[0.5,0.3,0.5,0.35]),
+    leaf("bottom",4,[0,0.65,1,0.35]),
+  ]);
+  const W=2;
+  const boxesOf=(t)=>new Map([...L.computeRects(t)].map(([id,r])=>[id,{x:r.x*W,y:r.y,w:r.w*W,h:r.h}]));
+  const before=boxesOf(tree);
+  // centre of the strip is (1.5/2, 0.15): the asked footprint overlaps the block, no snap at
+  // full size fits, so step 3 takes the strip at its exact maximal fit (height 0.3 = scale .6).
+  // The home cell is excluded from the step-3 search, so it cannot be the recommendation.
+  const shrunk=L.moveLeafSmart(tree,"big",{u:0.75,v:0.15},0.02,W);
+  const sb=boxesOf(shrunk.tree).get("big");
+  console.log("shrink-to-fit rect:",sb,"valid:",shrunk.valid);
+  ok(shrunk.valid===true && Math.abs(sb.h-0.3)<1e-3, "drag takes the exact maximal fit in the strip (shrunk, aspect kept)");
+  ok(Math.abs(sb.x-1)<1e-6 && Math.abs(sb.y)<1e-9, "the shrunk rect anchors flush to the space's corner (edge-to-edge)");
+  ok(sb.h>=MIN_ART_HEIGHT-1e-9, "shrunk height stays at/above the absolute floor");
+  ok(["block","bottom"].every((id)=>{const n=boxesOf(shrunk.tree).get(id),b=before.get(id); return ["x","y","w","h"].every(k=>Math.abs(n[k]-b[k])<1e-9);}), "shrink-to-fit moves no neighbour");
+  // step 3 stability: the same space keeps the same maximal rect as the asked footprint moves
+  // within the zone (the fit is never clipped by the moving zone border)
+  { const obs=[before.get("block"),before.get("bottom"),before.get("big")];
+    const s1=findShrunkSpot(obs,{x:1,y:0,w:1,h:0.5},W,{minScale:0.1,zone:0.02,bounds:{x0:0,y0:0,x1:W,y1:1}});
+    const s2=findShrunkSpot(obs,{x:1.1,y:0.05,w:1,h:0.5},W,{minScale:0.1,zone:0.02,bounds:{x0:0,y0:0,x1:W,y1:1}});
+    ok(s1&&s2&&Math.abs(s1.w-s2.w)<1e-9&&Math.abs(s1.h-s2.h)<1e-9&&Math.abs(s1.h-0.3)<1e-9,
+      "step-3 recommendation does not shrink as the art drags within the zone (same maximal size)"); }
+  // step 2: asked footprint free, no snap valid -> ghost rect is the asked footprint exactly
+  const free=L.moveLeafSmart(tree,"big",{u:0.25,v:0.25},0,W);
+  ok(free.valid===true && Math.abs(free.rect.x-(0.25*W-0.5))<1e-9 && Math.abs(free.rect.w-before.get("big").w)<1e-9, "free asked footprint: ghost rect is the asked position, full size");
+  // step 4: a board covered by one other art leaves no space at any size -> invalid, base tree
+  // back, ghost rect is the asked footprint (red, on the art)
+  const covered=L.chain([leaf("big",2,[0,0,0.5,0.5]), leaf("all",1,[0,0,1,1])]);
+  const refused=L.moveLeafSmart(covered,"big",{u:0.75,v:0.45},0.02,W);
+  ok(refused.valid===false && refused.tree===covered && refused.rect && refused.rect.w>0, "no valid space in the zone -> invalid with the base tree and a ghost rect");
+  // resize big from br towards 3x: the block/bottom limit it to at most its current size
+  const grown=L.resizeLeafSmart(tree,"big",3,3,0,"br",W);
+  const gb=boxesOf(grown.tree).get("big");
+  console.log("resize into neighbours clamped to:",gb);
+  ok(grown.valid===true && Math.abs(gb.w-before.get("big").w)<1e-6 && Math.abs(gb.h-before.get("big").h)<1e-6, "resize stops at the obstacle instead of pushing it");
+  // resize shrink hits the absolute floor, never below
+  const tiny=L.resizeLeafSmart(tree,"big",0.01,0.01,0,"br",W);
+  const tb=boxesOf(tiny.tree).get("big");
+  ok(Math.abs(tb.h-MIN_ART_HEIGHT)<1e-6, "resize floor is the absolute minimum height");
+  // locked insert: a full board refuses, a gapped board places without touching the placed box
+  const full=new Map([["big",before.get("big")],["block",before.get("block")],["bottom",before.get("bottom")],["rest",{x:W-0.01,y:0,w:0.01,h:0.05}]]);
+  ok(insert(new Map([["a",{x:0,y:0,w:W,h:1}]]),"new",1,W)===null, "insert into a covered board returns null");
+  const gapTree=L.chain([leaf("big",2,[0,0,0.5,0.5])]);
+  const placed=insert(new Map([["big",boxesOf(gapTree).get("big")]]),"new",1,W);
+  ok(placed && placed.get("big").w===before.get("big").w && placed.has("new"), "insert places the newcomer and keeps the placed box");
+  void full; }
 
 console.log("== drag perf with 150 arts ==");
 { const arts=mkArts(150,3); let tree=L.reconcile(null,arts,16/9); const r=rng(5); let worst=0,sum=0,N=60;

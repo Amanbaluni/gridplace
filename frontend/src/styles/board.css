@@ -74,9 +74,9 @@
 .name-tag.on { opacity: 1; transition: opacity var(--m-hover) var(--m-pause); }
 
 /* snapping hints while dragging or resizing in free view: the accent, so they read as "snap" */
-.guide { opacity: .65; z-index: 35; background: var(--accent); }
-.guide.v { width: 1px; }
-.guide.h { height: 1px; }
+.guide { opacity: .9; z-index: 35; background: var(--accent); }
+.guide.v { width: 2px; }
+.guide.h { height: 2px; }
 
 /* the zoom level: a persistent control, top-left, never part of the rail. The text only says how far
    in you are; the button is the way back out. */
