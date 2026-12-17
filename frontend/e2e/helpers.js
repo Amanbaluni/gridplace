@@ -160,7 +160,7 @@ export async function refreshTiles(page) {
 }
 
 // Makes the change overlays readable by a screenshot: the art canvases (and the tools) are hidden,
-// and the black / cyan overlays are drawn normally instead of screen-blended over the art. The
+// and the black / white overlays are drawn normally instead of difference-blended over the art. The
 // overlays are tainted canvases painted from cross-origin tiles, so their pixels cannot be read
 // directly; a screenshot is the honest user-facing view of what is actually on screen.
 const OVERLAY_STYLE = `
@@ -170,7 +170,7 @@ const OVERLAY_STYLE = `
   .change-layer { mix-blend-mode: normal !important; opacity: 1 !important; }
 `;
 
-export async function cyanByArt(page) {
+export async function markedByArt(page) {
   await page.evaluate((css) => {
     if (document.getElementById("e2e-change-style")) return;
     const style = document.createElement("style");
@@ -194,15 +194,11 @@ export async function cyanByArt(page) {
     const scaleY = canvas.height / window.innerHeight;
 
     const rows = [];
-    // Marked pixels are the tracker's per-theme change tint on black: strongly saturated, whatever
-    // hue the active theme calls "changed" (cyan historically, magenta/lime/blue in the themes).
-    const isMarked = (i) => {
-      const hi = Math.max(data[i], data[i + 1], data[i + 2]);
-      const lo = Math.min(data[i], data[i + 1], data[i + 2]);
-      // Every theme's tint is strongly saturated (spread > 150); the warm board colours that
-      // bleed in at an art's edges under downscaling sit far below that (spread ~57).
-      return hi > 90 && hi - lo > 100;
-    };
+    // Marked pixels are the overlay's white on black (drawn normally by OVERLAY_STYLE): every
+    // channel near full strength. Unchanged overlay pixels and the forced black tile backdrop
+    // are near zero, and board colours bleeding in at an art's edges under downscaling sit
+    // far below this — so a bright-neutral cut separates marks from everything else.
+    const isMarked = (i) => data[i] > 180 && data[i + 1] > 180 && data[i + 2] > 180;
     for (const tile of document.querySelectorAll(".art-tile")) {
       if (tile.hidden) continue;
       const rect = tile.getBoundingClientRect();

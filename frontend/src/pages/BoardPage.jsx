@@ -66,8 +66,7 @@ export default function BoardPage() {
   const [isClearing, setIsClearing] = useState(false);  // asking about "delete all"
   const [isDataOpen, setIsDataOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);   // the handle click toggles the panel; it then stays open
-  const { theme, modeSetting, resolvedMode, setTheme, cycleMode } = useTheme();
-  const tintKey = `${theme}/${resolvedMode}`;   // recolours live change overlays when the theme changes
+  const { theme, modeSetting, setTheme, cycleMode } = useTheme();
   // The handle's theme popover: hold / middle-click / Alt+T gestures and hint (useThemePopover).
   const {
     themeOpen, themeHintSeen, themeAutoFocus, toggleThemePopover, closeThemePopover, pickTheme, consumeClick,
@@ -331,7 +330,7 @@ export default function BoardPage() {
     noteDeleted(name);
   }
 
-  // say what the changed-colour marks mean at the moment they are switched on
+  // say what the marks mean at the moment they are switched on
   function toggleChanges() {
     firstToolUse();
     if (!isShowingChanges) {
@@ -339,7 +338,7 @@ export default function BoardPage() {
       const left = overBudget.length
         ? ` (not tracked: ${overBudget.length} ${overBudget.length === 1 ? "art" : "arts"} — this board is over this device's memory limit; see My arts)`
         : "";
-      showToast(`Shows pixels that changed since you turned Compare on${left}`, undefined, true);
+      showToast(`Shows pixels that changed since you turned Compare on${left}`);
     }
     setIsShowingChanges(!isShowingChanges);
   }
@@ -401,7 +400,6 @@ export default function BoardPage() {
         highlightedId={highlightedArtId}
         selectedId={liveSelectedId}
         tracked={tracked.ids}
-        tintKey={tintKey}
         showChanges={isShowingChanges}
         focus={focus}
         onSelect={selectArt}

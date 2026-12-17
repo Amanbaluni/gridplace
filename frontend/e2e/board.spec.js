@@ -477,7 +477,6 @@ test("Compare mounts an overlay per art and takes them away again", async ({ pag
   await expect(page.locator('[data-testid="compare-btn"]')).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".change-layer")).toHaveCount(COUNT);
   await expect(page.locator(".toast")).toContainText("Shows pixels that changed since you turned Compare on");
-  await expect(page.locator(".toast-swatch")).toBeVisible();
 
   await page.keyboard.press("c");
   await expect(page.locator('[data-testid="compare-btn"]')).toHaveAttribute("aria-pressed", "false");

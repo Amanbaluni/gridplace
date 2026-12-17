@@ -1,12 +1,12 @@
 import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
-import { THEMES, MODES, DEFAULT_PREF, CHANGED_HEX, parsePref, serializePref, resolveMode, getSnapshot, subscribe, setPref } from "../src/theme/themeStore.js";
+import { THEMES, MODES, DEFAULT_PREF, parsePref, serializePref, resolveMode, getSnapshot, subscribe, setPref } from "../src/theme/themeStore.js";
 import { GLYPH_SETS, GLYPH_NAMES } from "../src/components/icons/glyphs.js";
 
 // Phase P2 — the theme core: pref parsing/corrupt fallback, Auto resolution, and parity between
-// the JS store and themes.css (identical token sets in all THEMES.length*2 blocks, --changed
-// copied exactly, popover row hexes matching their own theme's token blocks).
+// the JS store and themes.css (identical token sets in all THEMES.length*2 blocks, popover row
+// hexes matching their own theme's token blocks).
 
 let passed = 0, failed = 0;
 const ok = (value, name) => {
@@ -89,11 +89,9 @@ for (const theme of THEMES.filter((t) => t !== "retro")) for (const mode of ["li
   ok(block?.["--crt-line"] === "transparent", `${theme}/${mode} sets --crt-line: transparent (got ${block?.["--crt-line"]})`);
 }
 
-for (const theme of THEMES) for (const mode of ["light", "dark"]) {
-  const token = blocks.get(`${theme}/${mode}`)?.["--changed"];
-  ok(token?.toLowerCase() === CHANGED_HEX[theme][mode].toLowerCase(), `CHANGED_HEX ${theme}/${mode} matches themes.css ${token}`);
-}
-ok(new Set(THEMES.flatMap((t) => Object.values(CHANGED_HEX[t]))).size > 4, "--changed differs per theme");
+// --changed is the Compare *control* accent (pressed button, picker dot): it still differs per
+// theme, but it no longer feeds the canvas marks, which are theme-neutral inverted pixels.
+ok(new Set(THEMES.flatMap((t) => ["light", "dark"].map((m) => blocks.get(`${t}/${m}`)?.["--changed"]))).size > 4, "--changed differs per theme");
 
 // ---- popover row parity: each row's swatch dots and base surface come from its own token block
 const rowRule = (id, cls) => {

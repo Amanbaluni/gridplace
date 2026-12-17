@@ -17,7 +17,7 @@ const MAX_RETRIES = 8;   // a permanently missing tile goes quiet after this man
 // this child creates the tracker and puts its overlay in the tile, unmounting hands the memory back.
 // The tracker is created inside the effect (not in state) so React's development double-mount gets a
 // fresh one for the second mount instead of reusing a disposed tracker.
-function ChangeWatcher({ canvasRef, tileRef, lastDraw, trackerRef, tintKey }) {
+function ChangeWatcher({ canvasRef, tileRef, lastDraw, trackerRef }) {
   useEffect(() => {
     const tracker = createChangeTracker();
     trackerRef.current = tracker;
@@ -33,17 +33,6 @@ function ChangeWatcher({ canvasRef, tileRef, lastDraw, trackerRef, tintKey }) {
     };
   }, [trackerRef, canvasRef, tileRef, lastDraw]);
 
-  // A theme switch recolours the accumulated overlay in place (the tracker resolves the live tint
-  // itself, so tintKey is only the trigger); a fresh tracker would throw the marks away. Skipped
-  // on the mount render: a brand-new tracker's overlay is still the unsized 1×1 placeholder, and
-  // retinting it paints that single pixel in the changed colour — stretched over the whole tile
-  // by CSS, that was the "everything flashes the changed colour on Compare-on" bug.
-  const mounted = useRef(false);
-  useEffect(() => {
-    if (!mounted.current) { mounted.current = true; return; }
-    trackerRef.current?.retint?.();
-  }, [tintKey, trackerRef]);
-
   return null;
 }
 
@@ -52,7 +41,7 @@ function ChangeWatcher({ canvasRef, tileRef, lastDraw, trackerRef, tintKey }) {
 // art itself changes, not when the board moves, zooms or is rearranged. Until its first picture
 // has been drawn the tile carries the "loading" class (a shimmer); like the other classes the Board
 // and this component toggle, it is changed on the element, never through `className`.
-function ArtTile({ art, tracked, tintKey, showChanges, selected, register }) {
+function ArtTile({ art, tracked, showChanges, selected, register }) {
   const canvasRef = useRef(null);
   const tileRef = useRef(null);
   const trackerRef = useRef(null);
@@ -145,7 +134,7 @@ function ArtTile({ art, tracked, tintKey, showChanges, selected, register }) {
       <canvas ref={canvasRef} className="art-canvas" aria-hidden="true" />
       <span className="loading-label" aria-hidden="true">Loading</span>
       {showChanges && tracked && (
-        <ChangeWatcher canvasRef={canvasRef} tileRef={tileRef} lastDraw={lastDraw} trackerRef={trackerRef} tintKey={tintKey} />
+        <ChangeWatcher canvasRef={canvasRef} tileRef={tileRef} lastDraw={lastDraw} trackerRef={trackerRef} />
       )}
     </div>
   );

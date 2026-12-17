@@ -38,7 +38,6 @@ const LONG_PRESS_MS = 450;    // a finger held this long on an art (free layout)
  * @typedef {Object} BoardProps
  * @property {Array<{_id:string,name:string,tx:number,ty:number,px:number,py:number,width:number,height:number}>} arts
  * @property {Set<string>} tracked - ids pickTracked selected for Compare overlays.
- * @property {string} tintKey - `${theme}/${resolvedMode}`; recolours overlays when it changes.
  * @property {Object|null} tree - the saved free tree refitted to this window (null when empty).
  * @property {string} mode - "free" | "grid" | "sorted" | "collage".
  * @property {number} ratio - viewport width/height the shown tree is laid out in.
@@ -58,7 +57,7 @@ const LONG_PRESS_MS = 450;    // a finger held this long on an art (free layout)
  * @property {()=>void} [onGripsShown] - first touch long-press showed the resize grips.
  * @param {BoardProps} props
  */
-function Board({ arts, tracked, tintKey, tree, mode, ratio, homeRatio, seed, firstRun, highlightedId, selectedId, showChanges, focus, sortBy, onSelect, onCommit, onAdd, onBoardPress, onNameFlash, onGripsShown }) {
+function Board({ arts, tracked, tree, mode, ratio, homeRatio, seed, firstRun, highlightedId, selectedId, showChanges, focus, sortBy, onSelect, onCommit, onAdd, onBoardPress, onNameFlash, onGripsShown }) {
   const boardRef = useRef(null);   // the window onto the board: fixed size, never transformed
   const viewRef = useRef(null);    // the board itself: moved and scaled
   const sizeRef = useRef({ w: window.innerWidth, h: window.innerHeight });
@@ -762,7 +761,6 @@ function Board({ arts, tracked, tintKey, tree, mode, ratio, homeRatio, seed, fir
           <TileLayer
             arts={arts}
             tracked={tracked}
-            tintKey={tintKey}
             showChanges={showChanges}
             selectedId={selectedId}
             register={register}

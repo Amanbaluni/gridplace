@@ -9,13 +9,14 @@
 //   3. the mask is shrunk to a single pixel that is white only if ANY pixel changed;
 //   4. that one pixel is stretched over the mask with "multiply", which keeps the changed pixels
 //      when it is white and clears the whole mask when it is black;
-//   5. the kept pixels are tinted with the active theme's changed colour (in place, so no extra
-//      full-size canvas is made) and added to one overlay, which is screen-blended over the art. The
-//      overlay accumulates: a pixel stays tinted until the tracker is released (or the theme changes,
-//      which recolours it in place) — matching what the page tells the user the tint means.
+//   5. the kept mask is added to one overlay, which CSS displays with mix-blend-mode: difference:
+//      black (unchanged) leaves the art alone and white (changed) inverts it — visible on black and
+//      white art and on light or dark board colours alike, in every theme, with no colour to resolve.
+//      The overlay accumulates: a pixel stays marked until the tracker is released — matching what
+//      the page tells the user the marks mean.
 //
-// A tracker holds two full-size canvases in its steady state: the previous picture and the changed-
-// colour overlay. It briefly makes three more while it compares the one art it is working on (the new
+// A tracker holds two full-size canvases in its steady state: the previous picture and the mark
+// overlay. It briefly makes three more while it compares the one art it is working on (the new
 // picture, the difference and the mask), and only one comparison runs at a time. That is why ArtTile
 // only keeps one while Compare is switched on: with tracking off, a board of arts costs no memory
 // here at all.
@@ -25,12 +26,11 @@ import {
   ART_WORKSPACE_BYTES_PER_PIXEL, COMPARE_BYTES_PER_PIXEL, DISPLAY_BYTES_PER_PIXEL, MAX_ART_SIDE,
 } from "../board/model/limits.js";
 import { artPeakBytes, artPixels, fixedMemoryBytes, memoryLimitFor } from "../board/model/memory.js";
-import { CHANGED_HEX, getSnapshot, resolveMode } from "../theme/themeStore.js";
 
 // Tracking is charged to the whole-app memory model (board/model/memory.js), not a private budget:
 // every art that fits the exact accounting below is tracked, however large it is; the smallest are
 // kept first when not everything fits. The board itself (display canvases) is always fully live —
-// tracking only decides whose changes can be tinted.
+// tracking only decides whose changes can be marked.
 const pixelsOf = artPixels;
 
 // The Compare share of the device limit for `arts`: what is left after the fixed reserves, every
@@ -150,37 +150,9 @@ const MASK_NOISE_LEVEL = 8;
 // changed" on the next success. Only areas a tile really delivered are marked as seen.
 
 const BLACK = "rgb(0, 0, 0)";
-// The changed colour comes from the theme store (`--changed` per theme/mode in themes.css, mirrored
-// as CHANGED_HEX in themeStore.js and parity-checked by tests/themes.mjs), resolved fresh at every
-// draw so a theme switch recolours new marks at once. It stays distinct from the wplace palette in
-// every theme, so changed pixels read as "this app is showing you something" rather than as art.
-//
-// `tests/security.mjs` also requires the tokens.css fallback `--changed` to equal this no-DOM
-// fallback: the atelier-light changed colour (#b80f66) from the tokens.css fallback block.
-export const CHANGE_TINT_FALLBACK = "rgb(184, 15, 102)";
-const CHANGE_TINT_FALLBACK_HEX = "#b80f66";
-
-function systemDarkNow() {
-  try { return typeof window !== "undefined" && !!window.matchMedia?.("(prefers-color-scheme: dark)").matches; }
-  catch { return false; }
-}
-
-// The canvas tint for a preference: the theme's changed hex for its resolved mode. Pure when both
-// arguments are given (the Node suites call it that way); with none it reads the live store snapshot
-// and the device scheme. Anything unrecognised falls back field by field (unknown theme -> atelier,
-// unknown mode -> resolved from the device), and a throw anywhere -> the atelier-light fallback.
-export function resolveTint(pref, systemDark) {
-  try {
-    const p = pref ?? getSnapshot();
-    const theme = CHANGED_HEX[p?.theme] ? p.theme : "atelier";
-    const mode = resolveMode(p?.mode, systemDark ?? systemDarkNow());
-    return CHANGED_HEX[theme][mode] ?? CHANGE_TINT_FALLBACK_HEX;
-  } catch { return CHANGE_TINT_FALLBACK; }
-}
-
-function changeTint() {
-  return resolveTint();
-}
+// The overlay is a plain black/white mask in every theme: the tracker never resolves a colour,
+// so a theme switch has nothing to recolour and marks look the same on all ten skins (difference
+// against the art/board backdrop supplies the contrast — see arttile.css).
 
 function createCanvas(width, height) {
   const canvas = document.createElement("canvas");
@@ -265,7 +237,7 @@ function blendDifference(before, after) {
 // The three colour channels cannot be mixed by normal blending, but the "luminosity" mode can:
 // on a grey background it gives a grey as bright as the difference, so any channel counts.
 // dropNoise and threshold (the caller's next steps) turn that into pure white / black, ready
-// to tint.
+// to add to the overlay.
 function luminosityMask(difference) {
   const { width, height } = difference;
   const mask = createCanvas(width, height);
@@ -324,40 +296,6 @@ function applyChangedFlag(mask, flag) {
   ctx.globalCompositeOperation = "source-over";
 }
 
-// Turns the white in the mask into the change tint, in place. Shown with mix-blend-mode: screen,
-// black adds nothing, so no CSS filter is needed.
-function tintInPlace(mask) {
-  const ctx = context(mask);
-  ctx.globalCompositeOperation = "multiply";
-  fill(ctx, changeTint(), mask.width, mask.height);
-  ctx.globalCompositeOperation = "source-over";
-}
-
-// Recolours an accumulated overlay after a theme switch, without ever reading its pixels (it can be
-// tainted, exactly like the art): the luminosity blend over grey turns every tinted pixel into a grey
-// as bright as the tint (far above the noise cut in every theme) and black stays black, the threshold
-// restores pure white/black, and the new tint multiplies over it. One transient copy of the overlay
-// is made and released; the steady-state canvas count is unchanged.
-function retintOverlayInPlace(overlay, prepared) {
-  // An overlay that was never prepared (still the 1×1 placeholder every tracker starts with) has
-  // no marks to recolour: retinting it would paint its single pixel in the changed colour, and
-  // CSS stretches that pixel over the whole art — the Compare-on flash. A genuine 1×1 art's
-  // overlay IS prepared (by startFrom/addToOverlay), so it recolours normally.
-  if (!prepared) return;
-  const { width, height } = overlay;
-  const copy = createCanvas(width, height);
-  context(copy).drawImage(overlay, 0, 0);
-  const ctx = context(overlay);
-  fill(ctx, "rgb(128, 128, 128)", width, height);
-  ctx.globalCompositeOperation = "luminosity";
-  ctx.drawImage(copy, 0, 0);
-  ctx.globalCompositeOperation = "source-over";
-  releaseCanvas(copy);
-  dropNoise(overlay, MASK_NOISE_LEVEL);
-  threshold(overlay);
-  tintInPlace(overlay);
-}
-
 // The overlay starts out blank black. Setting its size clears it, so that is the only moment it has
 // to be filled; filling again would erase the changes it already holds.
 function prepareOverlay(overlay, width, height) {
@@ -367,8 +305,8 @@ function prepareOverlay(overlay, width, height) {
   fill(context(overlay), BLACK, width, height);
 }
 
-// Adds this update's tinted pixels to the overlay without removing earlier ones. "lighten" keeps the
-// larger value of each channel, so black adds nothing and a tinted pixel stays tinted.
+// Adds this update's marked pixels to the overlay without removing earlier ones. "lighten" keeps the
+// larger value of each channel, so black adds nothing and a marked pixel stays marked.
 function addToOverlay(overlay, mask) {
   prepareOverlay(overlay, mask.width, mask.height);
   const ctx = context(overlay);
@@ -382,7 +320,6 @@ function addToOverlay(overlay, mask) {
 export function createChangeTracker() {
   const overlay = createCanvas(1, 1);
   overlay.className = "change-layer";
-  let overlayPrepared = false;   // becomes true when startFrom/addToOverlay first sizes the overlay
   let previousFrame = null;   // the picture as it was after the last finished comparison
   let activeBefore = null;    // the baseline of the comparison that is running
   let lastToken = null;       // the draw token of that update (not the tile version: a retry that
@@ -407,7 +344,6 @@ export function createChangeTracker() {
   }
 
   function startFrom(frame, loaded) {
-    overlayPrepared = true;
     prepareOverlay(overlay, frame.width, frame.height);
     noteLoaded(loaded);
     requestCompare();
@@ -487,8 +423,6 @@ export function createChangeTracker() {
         if (disposed) return;
         flag = createChangedFlag(mask);
         applyChangedFlag(mask, flag);
-        tintInPlace(mask);
-        overlayPrepared = true;
         addToOverlay(overlay, mask);
       },
       () => releaseCanvas(mask, flag),
@@ -515,14 +449,6 @@ export function createChangeTracker() {
     requestCompare();
   }
 
-  // Recolours the accumulated overlay to the live theme tint (called when the theme changes while
-  // Compare is on; the tint is resolved fresh inside, so no colour is passed in). Synchronous, so
-  // it cannot interleave with a comparison step: queued steps only run between queue turns.
-  function retint() {
-    if (disposed) return;
-    retintOverlayInPlace(overlay, overlayPrepared);
-  }
-
   // For tests and the e2e tracker spec: at most one frame waits, and at most one comparison runs.
   function stats() {
     return { pending: pending.count, running, baseline: previousFrame ? 1 : 0 };
@@ -538,5 +464,5 @@ export function createChangeTracker() {
     seenAreas.clear();
   }
 
-  return { recordFrame, overlay, dispose, stats, retint };
+  return { recordFrame, overlay, dispose, stats };
 }

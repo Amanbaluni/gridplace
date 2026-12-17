@@ -1,7 +1,6 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join, sep } from "node:path";
-import { CHANGE_TINT_FALLBACK } from "../src/utils/changeTracker.js";
 import { TILE_HOST } from "../src/services/tileService.js";
 import { THEMES } from "../src/theme/themeStore.js";
 
@@ -61,18 +60,6 @@ ok(/\.board\s*\{[^}]*touch-action:\s*none/.test(boardCss), "the board itself sti
 const reduce = (tokens.match(/@media \(prefers-reduced-motion: reduce\) \{([\s\S]*?)\n\}/) || [])[1] || "";
 ok(/\.spinner[^{]*\{[^}]*infinite/.test(reduce), "reduced motion keeps the spinner turning");
 ok(/\.art-tile\.loading::after[^{]*\{[^}]*animation:\s*none/.test(reduce), "and stills the loading sweep");
-
-// The tracker tints changed pixels from `--changed`; the fallback it uses where there is no document
-// has to be the same colour, or the board would show one tint and the tests another.
-const asRgb = (value) => {
-  const text = value.trim();
-  const hex = text.match(/^#([0-9a-f]{6})$/i);
-  if (!hex) return text;
-  const n = parseInt(hex[1], 16);
-  return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
-};
-const changeToken = (tokens.match(/--changed:\s*([^;]+);/) || [])[1] || "";
-ok(asRgb(changeToken) === CHANGE_TINT_FALLBACK, `tokens.css --changed is the tracker's tint (found "${changeToken.trim()}")`);
 
 // Theme hexes live only in the tokens.css fallback and themes.css; component stylesheets speak in
 // semantic tokens exclusively, so a theme restyle can never sneak a raw colour into panels/board.

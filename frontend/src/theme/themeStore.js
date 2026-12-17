@@ -1,22 +1,11 @@
 // Global theme preference: one theme + one mode for the whole board (no per-theme mode memory).
-// Pure helpers (parsePref/resolveMode/CHANGED_HEX) are Node-testable like board/model/memory.js;
+// Pure helpers (parsePref/resolveMode) are Node-testable like board/model/memory.js;
 // the storage + subscription core mirrors the save-state store in services/persistence.js.
 
 export const THEMES = ["atelier", "drafting", "pixel", "swiss", "retro"];
 export const MODES = ["auto", "light", "dark"];
 export const DEFAULT_PREF = { theme: "atelier", mode: "auto" };
 const THEME_STORAGE_KEY = "gridplace-theme";
-
-// The --changed hex for every theme/mode combo, copied EXACTLY from the 10 blocks in
-// src/styles/themes.css. Keep in sync: tests/themes.mjs string-compares every value against
-// themes.css, so a token change without this map (or vice versa) fails the suite.
-export const CHANGED_HEX = {
-  atelier: { light: "#b80f66", dark: "#e84393" },
-  drafting: { light: "#6f9e00", dark: "#b7f02a" },
-  pixel: { light: "#ff2e88", dark: "#ff2e88" },
-  swiss: { light: "#1e40ff", dark: "#5b7cff" },
-  retro: { light: "#007a85", dark: "#00f5ff" },
-};
 
 // Validates a stored preference field by field: an unknown theme falls back to the default
 // theme without discarding a valid mode, and vice versa. Accepts the stored JSON text, an

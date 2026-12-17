@@ -47,18 +47,18 @@
 .loading-label { display: none; }
 
 /* The overlay of changed pixels (see utils/changeTracker.js). It is in the tile only while Compare
-   is on: a black picture with every changed pixel in the theme's changed colour, screen-blended so
-   the black adds nothing. Pixels stay tinted once they have changed, so this is everything changed
-   since Compare was switched on. */
+   is on: a black/white mask, difference-blended so black (unchanged) leaves the art alone and
+   white (changed) inverts it. Inverting reads on black art, white art and light or dark board
+   colours alike, so the one rule serves every theme with no colour to resolve; the only colour
+   it cannot move is exact mid-grey (~127), which inverts to itself. An unsized 1×1 placeholder
+   is transparent, and a transparent difference source is a no-op, so no placeholder guard is
+   needed. Pixels stay marked once they have changed, so this is everything changed since
+   Compare was switched on. */
 .change-layer {
   position: absolute; inset: 0; width: 100%; height: 100%;
   image-rendering: pixelated; pointer-events: none;
-  mix-blend-mode: screen;
-  opacity: 0.95;
+  mix-blend-mode: difference;
 }
-/* An overlay that has not been sized yet is a 1×1 placeholder stretched over the tile: never
-   paint it (one tinted placeholder pixel would wash the whole art in the changed colour). */
-.change-layer[width="1"] { visibility: hidden; }
 
 /* the spot the dragged art will land in: a translucent accent fill with an accent outline, no shadow.
    It snaps instantly to the landing spot (never glides or trails — DragSession repaints it every
@@ -72,5 +72,6 @@
   border: calc(2px / var(--z, 1)) solid var(--accent); box-shadow: none; border-radius: 0;
   background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
-/* while changes are shown: transparent parts of an art must show the board's colour, not the overlays' black */
+/* while changes are shown: transparent parts of an art must show the board's colour under the
+   difference overlay (black unchanged leaves it, white changed inverts it) */
 .art-tile.showing-changes { background: var(--bg); }

@@ -5,7 +5,7 @@
 //   node tests/tracker.mjs        (also part of `npm test`)
 
 import assert from "node:assert/strict";
-import { CHANGE_TINT_FALLBACK, createPendingFrames, pickTracked, resolveTint, trackingBudget } from "../src/utils/changeTracker.js";
+import { createPendingFrames, pickTracked, trackingBudget } from "../src/utils/changeTracker.js";
 
 let pass = 0;
 const ok = (condition, label) => { assert.ok(condition, label); pass++; };
@@ -68,20 +68,8 @@ eq(deskBudget.transientBytes, 2048 * 2048 * 12, "the default transient is one wo
 eq(deskBudget.budgetBytes, 320 * 1024 * 1024 - 120 * 1024 * 1024 - 2048 * 2048 * 12, "the budget is the limit minus PC fixed reserves (24 + 96) and that workspace");
 eq(deskBudget.limitBytes, 320 * 1024 * 1024, "the device limit travels with the budget");
 eq(trackingBudget([{ _id: "x", width: 2000, height: 1000 }], pcBase).transientBytes, 2_000_000 * 12, "with arts known, the transient is sized by the largest of them");
-ok(/^rgb\(184, 15, 102\)$/.test(CHANGE_TINT_FALLBACK), "the tint fallback is the atelier-light --changed (#b80f66)");
-// The tint is resolved from the theme store per draw: every theme/mode answers its own --changed hex
-// (parity with themes.css is themes.mjs + security.mjs), auto follows the supplied system value, and
-// an unknown theme/mode falls back to atelier resolved the same way rather than throwing.
-eq(resolveTint({ theme: "atelier", mode: "auto" }, false), "#b80f66", "atelier auto on a light device is the light plum");
-eq(resolveTint({ theme: "atelier", mode: "auto" }, true), "#e84393", "atelier auto on a dark device is the dark pink");
-eq(resolveTint({ theme: "drafting", mode: "light" }, true), "#6f9e00", "an explicit light setting ignores the device");
-eq(resolveTint({ theme: "drafting", mode: "dark" }, false), "#b7f02a", "an explicit dark setting ignores the device");
-eq(resolveTint({ theme: "pixel", mode: "auto" }, false), "#ff2e88", "pixel light is its coral pink");
-eq(resolveTint({ theme: "pixel", mode: "auto" }, true), "#ff2e88", "pixel dark keeps the same pink");
-eq(resolveTint({ theme: "swiss", mode: "light" }, false), "#1e40ff", "swiss light is ultramarine");
-eq(resolveTint({ theme: "swiss", mode: "auto" }, true), "#5b7cff", "swiss auto on a dark device is the lighter blue");
-eq(resolveTint({ theme: "nope", mode: "nope" }, true), "#e84393", "an unknown pref falls back to atelier, still resolving auto");
-eq(resolveTint(), "#b80f66", "with no argument on Node (no device scheme) the tint is the atelier-light fallback");
+// The marks themselves carry no colour (a black/white mask shown with difference), so there is
+// no per-theme tint for this suite to mirror any more.
 
 // A smaller device class gets a smaller Compare share of its (smaller) limit.
 ok(

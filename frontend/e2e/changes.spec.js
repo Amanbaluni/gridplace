@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { FIXTURE, openBoard, openBoardReadable, cyanByArt, refreshTiles, watchErrors } from "./helpers.js";
+import { FIXTURE, openBoard, openBoardReadable, markedByArt, refreshTiles, watchErrors } from "./helpers.js";
 import { TILE_HOST } from "../src/services/tileService.js";
 import { splitPng, solidPng, spotPng } from "./png.mjs";
 
@@ -56,12 +56,12 @@ function noChange(rows, label) {
 }
 
 // The queue may still be working through the board when the tile requests are done, especially on
-// a high-DPR mobile profile, so keep looking until every art is red or the deadline passes.
+// a high-DPR mobile profile, so keep looking until every art is marked or the deadline passes.
 async function waitForAllMarked(page, label) {
   const deadline = Date.now() + 25_000;
   let rows = [];
   while (Date.now() < deadline) {
-    rows = await cyanByArt(page);
+    rows = await markedByArt(page);
     const measured = rows.filter((row) => row.total > 0);
     if (measured.length > 25 && measured.every((row) => row.ratio >= 0.8)) return rows;
     await page.waitForTimeout(400);
@@ -69,7 +69,7 @@ async function waitForAllMarked(page, label) {
   // Very small arts can lose a couple of edge pixels to the browser's scaling, so allow a little
   // headroom while still proving that the whole art is covered.
   const bad = rows.filter((row) => row.total > 0 && row.ratio < 0.8);
-  expect(bad, `${label}: arts with too little cyan`).toEqual([]);
+  expect(bad, `${label}: arts with too few marks`).toEqual([]);
   expect(rows.filter((row) => row.total > 0).length, `${label}: arts measured`).toBeGreaterThan(25);
   return rows;
 }
@@ -80,34 +80,25 @@ async function changeScenario(page) {
   await openBoard(page, FIXTURE, () => tile);
   await enableChanges(page);
 
-  // 0. Toggling Compare on must not flash the whole board. Two regressions are pinned here:
-  //    (a) a fresh tracker's retint used to paint its still-unsized 1x1 overlay placeholder in
-  //        the changed colour — CSS stretched that one pixel over the whole art (the reported
-  //        "everything flashes the changed colour on Compare-on"). Unsized overlays must stay
-  //        hidden, and no overlay may carry tint before any tile has actually changed.
-  //    (b) the seed frame is the baseline, so the first redraws after enabling mark nothing.
-  await page.waitForTimeout(300);
-  const placeholderState = await page.evaluate(() =>
-    [...document.querySelectorAll(".change-layer")].map((layer) => ({
-      w: layer.width,
-      visibility: getComputedStyle(layer).visibility,
-    })));
-  const unsizedHidden = placeholderState.filter((l) => l.w <= 1).every((l) => l.visibility === "hidden");
-  expect(unsizedHidden, "unsized overlay placeholders are never painted").toBe(true);
-  await page.waitForTimeout(1200);
-  noChange(await cyanByArt(page), "immediately after switching Compare on");
+  // 0. Toggling Compare on must not flash the whole board. The old "everything flashes the
+  //    changed colour on Compare-on" bug came from a retint painting a fresh tracker's unsized
+  //    1x1 placeholder; that path no longer exists (marks are a colourless mask, and a
+  //    transparent placeholder is a difference-blend no-op). What remains pinned here: the
+  //    seed frame is the baseline, so the first redraws after enabling mark nothing.
+  await page.waitForTimeout(1500);
+  noChange(await markedByArt(page), "immediately after switching Compare on");
 
   // 1. The same pictures arrive again (the normal 60 s refresh): nothing is marked.
   await settle(page);
-  noChange(await cyanByArt(page), "identical refresh");
+  noChange(await markedByArt(page), "identical refresh");
 
   // 2. Every channel moves by 5/255: still below the noise floor, so still nothing is marked. This is
   // the closest browser-level stand-in for a device shifting colours while it decodes or draws.
   tile = SHIFTED;
   await settle(page);
-  noChange(await cyanByArt(page), "sub-noise colour shift");
+  noChange(await markedByArt(page), "sub-noise colour shift");
 
-  // 3. A real edit on every tile: every art must show cyan, and only cyan.
+  // 3. A real edit on every tile: every art must be marked, and only where the tile changed.
   tile = solidPng(1000, 1000, [255, 255, 255]);
   await settle(page);
   await waitForAllMarked(page, "real edit");
@@ -136,12 +127,12 @@ test.describe("mobile profile", () => {
 // A real edit is usually partial. The left half of every tile turns white; arts that sit entirely
 // in the untouched half must stay black, and the others must show roughly the changed fraction.
 // The queue may still be working through the board when the tile requests are done, so wait until
-// the cyan on screen has caught up with the half-tile edit before checking exact proportions.
+// the marks on screen have caught up with the half-tile edit before checking exact proportions.
 async function waitForPartial(page, expectedFor) {
   const deadline = Date.now() + 25_000;
   let rows = [];
   while (Date.now() < deadline) {
-    rows = await cyanByArt(page);
+    rows = await markedByArt(page);
     const pending = rows.some((row) =>
       row.full && row.total > 600 && expectedFor(row.id) >= 0.02 && row.ratio < expectedFor(row.id) * 0.85);
     if (!pending) return rows;
@@ -226,9 +217,8 @@ test("a single changed pixel on a 2-million-pixel art is detected end to end", a
     const points = [];
     for (let p = 0; p < data.length / 4; p++) {
       const i = p * 4;
-      const hi = Math.max(data[i], data[i + 1], data[i + 2]);
-      const lo = Math.min(data[i], data[i + 1], data[i + 2]);
-      if (hi > 120 && hi - lo > 80) points.push([p % layer.width, Math.floor(p / layer.width)]);
+      // Marked pixels are stored white on black (the difference blend inverts them over the art).
+      if (data[i] > 200 && data[i + 1] > 200 && data[i + 2] > 200) points.push([p % layer.width, Math.floor(p / layer.width)]);
     }
     const canvas = document.querySelector(".art-canvas");
     const pixel = (x, y) => [...canvas.getContext("2d").getImageData(x, y, 1, 1).data];

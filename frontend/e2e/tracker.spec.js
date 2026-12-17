@@ -89,11 +89,9 @@ async function runTracker(page) {
       const overlay = tracker.overlay;
       const { data } = overlay.getContext("2d").getImageData(0, 0, overlay.width, overlay.height);
       let marked = 0;
-      // Marked pixels are the per-theme change tint on black: saturated in every theme's hue.
+      // Marked pixels are stored white on black (difference-blended over the art in the app).
       for (let i = 0; i < data.length; i += 4) {
-        const hi = Math.max(data[i], data[i + 1], data[i + 2]);
-        const lo = Math.min(data[i], data[i + 1], data[i + 2]);
-        if (hi > 120 && hi - lo > 80) marked++;
+        if (data[i] > 200 && data[i + 1] > 200 && data[i + 2] > 200) marked++;
       }
       return marked;
     };
@@ -180,7 +178,7 @@ async function runTracker(page) {
 
 function check(result) {
   expect(result.distinctDrawHashes, "identical draws produce identical pixels").toBe(1);
-  expect(result.identicalMarked, "41 identical frames add no cyan").toBe(0);
+  expect(result.identicalMarked, "41 identical frames add no marks").toBe(0);
   expect(result.jitterMarked, "a ±2 per-channel shift is below the noise level").toBe(0);
   expect(result.changedMarked, "a +9 per-channel edit marks every pixel").toBe(result.width * result.height);
   expect(result.willReadFrequently, "comparison canvases stay on the CPU").toEqual([true, true]);
@@ -251,9 +249,7 @@ test("one changed pixel in a 2-million-pixel art is found", async ({ page }) => 
     const points = [];
     for (let p = 0; p < data.length / 4; p++) {
       const i = p * 4;
-      const hi = Math.max(data[i], data[i + 1], data[i + 2]);
-      const lo = Math.min(data[i], data[i + 1], data[i + 2]);
-      if (hi > 120 && hi - lo > 80) points.push([p % overlay.width, Math.floor(p / overlay.width)]);
+      if (data[i] > 200 && data[i + 1] > 200 && data[i + 2] > 200) points.push([p % overlay.width, Math.floor(p / overlay.width)]);
     }
     tracker.dispose();
 
@@ -268,7 +264,7 @@ test("one changed pixel in a 2-million-pixel art is found", async ({ page }) => 
 
 // A tile that failed first and loaded later is new information, not a change. The tracker records a
 // baseline only from areas a tile really delivered, so the first picture of a retried area fills in
-// the memory instead of lighting up cyan. A successful retry at the same tile version still counts as
+// the memory instead of being marked. A successful retry at the same tile version still counts as
 // a new picture (a draw token, not the version), and that is what makes the next comparison honest.
 test("a missing tile that loads later is a baseline, not a change", async ({ page }) => {
   const errors = [];
@@ -300,11 +296,9 @@ test("a missing tile that loads later is a baseline, not a change", async ({ pag
       const overlay = tracker.overlay;
       const { data } = overlay.getContext("2d").getImageData(0, 0, overlay.width, overlay.height);
       let marked = 0;
-      // Marked pixels are the per-theme change tint on black: saturated in every theme's hue.
+      // Marked pixels are stored white on black (difference-blended over the art in the app).
       for (let i = 0; i < data.length; i += 4) {
-        const hi = Math.max(data[i], data[i + 1], data[i + 2]);
-        const lo = Math.min(data[i], data[i + 1], data[i + 2]);
-        if (hi > 120 && hi - lo > 80) marked++;
+        if (data[i] > 200 && data[i + 1] > 200 && data[i + 2] > 200) marked++;
       }
       return marked;
     };
@@ -388,7 +382,7 @@ test("a burst of frames is coalesced into one comparison", async ({ page }) => {
     const { data } = overlay.getContext("2d").getImageData(0, 0, overlay.width, overlay.height);
     let marked = 0;
     for (let p = 0; p < data.length; p += 4) {
-      if (data[p + 1] > 150 && data[p + 2] > 150) marked++;
+      if (data[p] > 200 && data[p + 1] > 200 && data[p + 2] > 200) marked++;
     }
     const atEnd = tracker.stats();
     tracker.dispose();
