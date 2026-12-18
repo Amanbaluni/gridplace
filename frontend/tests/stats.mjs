@@ -1,13 +1,13 @@
 import { TILE_HOST, TILE_URL } from "../src/services/tileService.js";
 import { STATS_ORIGIN, statsEnabled } from "../src/services/artStatsConfig.js";
 import {
-  PALETTE_ALL, PALETTE_CURRENT, PALETTE_LEGACY, PALETTE_VERSION,
+  PALETTE_ALL, PALETTE_CURRENT, PALETTE_VERSION,
   TRANSPARENT_INDEX, buildRgbLookup, paletteHex, rgbKey,
 } from "../src/board/model/wplacePalette.js";
 import { TILE_SIZE as LIMITS_TILE_SIZE } from "../src/board/model/limits.js";
 import { createAggregator, parseTileBundle } from "../src/services/artStats.js";
-import { createLabSnapper, createWplaceSnapper, srgbToLab } from "../src/services/templateSnap.js";
-import { localDayKey, recordDaily, loadDailyBaselines } from "../src/services/dailyBaseline.js";
+import { createLabSnapper, createWplaceQuantizer, srgbToLab } from "../src/services/templateSnap.js";
+import { artCenterLatLng, latLngToPixel } from "../src/board/model/location.js";
 import { TILE_SEASON, buildTileBundle, fetchTilePng, transparentPngBytes, isPng } from "../worker/src/bundle.js";
 import { TILE_SIZE as WORKER_TILE_SIZE, validateArtRect, validateTileCoord } from "../worker/src/validate.js";
 import { rgbaPng, solidPng, tileBundlePng } from "../e2e/png.mjs";
@@ -39,7 +39,7 @@ const near = (a, b, tol, name) => ok(Math.abs(a - b) <= tol, `${name} (got ${a},
 console.log("== palette ==");
 eq(new Set(PALETTE_ALL.map((c) => rgbKey(c[0], c[1], c[2]))).size, PALETTE_ALL.length, "palette colours unique");
 ok(PALETTE_ALL.length > 0 && PALETTE_ALL.length < TRANSPARENT_INDEX, "palette indices fit below the transparent sentinel");
-ok(PALETTE_CURRENT.length > 0 && PALETTE_LEGACY.length > 0, "current and legacy lists present");
+eq(PALETTE_CURRENT.length, 63, "current palette has bundle indices 1..63");
 ok(typeof PALETTE_VERSION === "string" && PALETTE_VERSION.length > 0, "palette version stamped");
 eq(paletteHex(buildRgbLookup().get(rgbKey(255, 255, 255))), "#ffffff", "lookup finds white");
 eq(buildRgbLookup().get(rgbKey(1, 2, 3)), undefined, "unknown RGB misses the lookup");
@@ -65,9 +65,9 @@ ok(WHITE >= 0 && BLACK >= 0 && WHITE !== BLACK, "white/black in palette");
   eq(snap(255, 255, 255), WHITE, "lab snap cache stable");
   const snapRgb = createLabSnapper([WHITE, BLACK], "rgb");
   eq(snapRgb(10, 10, 10), BLACK, "rgb-metric snap: near-black");
-  const noDither = createWplaceSnapper([WHITE, BLACK], { dither: false });
+  const noDither = createWplaceQuantizer([WHITE, BLACK], { dither: false, width: 4 }).snap;
   eq(noDither(128, 128, 128), createLabSnapper([WHITE, BLACK])(128, 128, 128), "wplace snap without dither equals LAB snap");
-  const dithered = createWplaceSnapper([WHITE, BLACK], { dither: true });
+  const dithered = createWplaceQuantizer([WHITE, BLACK], { dither: true, width: 4 }).snap;
   eq(dithered(128, 128, 128, 3, 5), dithered(128, 128, 128, 3, 5), "dither snap deterministic");
   let varies = false;
   for (let v = 90; v <= 170 && !varies; v++) {
@@ -116,27 +116,14 @@ console.log("== aggregation core ==");
   eq(byId.get(BLACK).remaining, 3, "black remaining (all unpainted/wrong)");
 }
 
-console.log("== daily baseline ==");
+console.log("== art centre lat/lng (wplace map link) ==");
 {
-  const store = new Map();
-  const storage = {
-    getItem: (k) => store.get(k) ?? null,
-    setItem: (k, v) => store.set(k, v),
-    removeItem: (k) => store.delete(k),
-  };
-  const day1 = new Date(2026, 11, 18, 9, 0, 0);
-  const first = recordDaily("g1", { algorithm: "lab-v1", paletteVersion: PALETTE_VERSION, counts: { completed: 10, incorrect: 5, unpainted: 85 } }, { storage, now: day1 });
-  eq(first.deltas.completed, 0, "first check of the day is the baseline");
-  const later = recordDaily("g1", { algorithm: "lab-v1", paletteVersion: PALETTE_VERSION, counts: { completed: 16, incorrect: 4, unpainted: 80 } }, { storage, now: new Date(2026, 11, 18, 20, 0, 0) });
-  eq(later.deltas.completed, 6, "net correct today");
-  eq(later.deltas.incorrect, -1, "net incorrect today (negative allowed)");
-  const nextDay = recordDaily("g1", { algorithm: "lab-v1", paletteVersion: PALETTE_VERSION, counts: { completed: 20, incorrect: 4, unpainted: 76 } }, { storage, now: new Date(2026, 11, 19, 8, 0, 0) });
-  eq(nextDay.deltas.completed, 0, "rollover resets baseline");
-  const algo = recordDaily("g1", { algorithm: "wplace-v1", paletteVersion: PALETTE_VERSION, counts: { completed: 20, incorrect: 4, unpainted: 76 } }, { storage, now: new Date(2026, 11, 19, 9, 0, 0) });
-  eq(algo.deltas.completed, 0, "algorithm change resets baseline");
-  eq(localDayKey(new Date(2026, 0, 5)), "2026-01-05", "local day key zero-pads");
-  storage.setItem("gridplace-art-stats", "{broken");
-  eq(Object.keys(loadDailyBaselines(storage)).length, 0, "corrupt JSON tolerated");
+  const art = { tx: 1464, ty: 854, px: 320, py: 87, width: 57, height: 65 };
+  const { lat, lng } = artCenterLatLng(art);
+  const back = latLngToPixel(lat, lng);
+  near(back.x, 1464 * 1000 + 320 + 57 / 2, 1, "centre round-trips x");
+  near(back.y, 854 * 1000 + 87 + 65 / 2, 1, "centre round-trips y");
+  ok(Math.abs(lat) <= 85.0511 && Math.abs(lng) <= 180, "centre within map bounds");
 }
 
 console.log("== snapped store (memory fallback) ==");

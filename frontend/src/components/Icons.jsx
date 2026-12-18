@@ -4,6 +4,7 @@
 // (28px) — never a prop number, as before. Paint split nodes (cls) are resolved in
 // themes.css; unclassed nodes inherit the <svg> fill/stroke from the set's render props.
 import { GLYPH_SETS } from "./icons/glyphs.js";
+import wplaceGlobe from "./icons/wplace-globe.png";
 import { useActiveTheme } from "../hooks/useTheme.js";
 
 function renderNode(node, i) {
@@ -44,6 +45,12 @@ export function CloseIcon({ className = "ic" } = {}) { return <ThemedIcon name="
 export function UploadIcon({ className = "ic" } = {}) { return <ThemedIcon name="upload" className={className} />; }
 export function DownloadIcon({ className = "ic" } = {}) { return <ThemedIcon name="download" className={className} />; }
 export function UndoIcon({ className = "ic" } = {}) { return <ThemedIcon name="undo" className={className} />; }
+export function RefreshIcon({ className = "ic" } = {}) { return <ThemedIcon name="refresh" className={className} />; }
+// The original wplace globe logo (downscaled from wplace.live/img/logo-512x512.png),
+// identical in every theme by design — the one deliberate exception to per-theme glyphs.
+export function WplaceIcon({ className = "ic" } = {}) {
+  return <img className={className} src={wplaceGlobe} alt="" aria-hidden="true" draggable={false} />;
+}
 export function TidyIcon({ className = "ic" } = {}) { return <ThemedIcon name="tidy" className={className} />; }
 export function FitIcon({ className = "ic" } = {}) { return <ThemedIcon name="fit" className={className} />; }
 export function SortNameIcon({ className = "ic" } = {}) { return <ThemedIcon name="sortName" className={className} />; }

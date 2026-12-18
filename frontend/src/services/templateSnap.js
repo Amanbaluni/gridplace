@@ -31,7 +31,7 @@ import {
 import { SNAP_ALGORITHMS, DEFAULT_SNAP_ALGORITHM } from "./snapAlgorithms.js";
 
 export { SNAP_ALGORITHMS, DEFAULT_SNAP_ALGORITHM };
-export const STRIP_ROWS = 128;
+const STRIP_ROWS = 128;
 
 // --- colour math (pure, Node-testable) ------------------------------------
 
@@ -183,7 +183,7 @@ export function createWplaceQuantizer(ids, { metric = "lab", dither = true, widt
       let bd = Infinity;
       for (let i = 0; i < labs.length; i++) {
         const d = ciede2000Squared(lab, labs[i]);
-        if (d < bd) { bd = d; best = idFrom(i, ids); }
+        if (d < bd) { bd = d; best = ids[i]; }
       }
       return best;
     }
@@ -197,7 +197,6 @@ export function createWplaceQuantizer(ids, { metric = "lab", dither = true, widt
     }
     return best;
   }
-  const idFrom = (i, list) => list[i];
 
   return {
     // Returns the master palette index for one (already alpha-checked) pixel.
@@ -235,12 +234,6 @@ export function createWplaceQuantizer(ids, { metric = "lab", dither = true, widt
   };
 }
 
-// Back-compat wrapper used by the Node tests / earlier call sites.
-export function createWplaceSnapper(ids, { dither = true, metric = "lab" } = {}) {
-  const q = createWplaceQuantizer(ids, { metric, dither, width: 8192 });
-  return (r, g, b, x = 0, y = 0) => q.snap(r, g, b, x, y);
-}
-
 // Candidate-set resolution for generator B, from the file's own settings.
 // Stored file indices are bundle indices (1..63); master = bundle - 1.
 export function resolveWplacePaletteIds(settings, deriveIds) {
@@ -259,6 +252,52 @@ export function resolveWplacePaletteIds(settings, deriveIds) {
   // "all", "unlocked" (account state unknowable here — best available is all),
   // and anything unrecognised.
   return all;
+}
+
+// "template" palette mode with no stored indices: scan the source's distinct
+// colours, nearest-match each (by the file's metric), collect the winners in
+// first-appearance order. readStrip/sample are the snap driver's strip reader.
+function deriveTemplatePaletteIds({ metric, canvasWidth, canvasHeight, readStrip, sample }) {
+  const allIds = PALETTE_ALL.map((_, i) => i);
+  const labs = metric === "rgb" || metric === "compuphase" ? null : paletteLabs(allIds);
+  const cache = new Map();
+  const found = [];
+  const seen = new Set();
+  const near = (r, g, b) => {
+    const key = rgbKey(r, g, b);
+    let v = cache.get(key);
+    if (v !== undefined) return v;
+    if (metric === "compuphase") {
+      let bd = Infinity; let best = 0;
+      PALETTE_ALL.forEach((c, i) => { const d = compuphaseSquared(r, g, b, c[0], c[1], c[2]); if (d < bd) { bd = d; best = i; } });
+      v = best;
+    } else if (labs) {
+      const lab = srgbToLab(r, g, b);
+      let bd = Infinity; let best = 0;
+      labs.forEach((pl, i) => {
+        const d = metric === "ciede2000" ? ciede2000Squared(lab, pl) : lab94Distance(lab, pl);
+        if (d < bd) { bd = d; best = i; }
+      });
+      v = best;
+    } else {
+      v = nearestRgb(r, g, b, allIds);
+    }
+    cache.set(key, v);
+    return v;
+  };
+  for (let y0 = 0; y0 < canvasHeight; y0 += STRIP_ROWS) {
+    const y1 = Math.min(canvasHeight, y0 + STRIP_ROWS);
+    const { data, sy0 } = readStrip(y0, y1);
+    for (let y = y0; y < y1; y++) {
+      for (let x = 0; x < canvasWidth; x++) {
+        const [r, g, b, a] = sample(data, sy0, x, y);
+        if (a < 16) continue;
+        const id = near(r, g, b);
+        if (!seen.has(id)) { seen.add(id); found.push(id); }
+      }
+    }
+  }
+  return found;
 }
 
 // --- browser driver ---------------------------------------------------------
@@ -303,43 +342,8 @@ export async function snapTemplate({
 
   let ids;
   if (useWplace) {
-    ids = resolveWplacePaletteIds(settings, () => {
-      // "template" mode with no stored indices: scan distinct source colours,
-      // nearest-match each, collect winners in first-appearance order.
-      const labs = metric === "rgb" || metric === "compuphase" ? null : paletteLabs(PALETTE_ALL.map((_, i) => i));
-      const cache = new Map();
-      const found = [];
-      const seen = new Set();
-      const near = (r, g, b) => {
-        const key = rgbKey(r, g, b);
-        let v = cache.get(key);
-        if (v === undefined) {
-          if (metric === "compuphase") {
-            let bd = Infinity; let best = 0;
-            PALETTE_ALL.forEach((c, i) => { const d = compuphaseSquared(r, g, b, c[0], c[1], c[2]); if (d < bd) { bd = d; best = i; } });
-            v = best;
-          } else if (labs) {
-            const lab = srgbToLab(r, g, b);
-            v = metric === "ciede2000" ? PALETTE_ALL.map((_, i) => i).reduce((acc, id) => (ciede2000Squared(lab, labs[id]) < acc.d ? { id, d: ciede2000Squared(lab, labs[id]) } : acc), { id: 0, d: Infinity }).id
-              : (() => { let bd = Infinity; let best = 0; labs.forEach((pl, i) => { const d = lab94Distance(lab, pl); if (d < bd) { bd = d; best = i; } }); return best; })();
-          } else v = nearestRgb(r, g, b, PALETTE_ALL.map((_, i) => i));
-          cache.set(key, v);
-        }
-        return v;
-      };
-      for (let y0 = 0; y0 < canvasHeight; y0 += STRIP_ROWS) {
-        const { data, sy0 } = readStrip(y0, Math.min(canvasHeight, y0 + STRIP_ROWS));
-        for (let y = y0; y < Math.min(canvasHeight, y0 + STRIP_ROWS); y++) {
-          for (let x = 0; x < canvasWidth; x++) {
-            const [r, g, b, a] = sample(data, sy0, x, y);
-            if (a < 16) continue;
-            const id = near(r, g, b);
-            if (!seen.has(id)) { seen.add(id); found.push(id); }
-          }
-        }
-      }
-      return found;
-    });
+    ids = resolveWplacePaletteIds(settings, () =>
+      deriveTemplatePaletteIds({ metric, canvasWidth, canvasHeight, readStrip, sample }));
   } else {
     ids = PALETTE_ALL.map((_, i) => i);
   }

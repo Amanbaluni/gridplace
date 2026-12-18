@@ -77,10 +77,6 @@ const idbPut = (record) => tx("readwrite", (store, done) => {
 const idbDelete = (key) => tx("readwrite", (store, done) => {
   if (store) { store.delete(key); done(true); } else { memory.delete(key); done(true); }
 });
-const idbAll = () => tx("readonly", (store, done) => {
-  if (store) store.getAll().onsuccess = (e) => done(e.target.result ?? []);
-  else done([...memory.values()]);
-});
 const idbClear = () => tx("readwrite", (store, done) => {
   if (store) { store.clear(); done(true); } else { memory.clear(); done(true); }
 });
@@ -126,6 +122,7 @@ export async function putSnapped(art, snapped) {
     paletteVersion: snapped.paletteVersion,
     settings: snapped.settings ?? {},
     createdAt: Date.now(),
+    bytes: (snapped.indices?.byteLength ?? 0) + 4096,
   };
   const ok = await safe(() => idbPut(record), false);
   if (!ok && idbFailed) memory.set(record.key, record);
@@ -137,29 +134,50 @@ export async function clearSnapped() {
   await safe(() => idbClear(), false);
 }
 
-const recordBytes = (r) => (r?.indices?.byteLength ?? 0) + 4096;
+const recordBytes = (r) => r?.bytes ?? (r?.indices?.byteLength ?? 0) + 4096;
+const metaOf = (r) => ({ key: r.key, geometryKey: r.geometryKey, createdAt: r.createdAt ?? 0, bytes: recordBytes(r) });
+
+// Lightweight record index for pruning: walks an IndexedDB cursor so only one
+// record is materialized at a time instead of loading every indices array.
+async function collectMetas() {
+  const db = await safe(() => openDb(), null);
+  if (!db) return [...memory.values()].map(metaOf);
+  return new Promise((resolve, reject) => {
+    const metas = [];
+    const tx = db.transaction(SNAPPED_STORE, "readonly");
+    const req = tx.objectStore(SNAPPED_STORE).openCursor();
+    req.onsuccess = () => {
+      const cursor = req.result;
+      if (cursor) {
+        metas.push(metaOf(cursor.value));
+        cursor.continue();
+      }
+    };
+    tx.oncomplete = () => resolve(metas);
+    tx.onerror = () => reject(tx.error);
+  });
+}
 
 // Lazy cleanup: only when over the byte cap — drop records whose geometry is
 // not on the current board first (oldest first), then oldest overall.
 // Undoable art removal does NOT call this (records survive undo by design).
 export async function pruneSnapped(arts) {
   const keep = new Set((arts ?? []).map(geometryKeyOf));
-  const all = await safe(() => idbAll(), [...memory.values()]);
-  let total = all.reduce((n, r) => n + recordBytes(r), 0);
+  const metas = await safe(() => collectMetas(), [...memory.values()].map(metaOf));
+  let total = metas.reduce((n, r) => n + r.bytes, 0);
   if (total <= SNAPPED_CAP_BYTES) return;
-  const sorted = [...all].sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
+  const sorted = [...metas].sort((a, b) => a.createdAt - b.createdAt);
   for (const record of [...sorted.filter((r) => !keep.has(r.geometryKey)), ...sorted]) {
     if (total <= SNAPPED_CAP_BYTES) break;
     await safe(() => idbDelete(record.key), null);
     memory.delete(record.key);
-    total -= recordBytes(record);
+    total -= record.bytes;
   }
 }
 
 // Board wipe (expiry/quarantine/ErrorBoundary via persistence wipeSaved) also
-// clears snapped templates. Registered once by BoardPage at startup; the
-// localStorage daily baseline under the same prefix is cleared by wipeSaved
-// itself. Undoable delete-all never reaches here.
+// clears snapped templates. Registered once by BoardPage at startup.
+// Undoable delete-all never reaches here.
 let wipeHooked = false;
 export function hookSnappedWipe() {
   if (wipeHooked) return;

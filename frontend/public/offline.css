@@ -207,5 +207,6 @@ main {
   max-width: 40ch; background: var(--surface); border: 1px solid var(--line);
   border-top: 4px solid var(--accent); padding: 24px 28px;
 }
+.offline-logo { width: 72px; height: 72px; image-rendering: pixelated; }
 h1 { font-family: var(--font-display); color: var(--ink); }
 p { color: var(--muted); }

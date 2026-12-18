@@ -51,7 +51,7 @@ async function readFile(file) {
             return { ...row, error: err.message };
         }
         const fallback = file.name.replace(/\.wplace$/i, "").slice(0, MAX_NAME_LENGTH);
-        return { ...row, art: located, name: located.name || fallback, snapSource: snapSourceFromParsed(parsed) };
+        return { ...row, art: located, name: located.name || fallback, snapSource: snapSourceFromParsed(parsed, file) };
     } catch {
         return { ...row, error: "Couldn't read that file." };
     }

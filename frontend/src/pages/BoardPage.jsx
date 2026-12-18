@@ -117,10 +117,9 @@ export default function BoardPage() {
   const statsStoreReady = useRef(false);
   useEffect(() => {
     if (statsStoreReady.current || !arts.length) return;
-    statsStoreReady.current = true;
     import("../services/snappedStore.js")
-      .then((m) => { m.hookSnappedWipe(); return m.pruneSnapped(arts); })
-      .catch(() => {});
+      .then((m) => { m.hookSnappedWipe(); statsStoreReady.current = true; return m.pruneSnapped(arts); })
+      .catch(() => { /* leave the guard unset so a later arts change retries */ });
   }, [arts]);
 
   const onFocusChange = useCallback((id) => setFocusedArtId((prev) => (prev === id ? prev : id)), []);

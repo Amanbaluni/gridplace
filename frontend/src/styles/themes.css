@@ -597,6 +597,23 @@ html[data-theme="retro"] .tp-add { background: var(--accent); border-color: var(
 html[data-theme="retro"] .tp-add:hover:not(:disabled) { background: var(--accent-hi); border-color: var(--accent-hi); color: var(--accent-ink); box-shadow: 4px 4px 0 color-mix(in srgb, var(--accent) 50%, transparent), 0 0 12px color-mix(in srgb, var(--accent) 35%, transparent); }
 html[data-theme="retro"] .tp-add:active:not(:disabled) { box-shadow: 1px 1px 0 color-mix(in srgb, var(--accent) 35%, transparent); }
 html[data-theme="retro"] .tp-count { border-radius: 0; font-family: var(--font); font-size: 14px; }
+/* Stats panel in VT323: the face renders small at a given px (and only has a
+   400 weight), so bump every panel text size up to match the perceived size
+   in other themes; the panel widens a touch so the largest counts
+   (2,097,152 at 23px monospace ≈ 104px) still fit their boxes on one line. */
+html[data-theme="retro"] .art-stats-body { --stat-num: 23px; }
+html[data-theme="retro"] .art-stats-counts dd { line-height: 1.2; }
+html[data-theme="retro"] .art-stats-title h2 { font-size: 25px; }
+html[data-theme="retro"] .art-stats-title small,
+html[data-theme="retro"] .art-stats-updated,
+html[data-theme="retro"] .art-stats-progress small { font-size: 19px; }
+html[data-theme="retro"] .art-stats-counts dt { font-size: 19px; }
+html[data-theme="retro"] .art-stats-table { font-size: 20px; }
+html[data-theme="retro"] .art-stats-hex { font-size: 19px; }
+html[data-theme="retro"] .art-stats-toggle { font-size: 20px; }
+html[data-theme="retro"] .art-stats-mapline { font-size: 19px; }
+html[data-theme="retro"] .art-stats-wplace-ic { width: 19px; height: 19px; }
+html[data-theme="retro"] .art-stats-percent-num { font-size: clamp(30px, 8vw, 40px); }
 html[data-theme="retro"] .tp-cell:hover .tp-count { background: var(--warn); }
 html[data-theme="retro"] .tp-group { border: 2px solid var(--line-strong); border-radius: 0; }
 html[data-theme="retro"] .tp-mode {

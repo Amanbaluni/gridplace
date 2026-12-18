@@ -38,7 +38,7 @@ const C = (cx, cy, r, cls, extra) => ({ tag: "circle", cx, cy, r, ...(cls ? { cl
 export const GLYPH_NAMES = [
   "plus", "layers", "diff", "folder", "trash", "close", "upload", "download", "undo",
   "tidy", "fit", "sortName", "sortNewest", "sortSize", "grid", "sorted", "collage",
-  "free", "arrow", "alert", "grip", "check", "seed", "modeAuto", "modeLight", "modeDark",
+  "free", "arrow", "alert", "grip", "check", "seed", "modeAuto", "modeLight", "modeDark", "refresh",
 ];
 
 export const GLYPH_SETS = {
@@ -79,6 +79,10 @@ export const GLYPH_SETS = {
       undo: [
         P("M10.5 5.5 4.5 11.5l6 6", "g-line", { sw: 3.2 }),
         P("M5.5 11.5H13a6 6 0 0 1 0 12h-2.4", "g-line", { sw: 3.2 }),
+      ],
+      refresh: [
+        P("M20 12a8 8 0 1 1-2.3-5.7", "g-line", { sw: 3 }),
+        P("M20.6 2.9v3.8h-3.8", "g-line", { sw: 3 }),
       ],
       tidy: [
         P("M5 3.5h4.5V12a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2V3.5h4.5V13a8 8 0 0 1-8 8h0a8 8 0 0 1-8-8V3.5Z"), // translate(-1 0) baked
@@ -170,6 +174,7 @@ export const GLYPH_SETS = {
       upload: [P("M12 3v12M6 8l6-5 6 5"), P("M4 16v5h16v-5"), P("M4 16l-1 5M20 16l1 5")],
       download: [P("M12 3v12M6 10l6 5 6-5"), P("M4 19h16M4 16v3M20 16v3")],
       undo: [P("M8 5L3 10l5 5"), P("M3 10h11a6 6 0 0 1 0 12h-4"), P("M16 3v3h3")],
+      refresh: [P("M20 12a8 8 0 1 1-2.3-5.7"), P("M20.6 2.9v3.8h-3.8")],
       tidy: [P("M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"), P("M2 2h3M19 2h3v3M22 19v3h-3M5 22H2v-3")],
       fit: [P("M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"), P("M4 4l6 6M20 4l-6 6M20 20l-6-6M4 20l6-6")],
       sortName: [P("M4 20L8 4l4 16M5.5 14h5"), P("M15 5h6l-6 7h6M15 20h6")], // sprite i-sort-az
@@ -214,6 +219,10 @@ export const GLYPH_SETS = {
       ],
       download: [R(8, 2, 4, 9), P("M5 10h4l1 3 1-3h4l-5 6Z"), R(3, 17, 14, 2)],
       undo: [P("M8 3 3 8h4v6H4v3h7V8h4Z"), R(11, 8, 7, 3)],
+      refresh: [
+        R(6, 2, 7, 2), R(13, 4, 2, 3), P("M12 2 18 5l-6 3z"),
+        R(7, 16, 7, 2), R(5, 13, 2, 3), P("M8 18 2 15l6-3z"),
+      ],
       tidy: [
         R(3, 3, 5, 5), R(3, 11, 5, 5), R(12, 7, 5, 5),
         R(15, 2, 2, 4), R(13, 3.6, 6, 2),
@@ -287,6 +296,11 @@ export const GLYPH_SETS = {
       upload: [R(10, 3, 4, 14), P("M12 3 4 11h4v6h8v-6h4Z"), R(3, 20, 18, 3)],
       download: [R(10, 3, 4, 13), P("M12 21 4 13h4V7h8v6h4Z"), R(3, 20, 18, 3)],
       undo: [P("M10 4 2 12l8 8v-5h5v4h5v-9H10Z"), R(2, 10, 8, 4)],
+      refresh: [
+        P("M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 3.2a6.8 6.8 0 1 1 0 13.6 6.8 6.8 0 0 1 0-13.6z", undefined, { evenodd: true }),
+        P("M16.8 1.6 22.4 3.2 18.2 7.4z"),
+        P("M7.2 22.4 1.6 20.8 5.8 16.6z"),
+      ],
       tidy: [R(3, 3, 6, 6), R(15, 3, 6, 6), R(3, 15, 6, 6), R(15, 15, 6, 6), R(10, 10, 4, 4)],
       fit: [
         R(2, 2, 7, 3), R(2, 2, 3, 7), R(15, 2, 7, 3), R(19, 2, 3, 7),
@@ -380,6 +394,12 @@ export const GLYPH_SETS = {
         R(11, 7, 3, 4),
         R(5, 10, 9, 3),
         R(5, 10, 3, 3, undefined, "g-accent"),
+      ],
+      refresh: [
+        R(4, 1, 7, 2), R(11, 3, 2, 3),
+        R(12, 1, 3, 2, undefined, "g-accent"), R(13, 3, 2, 2, undefined, "g-accent"),
+        R(5, 13, 7, 2), R(3, 10, 2, 3),
+        R(1, 13, 3, 2, undefined, "g-accent"), R(2, 11, 2, 2, undefined, "g-accent"),
       ],
       tidy: [
         R(2, 11, 4, 4), R(6, 7, 4, 4), R(10, 3, 4, 4, undefined, "g-accent"),

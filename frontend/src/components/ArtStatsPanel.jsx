@@ -1,18 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import useArtStats from "../hooks/useArtStats.js";
 import { useBackLayer } from "../hooks/useBackLayer.js";
-import { paletteHex } from "../board/model/wplacePalette.js";
-import { CloseIcon } from "./Icons.jsx";
+import { paletteHex, paletteName } from "../board/model/wplacePalette.js";
+import { artCenterLatLng } from "../board/model/location.js";
+import { CloseIcon, RefreshIcon, WplaceIcon } from "./Icons.jsx";
 
 const fmt = (n) => (n ?? 0).toLocaleString();
-const signed = (n) => (n > 0 ? `+${fmt(n)}` : fmt(n));
 
 // Non-modal stats sheet for the focused art. Mounting it (via the Stats button
 // in focused view) is the only thing that loads anything: template lookup,
 // tile fetch and counting all start here, and unmounting aborts them.
 export default function ArtStatsPanel({ art, onClose }) {
-  const { status, result, deltas, progress, error, updatedAt, refresh, useStale, chooseFile } =
+  const { status, result, progress, manualBusy, hasRecord, error, updatedAt, refresh, useStale, chooseFile } =
     useArtStats(art, true);
+  const mapHref = useMemo(() => {
+    const { lat, lng } = artCenterLatLng(art);
+    return `https://wplace.live/?lat=${lat.toFixed(6)}&lng=${lng.toFixed(6)}`;
+  }, [art]);
   const fileRef = useRef(null);
   const [hideFinished, setHideFinished] = useState(false);
   useBackLayer(true, onClose);
@@ -31,7 +35,9 @@ export default function ArtStatsPanel({ art, onClose }) {
 
   const colorRows = useMemo(() => {
     if (!result) return [];
-    const rows = [...result.perColor].sort((a, b) => b.remaining - a.remaining || b.needed - a.needed);
+    const rows = result.perColor
+      .filter((r) => r.needed > 0) // only colours actually in the base art
+      .sort((a, b) => b.remaining - a.remaining || b.needed - a.needed);
     return hideFinished ? rows.filter((r) => r.remaining > 0) : rows;
   }, [result, hideFinished]);
 
@@ -53,12 +59,24 @@ export default function ArtStatsPanel({ art, onClose }) {
           <h2>{art.name}</h2>
           <small>
             {art.width} × {art.height}
-            {result ? ` · ${fmt(result.targetPixels)} target pixels` : ""}
+            {result ? ` · ${fmt(result.targetPixels)} pixels` : ""}
           </small>
         </div>
-        <button type="button" className="icon-btn" aria-label="Close statistics" onClick={onClose}>
-          <CloseIcon />
-        </button>
+        <div className="art-stats-head-actions">
+          <button
+            type="button"
+            className="icon-btn art-stats-refresh"
+            aria-label="Refresh statistics"
+            title="Refresh statistics"
+            onClick={refresh}
+            disabled={busy || !result}
+          >
+            <RefreshIcon />
+          </button>
+          <button type="button" className="icon-btn" aria-label="Close statistics" onClick={onClose}>
+            <CloseIcon />
+          </button>
+        </div>
       </div>
 
       <input ref={fileRef} type="file" accept=".wplace" onChange={onFile} hidden />
@@ -84,46 +102,60 @@ export default function ArtStatsPanel({ art, onClose }) {
         <div className="art-stats-error" role="alert">
           <p>{error}</p>
           <div className="art-stats-actions">
-            <button type="button" className="btn" onClick={() => (result ? refresh() : pickFile())}>Retry</button>
+            <button type="button" className="btn" onClick={() => (hasRecord ? refresh() : pickFile())}>Retry</button>
           </div>
         </div>
       )}
 
       {busy && (
-        <div className="art-stats-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progressPct ?? undefined}>
-          <div className="art-stats-bar">
-            <span ref={(el) => { el?.style.setProperty("--pct", `${progressPct ?? 0}%`); }} />
-          </div>
+        <div className="art-stats-progress">
+          {(manualBusy || progress?.phase === "snapping") && (
+            <div className="art-stats-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progressPct ?? undefined}>
+              <span ref={(el) => { el?.style.setProperty("--pct", `${progressPct ?? 0}%`); }} />
+            </div>
+          )}
           <small>{progress?.phase === "snapping" ? "Matching template colours…" : "Counting pixels…"}</small>
         </div>
       )}
 
       {result && status !== "needs-template" && status !== "stale" && (
         <div className="art-stats-body" aria-live="polite">
-          <div className="art-stats-percent">{result.percent.toFixed(1)}% complete</div>
-          <div className="art-stats-bar art-stats-bar--main" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(result.percent)}>
-            <span ref={(el) => { el?.style.setProperty("--pct", `${result.percent}%`); }} />
+          <div className="art-stats-percentrow">
+            <div className="art-stats-percent">
+              <span className="art-stats-percent-num">{result.percent.toFixed(1)}%</span>{" "}
+              <span className="art-stats-percent-word">complete</span>
+            </div>
+            {updatedAt && (
+              <small className="art-stats-updated">
+                Updated {new Date(updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+              </small>
+            )}
+          </div>
+          <div className="art-stats-bar art-stats-bar--main art-stats-segments" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(result.percent)} aria-label={`${result.percent.toFixed(1)} percent complete`}>
+            <span className="seg-ok" ref={(el) => { el?.style.setProperty("--pct", `${result.percent}%`); }} />
+            <span className="seg-danger" ref={(el) => { el?.style.setProperty("--pct", `${result.targetPixels ? (result.incorrect / result.targetPixels) * 100 : 0}%`); }} />
+            <span className="seg-muted" ref={(el) => { el?.style.setProperty("--pct", `${result.targetPixels ? (result.unpainted / result.targetPixels) * 100 : 0}%`); }} />
           </div>
           <dl className="art-stats-counts">
-            <div><dt>Completed</dt><dd>{fmt(result.completed)}</dd></div>
-            <div><dt>Incorrect</dt><dd>{fmt(result.incorrect)}</dd></div>
-            <div><dt>Unpainted</dt><dd>{fmt(result.unpainted)}</dd></div>
+            <div className="is-ok"><dt>Completed</dt><dd>{fmt(result.completed)}</dd></div>
+            <div className="is-danger"><dt>Incorrect</dt><dd>{fmt(result.incorrect)}</dd></div>
+            <div className="is-muted"><dt>Unpainted</dt><dd>{fmt(result.unpainted)}</dd></div>
           </dl>
-          {deltas && (
-            <p className="art-stats-today">
-              Today: {signed(deltas.completed)} correct · {signed(deltas.incorrect)} incorrect
-              <small> net since first check today</small>
-            </p>
-          )}
-          <div className="art-stats-colors-head">
-            <h3>Colours remaining</h3>
+          <p className="art-stats-mapline">
+            <a className="art-stats-maplink" href={mapHref} target="_blank" rel="noreferrer">
+              <WplaceIcon className="ic art-stats-wplace-ic" />
+              View on wplace ↗
+            </a>
+          </p>
+          <div className="art-stats-divider" aria-hidden="true" />
+          <div className="art-stats-colors-tools">
             <label className="art-stats-toggle">
               <input type="checkbox" checked={hideFinished} onChange={(e) => setHideFinished(e.target.checked)} />
               Hide finished
             </label>
           </div>
           <table className="art-stats-table">
-            <thead><tr><th scope="col">Colour</th><th scope="col">Needed</th><th scope="col">Done</th><th scope="col">Remaining</th></tr></thead>
+            <thead><tr><th scope="col">Colour</th><th scope="col">Hex</th><th scope="col">Total</th><th scope="col">Remaining</th></tr></thead>
             <tbody>
               {colorRows.map((row) => (
                 <tr key={row.id}>
@@ -132,10 +164,10 @@ export default function ArtStatsPanel({ art, onClose }) {
                       className="art-stats-swatch"
                       ref={(el) => { el?.style.setProperty("--swatch", paletteHex(row.id) ?? "transparent"); }}
                     />
-                    <span className="art-stats-hex">{paletteHex(row.id)}</span>
+                    {paletteName(row.id)}
                   </td>
+                  <td className="art-stats-hex">{paletteHex(row.id)}</td>
                   <td>{fmt(row.needed)}</td>
-                  <td>{fmt(row.done)}</td>
                   <td>{fmt(row.remaining)}</td>
                 </tr>
               ))}
@@ -144,12 +176,6 @@ export default function ArtStatsPanel({ art, onClose }) {
         </div>
       )}
 
-      <div className="art-stats-foot">
-        <small>{updatedAt ? `Updated ${new Date(updatedAt).toLocaleTimeString()}` : ""}</small>
-        <button type="button" className="btn" onClick={refresh} disabled={busy || !result}>
-          Refresh now
-        </button>
-      </div>
     </section>
   );
 }

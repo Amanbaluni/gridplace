@@ -1,7 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { FIXTURE, openBoard, openEmptyBoard, openToolsPanel, watchErrors } from "./helpers.js";
 import { rgbaPng, tileBundlePng } from "./png.mjs";
-import { PALETTE_VERSION } from "../src/board/model/wplacePalette.js";
 
 // The stats fetch is answered by a route stub; on WebKit an active service
 // worker intercepts it first and the stub never sees the request (same
@@ -61,11 +60,6 @@ async function stubStats(page, getTile, seen) {
   });
 }
 
-const localDay = (d) => {
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-};
-
 test("importing a .wplace snaps its template into IndexedDB", async ({ page }) => {
   const errors = watchErrors(page);
   const seen = [];
@@ -113,7 +107,6 @@ test("focused fixture art counts exactly against its snapped template", async ({
   await openBoard(page);
 
   // Seed the snapped record (left 200 cols white=4, rest black=0) + baseline.
-  const geometryKey = `${art.tx},${art.ty},${art.px},${art.py},${art.width},${art.height}`;
   await page.evaluate(async (a) => {
     const indices = new Uint8Array(a.width * a.height);
     for (let y = 0; y < a.height; y++) {
@@ -142,20 +135,6 @@ test("focused fixture art counts exactly against its snapped template", async ({
       req.onerror = () => reject(req.error);
     });
   }, art);
-  await page.evaluate(([key, day, version]) => {
-    localStorage.setItem("gridplace-art-stats", JSON.stringify({
-      v: 1,
-      arts: {
-        [key]: {
-          day, algorithm: "wplace-v1", paletteVersion: version,
-          baseline: { completed: 74790, incorrect: 111462, unpainted: 0 },
-          last: { completed: 74790, incorrect: 111462, unpainted: 0 },
-          updatedAt: Date.now(),
-        },
-      },
-    }));
-  }, [geometryKey, localDay(new Date()), PALETTE_VERSION]);
-
   // Focus this art via My Arts (pickFromList → zoomToArt).
   await openToolsPanel(page);
   await page.getByRole("button", { name: "My arts" }).click();
@@ -171,18 +150,31 @@ test("focused fixture art counts exactly against its snapped template", async ({
   const panel = page.locator(".art-stats");
   await expect(panel).toBeVisible();
   await expect(panel).toContainText("40.2% complete");
+  // Fixed layout in every theme: counts, table cells and title line never wrap.
+  const noWrap = await panel.evaluate((el) => {
+    const cs = (sel) => getComputedStyle(el.querySelector(sel)).whiteSpace;
+    return { dd: cs(".art-stats-counts dd"), td: cs(".art-stats-table td"), small: cs(".art-stats-title small") };
+  });
+  expect(noWrap).toEqual({ dd: "nowrap", td: "nowrap", small: "nowrap" });
   await expect(panel.locator(".art-stats-counts dd")).toHaveText(["74,800", "111,452", "0"]);
-  await expect(panel).toContainText("+10 correct");
-  await expect(panel).toContainText("-10 incorrect");
+  await expect(panel).not.toContainText("Today:");
+  const mapHref = await panel.locator(".art-stats-maplink").getAttribute("href");
+  expect(mapHref).toMatch(/^https:\/\/wplace\.live\/\?lat=-?[\d.]+&lng=-?[\d.]+$/);
   await expect(panel.locator(".art-stats-table tbody tr")).toHaveCount(2);
+  await expect(panel.locator(".art-stats-table thead th")).toHaveText(["Colour", "Hex", "Total", "Remaining"]);
+  await expect(panel.locator(".art-stats-table tbody tr").first()).toContainText("Black");
   await expect(panel.locator(".art-stats-table tbody tr").first()).toContainText("#000000");
+  await expect(panel.locator(".art-stats-table tbody tr").last()).toContainText("White");
   await expect(panel.locator(".art-stats-table tbody tr").last()).toContainText("#ffffff");
+  await expect(panel).toContainText(" pixels");
+  await expect(panel).not.toContainText("target pixels");
+  await expect(panel).not.toContainText("Colours remaining");
   expect(seen.length).toBe(1);
   expect(errors).toEqual([]);
 
-  // Manual refresh against a cleared (fully transparent) tile: all unpainted.
+  // Manual refresh (icon button in the header) against a cleared tile.
   cleared = true;
-  await panel.getByRole("button", { name: "Refresh now" }).click();
+  await panel.getByRole("button", { name: "Refresh statistics" }).click();
   await expect(panel).toContainText("0.0% complete");
   await expect(panel.locator(".art-stats-counts dd")).toHaveText(["0", "0", "186,252"]);
   expect(seen.length).toBe(2);

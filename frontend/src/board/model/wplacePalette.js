@@ -8,11 +8,10 @@
 // index 0 is Transparent (rgb [0,0,0], special-cased, never a snap candidate);
 // master indices here are bundle indices minus 1 (0 = Black … 62 = Light
 // Stone). There is NO legacy palette table: `useLegacyColors` in .wplace files
-// only changes which decoded pixels feed the quantiser, not the target
-// palette — hence PALETTE_LEGACY === PALETTE_CURRENT.
+// only changes which decoded pixels feed the quantiser, not the target palette.
 //
-// PALETTE_VERSION identifies these lists; snapped records and daily baselines
-// store it so a palette revision correctly marks targets stale.
+// PALETTE_VERSION identifies these lists; snapped records store it so a
+// palette revision correctly marks targets stale.
 
 export const PALETTE_VERSION = "bundle64-2026-12-18";
 export const TRANSPARENT_INDEX = 255;
@@ -83,7 +82,23 @@ export const PALETTE_CURRENT = [
   [148, 140, 107], // 62 Stone
   [205, 197, 158], // 63 Light Stone
 ];
-export const PALETTE_LEGACY = PALETTE_CURRENT;
+// wplace's own names for bundle indices 1..63 (master index = bundle - 1),
+// from the bundle's locale name map. Display only.
+export const PALETTE_NAMES = [
+  "Black", "Dark Gray", "Gray", "Light Gray", "White", "Deep Red", "Red",
+  "Orange", "Gold", "Yellow", "Light Yellow", "Dark Green", "Green",
+  "Light Green", "Dark Teal", "Teal", "Light Teal", "Dark Blue", "Blue",
+  "Cyan", "Indigo", "Light Indigo", "Dark Purple", "Purple", "Light Purple",
+  "Dark Pink", "Pink", "Light Pink", "Dark Brown", "Brown", "Beige",
+  "Medium Gray", "Dark Red", "Light Red", "Dark Orange", "Light Tan",
+  "Dark Goldenrod", "Goldenrod", "Light Goldenrod", "Dark Olive", "Olive",
+  "Light Olive", "Dark Cyan", "Light Cyan", "Light Blue", "Dark Indigo",
+  "Dark Slate Blue", "Slate Blue", "Light Slate Blue", "Light Brown",
+  "Dark Beige", "Light Beige", "Dark Peach", "Peach", "Light Peach",
+  "Dark Tan", "Tan", "Dark Slate", "Slate", "Light Slate", "Dark Stone",
+  "Stone", "Light Stone",
+];
+export const paletteName = (i) => PALETTE_NAMES[i] ?? null;
 
 // Master ordered list every snapped index refers into (= current palette;
 // there are no legacy-only colours in the client bundle).
@@ -96,13 +111,6 @@ export const paletteHex = (i) => {
   const c = PALETTE_ALL[i];
   return c ? rgbHex(c[0], c[1], c[2]) : null;
 };
-
-// Master indices a template snaps to under generator A (simple snap): the
-// whole current palette. (Generator B resolves candidate sets per the file's
-// colorPaletteMode inside templateSnap.js.)
-export function paletteIdsForSettings() {
-  return PALETTE_ALL.map((_, i) => i);
-}
 
 // Exact RGB -> master index, for identifying live tile pixels. Colours in
 // neither palette miss (UNKNOWN = -1 in the stats aggregator).

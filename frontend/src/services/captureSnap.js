@@ -6,13 +6,18 @@
 import { decodeTemplateImage, snapTemplate, DEFAULT_SNAP_ALGORITHM } from "./templateSnap.js";
 import { putSnapped } from "./snappedStore.js";
 
-export { snapSourceFromParsed, snapSourceFromText } from "./snapSource.js";
+
 
 // Decodes, snaps and stores one art's template. Throws on decode/snap failure
 // (callers decide how fatal that is — import never depends on it).
 export async function captureSnappedTemplate(art, snapSource, { signal, onProgress, algorithm = DEFAULT_SNAP_ALGORITHM } = {}) {
-  if (!snapSource?.dataUrl) throw new Error("No template image to snap.");
-  const sourceImage = await decodeTemplateImage(snapSource.dataUrl);
+  let dataUrl = snapSource?.dataUrl;
+  if (!dataUrl && snapSource?.file) {
+    const parsed = JSON.parse(await snapSource.file.text());
+    dataUrl = parsed?.image?.dataUrl;
+  }
+  if (typeof dataUrl !== "string") throw new Error("No template image to snap.");
+  const sourceImage = await decodeTemplateImage(dataUrl);
   try {
     const snapped = await snapTemplate({
       sourceImage,

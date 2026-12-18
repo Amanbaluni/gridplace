@@ -95,7 +95,8 @@
   position: absolute; inset: 0; z-index: 2; display: grid; place-content: center; justify-items: center; gap: 8px;
   padding: 20px; text-align: center; pointer-events: none;
 }
-.board-empty .wordmark { color: var(--ink); }
+.board-empty .wordmark { color: var(--ink); display: inline-flex; align-items: center; gap: 10px; }
+.board-empty .wordmark-globe { width: 34px; height: 34px; object-fit: contain; image-rendering: pixelated; flex: none; }
 .board-empty p { margin: 0; max-width: 320px; color: var(--muted); font-size: 12px; line-height: 1.45; }
 .board-empty strong { display: block; margin-bottom: 2px; color: var(--ink); font-family: var(--font-display); font-size: 15px; font-weight: 650; }
 .empty-add {

@@ -5,7 +5,7 @@
 .art-stats-btn {
   position: absolute;
   right: max(10px, env(safe-area-inset-right));
-  bottom: calc(10px + env(safe-area-inset-bottom));
+  top: calc(10px + env(safe-area-inset-top));
   z-index: 6;
   display: inline-flex;
   align-items: center;
@@ -30,12 +30,13 @@
   right: max(10px, env(safe-area-inset-right));
   bottom: auto;
   z-index: 7;
-  width: min(360px, calc(100vw - 20px));
+  width: min(400px, calc(100vw - 20px));
   max-height: calc(100dvh - 24px);
   display: flex;
   flex-direction: column;
   gap: 10px;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 14px;
   border: 1px solid var(--line-strong);
   border-radius: var(--r-card);
@@ -53,11 +54,50 @@
 
 .art-stats-title h2 {
   margin: 0;
-  font-size: 17px;
+  font-size: 20px;
   overflow-wrap: anywhere;
 }
 
-.art-stats-title small { color: var(--muted); }
+.art-stats-title small { color: var(--muted); font-size: 15px; white-space: nowrap; }
+
+.art-stats-mapline { margin: 12px 0 0; font-size: 15px; white-space: nowrap; }
+
+.art-stats-maplink {
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.art-stats-maplink:hover { text-decoration: underline; }
+
+.art-stats-wplace-ic {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+
+.art-stats-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.art-stats-updated {
+  color: var(--faint);
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+.art-stats-refresh .ic {
+  width: 16px;
+  height: 16px;
+}
 
 .art-stats-note,
 .art-stats-error {
@@ -78,7 +118,7 @@
   gap: 8px;
 }
 
-.art-stats-progress small { color: var(--muted); }
+.art-stats-progress small { color: var(--muted); font-size: 15px; }
 
 .art-stats-bar {
   height: 8px;
@@ -98,10 +138,38 @@
 
 .art-stats-bar--main { height: 12px; margin-bottom: 10px; }
 
+/* One number standard for every theme (retro included): 20px/700 fits the
+   largest count (2,097,152) on one line even in VT323's monospace. */
+.art-stats-body { --stat-num: clamp(18px, 5.5vw, 20px); --stat-num-weight: 700; }
+
+.art-stats-percentrow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.art-stats-segments { display: flex; }
+.art-stats-segments .seg-ok { background: var(--ok); }
+.art-stats-segments .seg-danger { background: var(--danger); }
+.art-stats-segments .seg-muted { background: var(--muted); }
+
 .art-stats-percent {
-  font-size: 26px;
-  font-weight: 700;
-  line-height: 1.1;
+  line-height: 1.05;
+  color: var(--ok);
+  white-space: nowrap;
+}
+
+.art-stats-percent-num {
+  font-size: clamp(24px, 7vw, 32px);
+  font-weight: 800;
+}
+
+/* Only the word "complete" matches the counts' number standard. */
+.art-stats-percent-word {
+  font-size: var(--stat-num);
+  font-weight: var(--stat-num-weight, 700);
+  margin-left: 0.35em;
 }
 
 .art-stats-counts {
@@ -114,39 +182,55 @@
 .art-stats-counts div {
   border: 1px solid var(--line);
   border-radius: var(--r-sheet);
-  padding: 8px;
+  padding: 8px 4px;
   text-align: center;
 }
 
-.art-stats-counts dt { color: var(--muted); font-size: 12px; }
-.art-stats-counts dd { margin: 2px 0 0; font-size: 17px; font-weight: 650; }
+.art-stats-counts dt { color: var(--muted); font-size: 15px; }
+.art-stats-counts dd {
+  margin: 2px 0 0;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--stat-num);
+  font-weight: var(--stat-num-weight, 700);
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.art-stats-counts .is-ok dd { color: var(--ok); }
+.art-stats-counts .is-danger dd { color: var(--danger); }
+.art-stats-counts .is-muted dd { color: var(--muted); }
 
-.art-stats-today { margin: 10px 0 0; }
-.art-stats-today small { color: var(--muted); }
 
-.art-stats-colors-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-top: 12px;
+
+.art-stats-divider {
+  border-top: 2px solid var(--line-strong);
+  margin: 16px 0 8px;
 }
 
-.art-stats-colors-head h3 { margin: 0; font-size: 15px; }
+.art-stats-colors-tools {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 4px;
+}
 
 .art-stats-toggle {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 16px;
+  white-space: nowrap;
 }
 
 .art-stats-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: 16px;
 }
+
+.art-stats-table th,
+.art-stats-table td { white-space: nowrap; }
+
+.art-stats-table td:first-child { padding-right: 10px; }
 
 .art-stats-table th,
 .art-stats-table td {
@@ -159,6 +243,11 @@
 .art-stats-table th:first-child,
 .art-stats-table td:first-child { text-align: left; }
 
+/* Hex / Total / Remaining data in the same dull tone as the Updated time. */
+.art-stats-table td:nth-child(2),
+.art-stats-table td:nth-child(3),
+.art-stats-table td:nth-child(4) { color: var(--faint); }
+
 .art-stats-swatch {
   display: inline-block;
   width: 14px;
@@ -170,17 +259,7 @@
   background: var(--swatch, transparent);
 }
 
-.art-stats-hex { font-family: var(--font-mono); font-size: 12px; }
-
-.art-stats-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-top: 4px;
-}
-
-.art-stats-foot small { color: var(--faint); }
+.art-stats-hex { font-family: var(--font-mono); font-size: 15px; }
 
 @media (max-width: 640px) {
   .art-stats {

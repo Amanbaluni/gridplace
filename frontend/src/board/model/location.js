@@ -5,11 +5,25 @@ const WORLD_PX = TILE_COUNT * TILE_SIZE;
 const MAX_LAT = 85.0511;   // the Web Mercator map ends here
 
 // lat/lng -> global pixel position on the wplace canvas
-function latLngToPixel(lat, lng) {
+export function latLngToPixel(lat, lng) {
   const x = ((lng + 180) / 360) * WORLD_PX;
   const sin = Math.sin((lat * Math.PI) / 180);
   const y = (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * WORLD_PX;
   return { x, y };
+}
+
+// global pixel -> lat/lng (inverse of latLngToPixel; for wplace.live links)
+export function pixelToLatLng(x, y) {
+  const lng = (x / WORLD_PX) * 360 - 180;
+  const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / WORLD_PX))) * 180) / Math.PI;
+  return { lat, lng };
+}
+
+// The art's centre as lat/lng, for "view on wplace" links.
+export function artCenterLatLng(art) {
+  const cx = art.tx * TILE_SIZE + art.px + art.width / 2;
+  const cy = art.ty * TILE_SIZE + art.py + art.height / 2;
+  return pixelToLatLng(cx, cy);
 }
 
 // global pixel -> tile number + offset inside that tile

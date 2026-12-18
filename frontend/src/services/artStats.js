@@ -13,7 +13,7 @@ import { STATS_ORIGIN } from "./artStatsConfig.js";
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47];
 const FETCH_TIMEOUT_MS = 15_000;
-export const UNKNOWN_LIVE = -1;
+const UNKNOWN_LIVE = -1;
 
 // --- bundle parsing (pure, Node-testable) ------------------------------------
 
@@ -174,5 +174,10 @@ export async function computeArtStats(art, record, { signal, manual = false, onP
     }
     onProgress?.(i + 1, tiles.length);
   }
-  return aggregator.result();
+  const stats = aggregator.result();
+  const expectedTarget = (record.needed ?? []).reduce((a, b) => a + b, 0);
+  if (expectedTarget > 0 && stats.targetPixels !== expectedTarget) {
+    throw new Error("Incomplete tile bundle for this art.");
+  }
+  return stats;
 }

@@ -114,7 +114,7 @@ for (const theme of THEMES) {
 // ---- glyph sets (P3): every set carries the full 23-name roster, render props, and
 // well-formed non-empty nodes; the sets must actually differ from each other.
 const GLYPH_CLS = ["g-accent", "g-changed", "g-ink", "g-paper", "g-warn", "g-danger", "g-ok", "g-outline", "g-line", "g-line-paper"];
-eq(GLYPH_NAMES.length, 26, "glyph roster has 26 names (21 originals + check + seed + 3 mode glyphs)");
+eq(GLYPH_NAMES.length, 27, "glyph roster has 27 names (21 originals + check + seed + 3 mode glyphs + refresh)");
 eq([...GLYPH_NAMES].sort(), [...GLYPH_NAMES].sort().filter((v, i, a) => a.indexOf(v) === i), "glyph roster has no duplicates");
 eq(Object.keys(GLYPH_SETS).sort(), [...THEMES].sort(), `GLYPH_SETS keys are exactly the ${THEMES.length} themes`);
 for (const theme of THEMES) {

@@ -1,21 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { computeArtStats } from "../services/artStats.js";
-import { captureSnappedTemplate, snapSourceFromText } from "../services/captureSnap.js";
-import { recordDaily } from "../services/dailyBaseline.js";
-import { getSnapped, geometryKeyOf, isStaleRecord } from "../services/snappedStore.js";
+import { captureSnappedTemplate } from "../services/captureSnap.js";
+import { snapSourceFromText } from "../services/snapSource.js";
+import { getSnapped, isStaleRecord } from "../services/snappedStore.js";
 import { locateArt } from "../board/model/location.js";
 
 export const STATS_REFRESH_MS = 3 * 60 * 1000;
 
 // Owns one art's stats lifecycle for the open panel: template lookup/capture,
-// compute, 3-minute auto-refresh (paused when hidden/offline/saveData), and
-// the daily-baseline deltas. All work is aborted when the panel closes, the
+// compute, and 3-minute auto-refresh (paused when hidden/offline/saveData).
+// All work is aborted when the panel closes, the
 // art changes, or the tab goes away — nothing here touches board rendering.
 export default function useArtStats(art, open) {
   const [status, setStatus] = useState("idle"); // idle|needs-template|stale|snapping|loading|done|error
   const [result, setResult] = useState(null);
-  const [deltas, setDeltas] = useState(null);
   const [progress, setProgress] = useState(null); // {phase:'snapping'|'fetching', done, total}
+  const [manualBusy, setManualBusy] = useState(false); // progress bar shows only for manual refreshes
+  const [hasRecord, setHasRecord] = useState(false); // a snapped template exists (retry = refetch, not re-pick)
   const [error, setError] = useState(null);
   const [updatedAt, setUpdatedAt] = useState(null);
   const recordRef = useRef(null);
@@ -34,6 +35,7 @@ export default function useArtStats(art, open) {
     runningRef.current = true;
     const controller = new AbortController();
     abortRef.current = controller;
+    setManualBusy(manual);
     setStatus("loading");
     setError(null);
     setProgress({ phase: "fetching", done: 0, total: 0 });
@@ -44,13 +46,7 @@ export default function useArtStats(art, open) {
         onProgress: (done, total) => setProgress({ phase: "fetching", done, total }),
       });
       if (controller.signal.aborted) return;
-      const { deltas: daily } = recordDaily(geometryKeyOf(art), {
-        algorithm: record.algorithm,
-        paletteVersion: record.paletteVersion,
-        counts: stats,
-      });
       setResult(stats);
-      setDeltas(daily);
       setUpdatedAt(Date.now());
       lastDoneRef.current = Date.now();
       setStatus("done");
@@ -60,8 +56,11 @@ export default function useArtStats(art, open) {
       setError(err?.message || "Stats could not be loaded.");
       setStatus("error");
     } finally {
-      if (abortRef.current === controller) abortRef.current = null;
-      runningRef.current = false;
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        runningRef.current = false;
+        if (manual) setManualBusy(false);
+      }
     }
   }, [art]);
 
@@ -72,8 +71,8 @@ export default function useArtStats(art, open) {
     abortCurrent();
     // eslint-disable-next-line react-hooks/set-state-in-effect -- opening/switching the panel resets its one-shot stats state
     setResult(null);
-    setDeltas(null);
     setError(null);
+    setHasRecord(false);
     recordRef.current = null;
     (async () => {
       const record = await getSnapped(art);
@@ -83,6 +82,7 @@ export default function useArtStats(art, open) {
         return;
       }
       recordRef.current = record;
+      setHasRecord(true);
       if (isStaleRecord(record)) {
         setStatus("stale");
         return;
@@ -159,6 +159,7 @@ export default function useArtStats(art, open) {
       });
       if (controller.signal.aborted) return;
       recordRef.current = record;
+      setHasRecord(true);
       runningRef.current = false;
       await compute(record, { manual: true });
     } catch (err) {
@@ -172,5 +173,5 @@ export default function useArtStats(art, open) {
     }
   }, [art, abortCurrent, compute]);
 
-  return { status, result, deltas, progress, error, updatedAt, refresh, useStale, chooseFile, isStale: status === "stale" };
+  return { status, result, progress, manualBusy, hasRecord, error, updatedAt, refresh, useStale, chooseFile };
 }
