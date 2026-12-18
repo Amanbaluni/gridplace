@@ -9,7 +9,7 @@
 // permanent origin (custom domain), at which point both are tightened
 // together (tests/security.mjs pins them against each other).
 
-export const STATS_CONNECT_SRC = "https://*.workers.dev";
+export const STATS_CONNECT_SRC = "https://gridplace-tile-proxy.gridplace-stats.workers.dev";
 
 const envOrigin = (import.meta.env?.VITE_STATS_ORIGIN ?? "").replace(/\/+$/, "");
 const isDev = import.meta.env?.DEV === true;
