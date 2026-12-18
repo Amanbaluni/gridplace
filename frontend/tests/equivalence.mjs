@@ -13,14 +13,19 @@
 // L-12 (2026-12-16): collage deals its seeded random sizes in id order now, so the same seed gives
 // the same collage regardless of the caller's art order (the legacy copy deals in input order).
 // Collage is therefore also compared by invariants (same arts, inside the board, no overlaps,
-// shapes kept) plus its determinism; grid and sorted stay byte-identical.
+// shapes kept) plus its determinism.
 //
 // Locked free layout: drag/resize/add no longer push or shrink neighbours — the handled art
 // alone moves (shrinking to fit a nearby gap, or not at all), and an incremental reconcile may
 // now refuse to squeeze a newcomer in (falling back to a full pack only as a safety net). Those
 // operations are compared by invariants plus the lock itself: every art but the handled one
-// keeps the exact rect it had in the input tree. Scratch reconcile (the packer), tidy, refit
-// and grid/sorted stay byte-identical.
+// keeps the exact rect it had in the input tree. Scratch reconcile (the packer), tidy and refit
+// stay byte-identical.
+//
+// Tight arrangements: grid and sorted are now one gutter-free justified-row packing (and collage
+// bleeds edge to edge), so all three arrangements diverge from the legacy copy on purpose and are
+// compared by invariants plus the tight-pack contract (flush neighbours, block reaching the board
+// edges in at least one dimension).
 //
 //   npm run test:equivalence              # default cases, runs in `npm test`
 //   EQUIV_CASES=5000 node tests/equivalence.mjs
@@ -36,7 +41,6 @@ import { reconcile as currentReconcile } from "../src/board/model/layout/reconci
 import * as legacy from "./legacy/layout.js";
 import * as currentArrangements from "../src/board/model/layout/arrangements.js";
 const current = { ...currentTrees, ...currentMove, ...currentRefit, reconcile: currentReconcile };
-import * as legacyArrangements from "./legacy/arrangements.js";
 
 const EPS = 1e-9;                    // absolute/relative tolerance for every number compared
 // The first 12 cases walk the whole 1-120 art range; extra cases pick random counts. The default is
@@ -209,8 +213,9 @@ function lockedProblems(inputTree, actual, draggedId) {
   return problems;
 }
 
-// Arrangements return fraction rects (a Map), not trees: same invariants, on the map directly.
-function arrangementProblems(rects, ratio, aspects) {
+// Arrangements return fraction rects (a Map), not trees: same invariants, on the map directly,
+// plus the tight-pack contract for the mode (see the header).
+function arrangementProblems(rects, ratio, aspects, mode) {
   const problems = [];
   if (!rects.size) return ["no rects"];
   for (const [id, r] of rects) {
@@ -228,6 +233,29 @@ function arrangementProblems(rects, ratio, aspects) {
         problems.push(`${p.id} overlaps ${q.id}`);
       }
     }
+  }
+  // Tight pack: the block must reach the board edges in at least one dimension.
+  const minX = Math.min(...boxes.map((b) => b.x)), maxX = Math.max(...boxes.map((b) => b.x + b.w));
+  const minY = Math.min(...boxes.map((b) => b.y)), maxY = Math.max(...boxes.map((b) => b.y + b.h));
+  const fullW = Math.abs(minX) <= 1e-6 && Math.abs(maxX - ratio) <= 1e-6;
+  const fullH = Math.abs(minY) <= 1e-6 && Math.abs(maxY - 1) <= 1e-6;
+  if (!fullW && !fullH) problems.push(`not tight: block ${minX}..${maxX} x ${minY}..${maxY} fills neither dimension`);
+  // Justified rows (grid/sorted) must also sit flush: no horizontal gaps, no vertical gaps.
+  if (mode === "grid" || mode === "sorted") {
+    const rows = [];
+    for (const b of [...boxes].sort((p, q) => p.y - q.y || p.x - q.x)) {
+      const row = rows[rows.length - 1];
+      if (row && Math.abs(b.y - row.y) <= 1e-6) row.items.push(b);
+      else rows.push({ y: b.y, h: b.h, items: [b] });
+    }
+    rows.forEach((row, i) => {
+      row.items.sort((p, q) => p.x - q.x);
+      for (let k = 1; k < row.items.length; k++) {
+        const gap = row.items[k].x - (row.items[k - 1].x + row.items[k - 1].w);
+        if (Math.abs(gap) > 1e-6) problems.push(`row ${i} has a ${gap} gap before ${row.items[k].id}`);
+      }
+      if (i > 0 && Math.abs(row.y - (rows[i - 1].y + rows[i - 1].h)) > 1e-6) problems.push(`row ${i} is not flush with row ${i - 1}`);
+    });
   }
   return problems;
 }
@@ -359,26 +387,20 @@ for (let i = 0; i < CASES && !failures.length; i++) {
   if (!check(`tidyTree(${n} arts, r=${ratio})`, inputs(), legacy.tidyTree(arts, ratio), current.tidyTree(arts, ratio))) break;
 
   // arrange: the three computed arrangements, with every sort key and two seeds for collage.
-  // Collage is invariant-compared only (see the header: its seed dealing changed on purpose).
+  // All three diverge from the legacy copy on purpose (see the header) and are invariant-compared.
   for (const mode of ["grid", "sorted", "collage"]) {
     const sortBy = ["name", "newest", "size"][i % 3];
     const seed = 1 + (i % 7);
     const arrangeInputs = { ...inputs(), mode, sortBy, seed };
     const label = `arrange(${mode}, ${n} arts, r=${ratio}, seed=${seed}, ${sortBy})`;
-    if (mode === "collage") {
-      operations++;
-      const actual = currentArrangements.arrange(mode, arts, ratio, seed, sortBy);
-      const problems = arrangementProblems(actual, ratio, aspects);
-      if ([...actual.keys()].sort().join() !== arts.map((a) => a._id).sort().join()) problems.push("arranged art set differs");
-      if (problems.length) {
-        failures.push(`\nDIVERGED: ${label}\n  ${problems[0]}\n  seed: ${seedUsed}, case: ${cases}, operation: ${operations}\n  inputs: ${JSON.stringify(plain(arrangeInputs))}\n`);
-        break;
-      }
-      continue;
+    operations++;
+    const actual = currentArrangements.arrange(mode, arts, ratio, seed, sortBy);
+    const problems = arrangementProblems(actual, ratio, aspects, mode);
+    if ([...actual.keys()].sort().join() !== arts.map((a) => a._id).sort().join()) problems.push("arranged art set differs");
+    if (problems.length) {
+      failures.push(`\nDIVERGED: ${label}\n  ${problems[0]}\n  seed: ${seedUsed}, case: ${cases}, operation: ${operations}\n  inputs: ${JSON.stringify(plain(arrangeInputs))}\n`);
+      break;
     }
-    if (!check(label, arrangeInputs,
-      legacyArrangements.arrange(mode, arts, ratio, seed, sortBy),
-      currentArrangements.arrange(mode, arts, ratio, seed, sortBy))) break;
   }
 }
 

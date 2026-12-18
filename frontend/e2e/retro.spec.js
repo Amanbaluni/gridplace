@@ -219,7 +219,7 @@ test("tooltips still work in retro (the sheet did not steal [data-tip]::after)",
   expect(errors).toEqual([]);
 });
 
-test("panel is 340x340 and every target is >=44px at 320x640 and 844x390 with VT323", async ({ page }) => {
+test("panel is 340x340 unscaled, then scales as one square at 320x640 and 844x390 with VT323", async ({ page }) => {
   const errors = watchErrors(page);
   await openBoard(page);
   await setTheme(page, "retro", "dark");
@@ -229,7 +229,9 @@ test("panel is 340x340 and every target is >=44px at 320x640 and 844x390 with VT
   expect(Math.abs(panelBox.width - 340), "panel is 340px wide at desktop width").toBeLessThanOrEqual(0.5);
   expect(Math.abs(panelBox.height - 340), "panel is 340px tall at desktop height").toBeLessThanOrEqual(0.5);
 
-  const smallTargets = () => panel.evaluate((root) => [...root.querySelectorAll("button")]
+  // Targets under `min` px. Unscaled the panel keeps the 44px rule (min 43.5); once the whole
+  // panel scales down, targets shrink with it and the floor is WCAG 2.5.8's 24px (min 23.5).
+  const smallTargets = (min) => panel.evaluate((root, floor) => [...root.querySelectorAll("button")]
     .filter((el) => {
       const strip = el.closest(".tp-strip");
       return el.getBoundingClientRect().width > 0 && (!strip || getComputedStyle(strip).display !== "none");
@@ -238,7 +240,7 @@ test("panel is 340x340 and every target is >=44px at 320x640 and 844x390 with VT
       const r = el.getBoundingClientRect();
       return { id: el.getAttribute("data-testid"), width: r.width, height: r.height };
     })
-    .filter((b) => b.width < 43.5 || b.height < 43.5));
+    .filter((b) => b.width < floor || b.height < floor), min);
 
   const fonts = await page.evaluate(async () => {
     await document.fonts.load('14px VT323');
@@ -254,18 +256,24 @@ test("panel is 340x340 and every target is >=44px at 320x640 and 844x390 with VT
   expect(fonts.pressStart, "Press Start 2P is loaded").toBe(true);
   expect(fonts.cellFamily, "tp-cell labels are VT323 (the documented 320px deviation, not Press Start)").toContain("VT323");
   expect(fonts.modeFamily, "arrangement tiles are Press Start 2P").toContain("Press Start 2P");
-  expect(await smallTargets(), "no panel target under 44px at desktop size").toEqual([]);
+  expect(await smallTargets(43.5), "no panel target under 44px at desktop size").toEqual([]);
 
   await page.setViewportSize({ width: 320, height: 640 });
   await expect.poll(async () => (await panel.boundingBox()).width).toBeLessThanOrEqual(296.5);
-  expect(await smallTargets(), "no panel target under 44px at 320x640").toEqual([]);
+  const narrowBox = await panel.boundingBox();
+  expect(Math.abs(narrowBox.width - narrowBox.height), "the panel stays square at 320x640").toBeLessThanOrEqual(1.5);
+  expect(narrowBox.x, "the panel starts inside the 320px window").toBeGreaterThanOrEqual(0);
+  expect(narrowBox.x + narrowBox.width, "the panel ends inside the 320px window").toBeLessThanOrEqual(320);
+  expect(await smallTargets(23.5), "no scaled target under 24px at 320x640").toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no horizontal overflow at 320px").toBe(true);
 
   await page.setViewportSize({ width: 844, height: 390 });
-  await expect.poll(async () => Math.abs((await panel.boundingBox()).width - 340)).toBeLessThanOrEqual(0.5);
+  // Slot above the handle: 390 - 40 = 350px, minus the 12px breathing gap: a 338px square.
+  await expect.poll(async () => Math.abs((await panel.boundingBox()).width - 338)).toBeLessThanOrEqual(1.5);
   const shortBox = await panel.boundingBox();
-  expect(shortBox.height, "the short landscape window caps and scrolls the panel instead of crushing targets").toBeLessThanOrEqual(390 - 96 + 0.5);
-  expect(await smallTargets(), "no panel target under 44px at 844x390").toEqual([]);
+  expect(Math.abs(shortBox.width - shortBox.height), "the panel stays square at 844x390").toBeLessThanOrEqual(1.5);
+  expect(shortBox.y, "the breathing gap stays above the panel at 844x390").toBeGreaterThanOrEqual(11);
+  expect(await smallTargets(23.5), "no scaled target under 24px at 844x390").toEqual([]);
   expect(errors).toEqual([]);
 });
 

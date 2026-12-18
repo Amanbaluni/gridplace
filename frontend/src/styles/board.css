@@ -220,15 +220,24 @@
    it slides and fades with transform/opacity only. There is no hover reveal and no hide pause:
    the panel stays open until the handle, Esc/Back, a board press, or the keyboard moving to
    the board closes it. */
-.tools-wrap { position: static; }
-.tools-panel {
+/* The fit wrapper is the panel's fixed 340x340 design box: it owns the position above the
+   handle and the window-fit scale (--tools-scale, written by usePanelFit). The panel inside
+   keeps its own dock animation; the two transforms compose. Scaling the wrapper scales every
+   border, font and icon inside it together, so a window smaller than the panel shrinks the
+   panel as one shape — it never reflows, scrolls, or pushes the handle. */
+.tools-fit {
   position: absolute; left: 50%; bottom: calc(40px + env(safe-area-inset-bottom)); z-index: 6;
-  box-sizing: border-box; width: min(340px, calc(100vw - 24px)); height: 340px; padding: 10px;
+  width: 340px; height: 340px; pointer-events: none;
+  transform: translateX(-50%) scale(var(--tools-scale, 1)); transform-origin: 50% 100%;
+}
+.tools-panel {
+  position: absolute; inset: 0;
+  box-sizing: border-box; padding: 10px;
   display: grid; grid-template-rows: 72px minmax(0, 1fr) 56px; gap: 8px;
   background: var(--surface); border: 1.5px solid var(--line-strong);
   border-radius: var(--r-card); box-shadow: var(--shadow);
   opacity: 0; visibility: hidden; pointer-events: none;
-  transform: translate(-50%, 12px) scale(0.985); transform-origin: 50% calc(100% + 56px);
+  transform: translateY(12px) scale(0.985); transform-origin: 50% 100%;
   transition: transform var(--m-dock) var(--ease), opacity var(--m-dock) var(--ease),
               visibility 0s var(--m-dock);
 }
@@ -236,30 +245,15 @@
    inert/aria-hidden on the wrapper; CSS must not re-derive it from data-first-run, or an empty
    board (and the theme popover) would show a panel the wrapper has taken out of the tree. */
 .tools-wrap.is-shown .tools-panel {
-  transform: translate(-50%, 0) scale(1); opacity: 1; visibility: visible; pointer-events: auto;
+  transform: translateY(0) scale(1); opacity: 1; visibility: visible; pointer-events: auto;
   transition: transform var(--m-dock) var(--ease), opacity var(--m-dock) var(--ease), visibility 0s;
 }
 .handle-zone.theme-open .tools-panel {   /* last, so it beats the shown rules */
-  transform: translate(-50%, 12px) scale(0.985); opacity: 0; visibility: hidden; pointer-events: none;
+  transform: translateY(12px) scale(0.985); opacity: 0; visibility: hidden; pointer-events: none;
 }
 /* the bar is the way in and the way out: while the panel is open it reads as pressed */
 .handle-zone.shown .handle-bar { background: var(--accent); }
-@media (hover: none) { .tools-panel { bottom: calc(72px + env(safe-area-inset-bottom)); } }
-/* narrow phones: keep the labels, tighten the top band only */
-@media (max-width: 360px) {
-  .tp-cell { gap: 6px; font-size: 12px; }
-  .tp-add { font-size: 12.5px; } .tp-add .ic { width: 20px; height: 20px; }
-}
-/* landscape phones / very short windows: band 1 and the foot stay pinned (flex:none logic via the
-   fixed grid rows) and only band 2 scrolls, so focusing Compare can never scroll Add/Arts/Files
-   out of sight — the whole panel scrolling did exactly that. 44px targets never shrink. */
-@media (max-height: 430px) {
-  .tools-panel { height: auto; max-height: calc(100dvh - 96px); overflow: hidden;
-    grid-template-rows: 72px minmax(0, 1fr) 56px; }
-  .tp-group { overflow-y: auto; grid-template-rows: auto 44px; }
-  .tp-quartet { grid-template-rows: repeat(2, minmax(44px, 1fr)); }
-  .tp-mode { min-height: 44px; }
-}
+@media (hover: none) { .tools-fit { bottom: calc(72px + env(safe-area-inset-bottom)); } }
 /* The focus ring is drawn inside the panel: an outside ring would cross the panel edge. */
 .tools-panel :focus-visible { outline-offset: -3px; }
 

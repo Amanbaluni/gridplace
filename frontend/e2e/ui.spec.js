@@ -140,7 +140,8 @@ test("the rail, tools panel and drawer do not overlap at 390px", async ({ page }
   expect(errors).toEqual([]);
 });
 
-// Phase 7 — the handle's tools: one 340x340 panel at every width, opened and closed by clicking
+// Phase 7 — the handle's tools: one 340x340 panel (scaled as a single square when the window
+// is smaller than the panel plus its 12px breathing gap), opened and closed by clicking
 // the handle. Three bands (create 72, layout 1fr, footer 56); the layout band is one frame: four
 // arrangement tiles plus the chosen arrangement's own setting strip joined to its tile by the 2px
 // connector. Band arithmetic: content 340 - 3 border - 20 padding = 317; layout band
@@ -256,7 +257,8 @@ test("the panel is centred and never overflows the window at 1280, 390 and 320",
     expect(right, `${mode} panel: ends inside the screen`).toBeGreaterThanOrEqual(0);
   }
 
-  // The same panel on a phone: capped at min(340px, 100vw - 24px), still 340 tall, still centred.
+  // The same panel on a phone: one square scaled to min(340px, 100vw - 24px) in both axes
+  // (340 at 390 wide, 296 at 320), still centred and inside the window.
   for (const size of [PHONE, SMALL]) {
     await page.setViewportSize(size);
     await revealPanel(page);
@@ -267,9 +269,11 @@ test("the panel is centred and never overflows the window at 1280, 390 and 320",
       .toBeLessThanOrEqual(1);
     expect(left, `panel at ${size.width}px starts inside the screen`).toBeGreaterThanOrEqual(0);
     expect(right, `panel at ${size.width}px ends inside the screen`).toBeGreaterThanOrEqual(0);
-    expect(Math.abs(panel.width - Math.min(340, size.width - 24)),
-      `panel at ${size.width}px is ${Math.min(340, size.width - 24)}px wide (${panel.width})`).toBeLessThanOrEqual(1);
-    expect(Math.abs(panel.height - 340), `panel at ${size.width}px is 340px tall (${panel.height})`).toBeLessThanOrEqual(1);
+    const expected = Math.min(340, size.width - 24);
+    expect(Math.abs(panel.width - expected),
+      `panel at ${size.width}px is ${expected}px wide (${panel.width})`).toBeLessThanOrEqual(1.5);
+    expect(Math.abs(panel.height - expected), `panel at ${size.width}px is ${expected}px tall (${panel.height})`).toBeLessThanOrEqual(1.5);
+    expect(Math.abs(panel.width - panel.height), `panel at ${size.width}px stays square`).toBeLessThanOrEqual(1.5);
     expect(panel.top, `panel at ${size.width}px starts below the top edge`).toBeGreaterThanOrEqual(0);
     expect(panel.bottom, `panel at ${size.width}px ends above the bottom edge`).toBeLessThanOrEqual(size.height);
   }
@@ -487,7 +491,7 @@ test("the handle stays visible while the panel is open and one click closes it",
   expect(errors).toEqual([]);
 });
 
-test("the panel fits 320x640 and landscape 844x390 with no target under 44px", async ({ page }) => {
+test("the panel fits 320x640 and landscape 844x390 scaled as one square, targets scaled with it", async ({ page }) => {
   const errors = watchErrors(page);
   await openBoard(page);
 
@@ -499,11 +503,15 @@ test("the panel fits 320x640 and landscape 844x390 with no target under 44px", a
     expect(p.panel.right, `panel inside ${size.width}x${size.height} on the right`).toBeLessThanOrEqual(size.width + 0.5);
     expect(p.panel.top, `panel inside ${size.width}x${size.height} at the top`).toBeGreaterThanOrEqual(0);
     expect(p.panel.bottom, `panel inside ${size.width}x${size.height} at the bottom`).toBeLessThanOrEqual(size.height + 0.5);
+    expect(Math.abs(p.panel.width - p.panel.height), `panel stays square at ${size.width}x${size.height}`).toBeLessThanOrEqual(1.5);
+    // Targets shrink with the panel: 44px at scale 1 becomes 44*scale, never below 24px here.
+    const scale = p.panel.width / 340;
+    const floor = Math.max(23.5, 44 * scale - 0.5);
     for (const c of p.controls) {
-      expect(c.width, `${size.width}x${size.height}: ${c.testid ?? c.name} at least 44px wide (${c.width})`)
-        .toBeGreaterThanOrEqual(43.5);
-      expect(c.height, `${size.width}x${size.height}: ${c.testid ?? c.name} at least 44px tall (${c.height})`)
-        .toBeGreaterThanOrEqual(43.5);
+      expect(c.width, `${size.width}x${size.height}: ${c.testid ?? c.name} at least ${floor}px wide (${c.width})`)
+        .toBeGreaterThanOrEqual(floor);
+      expect(c.height, `${size.width}x${size.height}: ${c.testid ?? c.name} at least ${floor}px tall (${c.height})`)
+        .toBeGreaterThanOrEqual(floor);
     }
   }
   expect(errors).toEqual([]);

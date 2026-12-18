@@ -32,53 +32,107 @@ function mulberry32(seed) {
   };
 }
 
-// ---------- 1. grid ----------
-// Equal cells in rows and columns; the number of columns that lets the arts be biggest wins.
-// Every art is centred in its cell and a short last row is centred too, so it stays symmetrical.
-function gridLayout(items, W) {
-  const n = items.length;
+// ---------- 1/2. grid & sorted: tight justified rows ----------
+// Both arrangements are the same packing in different orders: arts flow left to right in rows,
+// every art in a row shares the row's height, and each row is resolved to the exact height that
+// makes it span the full board width (h = W / sum of aspects). So neighbours sit flush against
+// each other — no margins, no gutters — and rows stack flush too. Nothing is cropped or stretched:
+// a row's height only ever scales its arts' widths by the same factor.
+//
+// Row breaks are chosen for balance, not just fill. With arts of very different shapes, a
+// coverage-only search can strand a few arts in one huge row and cram the rest into slivers —
+// rows differing many-fold in height (one art spanning the board's height while another row is
+// a ribbon). So for every possible row count a dynamic program partitions the ordered arts into
+// contiguous rows whose aspect sums are as equal as possible (minimising the sum of squares):
+// equal sums mean equal row heights, so no row dwarfs another. Each count is then scored by
+// coverage / height-spread (coverage = the fraction of the board the scaled block fills, spread
+// = tallest/shortest row height) and the best score wins. The ratio keeps a single-row strip
+// (spread 1, but little coverage) and a coverage-maximal sliver-fest (full coverage, huge
+// spread) from winning by default: a partition must earn its unevenness with fill, and its fill
+// with evenness. Arts are capped at 100 on a board, so the all-counts DP is cheap.
+function justifiedRows(items, W) {
   const out = new Map();
+  const n = items.length;
   if (!n) return out;
-  const M = 0.035, G = 0.014;
 
-  let best = null;
-  for (let cols = 1; cols <= n; cols++) {
-    const rows = Math.ceil(n / cols);
-    const cw = (W - 2 * M - (cols - 1) * G) / cols;
-    const ch = (H - 2 * M - (rows - 1) * G) / rows;
-    if (cw <= 0 || ch <= 0) continue;
-    let score = 0;
-    for (const it of items) {
-      const w = Math.min(cw, ch * it.a);
-      score += w * (w / it.a);
+  const prefix = new Float64Array(n + 1);
+  for (let i = 0; i < n; i++) prefix[i + 1] = prefix[i] + items[i].a;
+
+  // dp[k][i] = least sum of squared row-aspect-sums for the first i arts in k rows; cuts[k][i]
+  // is where row k starts. One pass builds every row count.
+  const cuts = [null];
+  const candidates = [];
+  let prev = new Float64Array(n + 1).fill(Infinity);
+  prev[0] = 0;
+  for (let k = 1; k <= n; k++) {
+    const cur = new Float64Array(n + 1).fill(Infinity);
+    const cut = new Int32Array(n + 1);
+    for (let i = k; i <= n; i++) {
+      let bestCost = Infinity, bestJ = k - 1;
+      for (let j = k - 1; j < i; j++) {
+        if (!Number.isFinite(prev[j])) continue;
+        const sum = prefix[i] - prefix[j];
+        const cost = prev[j] + sum * sum;
+        if (cost < bestCost - 1e-12) { bestCost = cost; bestJ = j; }
+      }
+      cur[i] = bestCost;
+      cut[i] = bestJ;
     }
-    if (!best || score > best.score + EPS) best = { cols, rows, cw, ch, score };
+    cuts.push(cut);
+    prev = cur;
+
+    // Metrics for this row count, by walking its partition back.
+    const heights = [];
+    for (let row = k, i = n; row >= 1; row--) {
+      const j = cuts[row][i];
+      heights.push(W / (prefix[i] - prefix[j]));
+      i = j;
+    }
+    const total = heights.reduce((h, x) => h + x, 0);
+    const coverage = total <= H ? total / H : H / total;
+    const spread = Math.max(...heights) / Math.min(...heights);
+    candidates.push({ rowsCount: k, total, coverage, spread, score: coverage / spread });
   }
 
-  // A board narrower than its own margins has no grid that fits; nothing is better than a throw
-  // during render.
-  if (!best) return out;
+  let pick = candidates[0];
+  for (const c of candidates) {
+    if (c.score > pick.score + 1e-12 ||
+      (Math.abs(c.score - pick.score) <= 1e-12 && c.coverage > pick.coverage + EPS)) pick = c;
+  }
 
-  const { cols, rows, cw, ch } = best;
-  items.forEach((it, i) => {
-    const row = Math.floor(i / cols), col = i % cols;
-    const inRow = row === rows - 1 ? n - row * cols : cols;
-    const x0 = M + ((cols - inRow) * (cw + G)) / 2;     // centres a short last row
-    const w = Math.min(cw, ch * it.a), h = w / it.a;
-    out.set(it.id, {
-      x: x0 + col * (cw + G) + (cw - w) / 2,
-      y: M + row * (ch + G) + (ch - h) / 2,
-      w, h,
-    });
-  });
+  const rows = [];
+  for (let row = pick.rowsCount, i = n; row >= 1; row--) {
+    const j = cuts[row][i];
+    rows.push({ start: j, end: i, sum: prefix[i] - prefix[j] });
+    i = j;
+  }
+  rows.reverse();
+  const best = { rows, total: pick.total };
+
+  // Scale the whole block down only when it is taller than the board, then centre it; a block
+  // that fits already spans the full width and is centred vertically.
+  const s = Math.min(1, H / best.total);
+  const blockW = W * s;
+  let y = (H - best.total * s) / 2;
+  for (const row of best.rows) {
+    const h = (W / row.sum) * s;
+    let x = (W - blockW) / 2;
+    for (let i = row.start; i < row.end; i++) {
+      const w = items[i].a * h;
+      out.set(items[i].id, { x, y, w, h });
+      x += w;
+    }
+    y += h;
+  }
   return toFractions(out, W);
 }
 
-// ---------- 2. sorted: a gallery ----------
-// Arts in the order you choose (A-Z, newest first, or biggest first), flowing left to right in
-// even rows like a photo library: every art in a row has the same height and each row runs the
-// full width, so there is no ragged edge and no wasted space. Nothing is cropped or stretched.
-// The row height is the biggest one that still lets every row fit on the board.
+// Grid is the justified rows in the order the arts were added.
+function gridLayout(items, W) {
+  return justifiedRows(items, W);
+}
+
+// Sorted is the same packing in the chosen order (A-Z, newest first, or biggest first).
 export const SORT_KEYS = ["name", "newest", "size"];
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
@@ -89,54 +143,7 @@ const COMPARE = {
 };
 
 function sortedLayout(items, W, key = "name") {
-  const n = items.length;
-  if (!n) return new Map();
-  const G = 0.014, SIDE = 0.035, TOP = 0.085, BOTTOM = 0.035;   // TOP leaves room for the sort chip
-  const availW = W - 2 * SIDE, availH = H - TOP - BOTTOM;
-  const list = [...items].sort(COMPARE[key] ?? COMPARE.name);
-
-  // Lays the arts out with a target row height; every row is then scaled to span the full width.
-  const flow = (target) => {
-    const rows = [];
-    let row = null;
-    for (const it of list) {
-      const w = it.a * target;
-      if (!row || row.w + G + w > availW) {
-        row = { items: [], w: -G };
-        rows.push(row);
-      }
-      row.items.push(it);
-      row.w += G + w;
-    }
-    rows.forEach((r, i) => {
-      const gaps = (r.items.length - 1) * G;
-      const sum = r.items.reduce((total, it) => total + it.a, 0);
-      const fit = Math.min((availW - gaps) / sum, availH);   // the height at which this row spans the width (few arts: capped to the board)
-      // a short last row isn't stretched wider than its neighbours, it stays centred instead
-      r.h = i === rows.length - 1 && rows.length > 1 ? Math.min(fit, rows[i - 1].h) : fit;
-      r.width = sum * r.h + gaps;
-    });
-    return { rows, height: rows.reduce((total, r) => total + r.h, 0) + (rows.length - 1) * G };
-  };
-
-  let lo = 0, hi = availH * 2, best = flow(1e-3);
-  for (let i = 0; i < 40; i++) {
-    const mid = (lo + hi) / 2;
-    const f = flow(mid);
-    if (f.height <= availH) { lo = mid; best = f; } else hi = mid;
-  }
-
-  const out = new Map();
-  let y = TOP + (availH - best.height) / 2;
-  for (const row of best.rows) {
-    let x = (W - row.width) / 2;
-    for (const it of row.items) {
-      out.set(it.id, { x, y, w: it.a * row.h, h: row.h });
-      x += it.a * row.h + G;
-    }
-    y += row.h + G;
-  }
-  return toFractions(out, W);
+  return justifiedRows([...items].sort(COMPARE[key] ?? COMPARE.name), W);
 }
 
 // ---------- 3. collage ----------
@@ -249,7 +256,6 @@ function collageLayout(items, W, seed = 1) {
   // random sizes are dealt in id order: the same seed must give the same collage no matter what
   // order the caller listed the arts in (reconcile/import do not guarantee one).
   const rand = mulberry32((seed >>> 0) * 2654435761 + n);
-  const GAP = 0.004;
 
   // random size for each art (area 0.4x to 2.2x), the big ones are placed first so they sit in the middle
   const byId = [...items].sort((p, q) => (p.id < q.id ? -1 : p.id > q.id ? 1 : 0));
@@ -282,16 +288,13 @@ function collageLayout(items, W, seed = 1) {
     x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y);
     x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h);
   }
-  const M = 0.02;
-  const s = Math.min((W - 2 * M) / (x1 - x0), (H - 2 * M) / (y1 - y0));
+  // Scale edge to edge with no margin and no shrink between neighbours: the clump's bounding
+  // box fills the board in one dimension and is centred in the other.
+  const s = Math.min(W / (x1 - x0), H / (y1 - y0));
   const ox = W / 2 - ((x0 + x1) / 2) * s, oy = H / 2 - ((y0 + y1) / 2) * s;
   const out = new Map();
   for (const [id, b] of boxes) {
-    // shrink each art a hair around its centre: that is the visible gap between neighbours
-    const w = b.w * s, h = b.h * s;
-    const g = Math.min(GAP, w * 0.2, h * 0.2);
-    const nw = w - g, nh = h - g * (h / w);
-    out.set(id, { x: b.x * s + ox + (w - nw) / 2, y: b.y * s + oy + (h - nh) / 2, w: nw, h: nh });
+    out.set(id, { x: b.x * s + ox, y: b.y * s + oy, w: b.w * s, h: b.h * s });
   }
   return toFractions(out, W);
 }

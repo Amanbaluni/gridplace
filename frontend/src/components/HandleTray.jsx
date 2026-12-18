@@ -3,7 +3,11 @@
 // arrangements with the selected one's own setting strip joined beneath it), and history
 // (Undo / Compare). Click only — nothing here folds away on hover, blur or a dialog opening;
 // BoardPage closes it on the handle, Esc/Back, a board press, or the keyboard moving away.
+// Below full size the whole panel scales as one unit to fit the window (see usePanelFit);
+// the design box itself never changes.
+import { useRef } from "react";
 import { FitIcon, FolderIcon, LayersIcon, PlusIcon, SeedIcon, TidyIcon, UndoIcon } from "./Icons.jsx";
+import { usePanelFit } from "../hooks/usePanelFit.js";
 
 // Display order in the panel (free/grid in column 1, sorted/collage in column 2, which is
 // what the connector's left: 25% / 75% positions follow). MODE_IDS stays the keyboard order.
@@ -43,8 +47,11 @@ export default function HandleTray({
     : "Tidy up: pack every art tightly";
   const undoAria = undoStep ? `Undo ${undoStep.label}${undoHidden ? " (free layout)" : ""}` : "Undo";
 
+  const fitRef = useRef(null);
+  usePanelFit(fitRef);
+
   return (
-    <div className={`tools-wrap${shown ? " is-shown" : ""}`} inert={!shown} aria-hidden={!shown}>
+    <div ref={fitRef} className={`tools-wrap tools-fit${shown ? " is-shown" : ""}`} inert={!shown} aria-hidden={!shown}>
       <nav className="tools-panel" id="tools-panel" data-testid="tools-panel" data-arr={mode}
            aria-label="Board tools" onClick={onToolsClick}>
 

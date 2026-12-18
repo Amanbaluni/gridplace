@@ -13,6 +13,7 @@ import { findShrunkSpot, insert } from "../src/board/model/layout/packing.js";
 import { pickTracked } from "../src/utils/changeTracker.js";
 import { planAdditions } from "../src/utils/artDuplicates.js";
 import { parseBoardFile, createBoardFile } from "../src/services/boardFile.js";
+import { PANEL_GAP, PANEL_SIZE, fitPanelScale } from "../src/utils/panelFit.js";
 
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
@@ -35,6 +36,44 @@ function check(label, rects, arts, W){
   ok(overlaps===0,label+" overlaps"); ok(outside===0,label+" outside"); ok(aspectBad===0,label+" aspect"); ok(missing===0,label+" missing");
   return cover;
 }
+// Tight-pack contract for the automatic arrangements: no gaps between neighbours, and the
+// packed block reaches the board edges in at least one dimension (full width, or full height
+// after the uniform scale-down). Justified rows additionally stack with no vertical gap.
+function tightProblems(rects, W, mode){
+  const boxes=[...rects.entries()].map(([id,r])=>({id,x:r.x*W,y:r.y,w:r.w*W,h:r.h}));
+  const T=1e-6, problems=[];
+  const minX=Math.min(...boxes.map(b=>b.x)), maxX=Math.max(...boxes.map(b=>b.x+b.w));
+  const minY=Math.min(...boxes.map(b=>b.y)), maxY=Math.max(...boxes.map(b=>b.y+b.h));
+  const fullW=Math.abs(minX)<1e-6&&Math.abs(maxX-W)<1e-6, fullH=Math.abs(minY)<1e-6&&Math.abs(maxY-1)<1e-6;
+  if(!fullW&&!fullH) problems.push(`block fills neither width (${minX}..${maxX} of ${W}) nor height (${minY}..${maxY} of 1)`);
+  if(mode!=="collage"){
+    const rows=[];
+    for(const b of [...boxes].sort((p,q)=>p.y-q.y||p.x-q.x)){
+      const row=rows[rows.length-1];
+      if(row&&Math.abs(b.y-row.y)<=T) row.items.push(b); else rows.push({y:b.y,h:b.h,items:[b]});
+    }
+    rows.forEach((row,i)=>{
+      row.items.sort((p,q)=>p.x-q.x);
+      for(let k=1;k<row.items.length;k++){const gap=row.items[k].x-(row.items[k-1].x+row.items[k-1].w); if(Math.abs(gap)>1e-6) problems.push(`row ${i} gap ${gap} before ${row.items[k].id}`);}
+      if(i>0){const gap=row.y-(rows[i-1].y+rows[i-1].h); if(Math.abs(gap)>1e-6) problems.push(`vertical gap ${gap} above row ${i}`);}
+    });
+  }
+  return problems;
+}
+
+console.log("== panel fit (tools panel scaling) ==");
+{
+  const near=(a,b)=>Math.abs(a-b)<=1e-9;
+  ok(PANEL_SIZE===340&&PANEL_GAP===12,"panel design size and breathing gap");
+  ok(fitPanelScale(1280,760)===1,"full-size window keeps the panel unscaled");
+  ok(near(fitPanelScale(364,760),1),"exactly 340+2 gaps wide still fits unscaled");
+  ok(near(fitPanelScale(320,760),(320-24)/340),"narrow window scales by width");
+  ok(near(fitPanelScale(1280,352),(352-12)/340),"short window scales by available height");
+  ok(near(fitPanelScale(320,352),Math.min((320-24)/340,(352-12)/340)),"both axes tight: the smaller wins");
+  ok(fitPanelScale(20,760)===0&&fitPanelScale(1280,10)===0,"a window with no room scales to nothing, never negative");
+  ok(fitPanelScale(0,0)===0&&fitPanelScale(NaN,760)===0,"degenerate sizes scale to nothing");
+  ok(near(fitPanelScale(680,760,340),1)&&near(fitPanelScale(340,760,680),(340-24)/680),"custom panel size is honoured");
+}
 
 console.log("== arrangements ==");
 for (const ratio of [16/9, 9/19.5, 1, 4/3]) {
@@ -45,8 +84,29 @@ for (const ratio of [16/9, 9/19.5, 1, 4/3]) {
       const r=A.arrange(mode,arts,ratio,3,"name");
       const dt=performance.now()-t0;
       check(`${mode} r=${ratio.toFixed(2)}`,r,arts,ratio);
+      const tight=tightProblems(r,ratio,mode);
+      ok(tight.length===0,`${mode} r=${ratio.toFixed(2)} n=${n} tight: ${tight[0]??""}`);
       if(dt>150) console.log(`   slow: ${mode} n=${n} ${dt.toFixed(0)}ms`);
     }
+  }
+}
+
+console.log("== arrangements: balanced row heights (no sliver rows) ==");
+{ // Regression: varied aspects whose coverage-only packing stranded most arts in two ribbon
+  // rows (~0.05 high) under one board-tall row (~0.86). Balanced rows must keep every row
+  // height within a small factor of the others while staying tight.
+  const r=rng(258);
+  const arts=Array.from({length:31},(_,i)=>({_id:"a"+i,name:"Art "+i,width:Math.round((0.2+r()*4.8)*100),height:100}));
+  const W=16/9;
+  for(const mode of ["grid","sorted"]){
+    const rects=A.arrange(mode,arts,W,3,"name");
+    const byY=new Map();
+    for(const b of rects.values()) if(!byY.has(b.y)) byY.set(b.y,b.h);
+    const heights=[...byY.values()];
+    const spread=Math.max(...heights)/Math.min(...heights);
+    console.log(`${mode}: ${heights.length} rows, heights ${heights.map(h=>h.toFixed(3)).join(",")} spread=${spread.toFixed(2)}`);
+    ok(heights.length>1&&spread<=2,`${mode} row heights are balanced (spread ${spread.toFixed(2)} <= 2)`);
+    ok(tightProblems(rects,W,mode).length===0,`${mode} balanced packing is still tight`);
   }
 }
 

@@ -1,9 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { openBoard, openToolsPanel, watchErrors } from "./helpers.js";
 
-// The handle's tools: one 340x340 panel above the handle at every width. The four arrangement
-// tiles are fixed seats, so choosing an arrangement never resizes the panel, and every overlay
-// is absolute, so the handle's box never moves when the panel opens or closes.
+// The handle's tools: one 340x340 panel above the handle, scaled down as a single square
+// (never reflowed or scrolled) when the window is smaller than the panel plus its breathing
+// gap. The four arrangement tiles are fixed seats, so choosing an arrangement never resizes
+// the panel, and every overlay is absolute, so the handle's box never moves when the panel
+// opens or closes.
 
 const PANEL_ORDER = ["free", "grid", "sorted", "collage"];
 
@@ -122,19 +124,30 @@ test("the Compare tooltip anchors to the Compare button, not the panel", async (
   expect(errors).toEqual([]);
 });
 
-test("at short heights the panel pins its top band and foot while band 2 scrolls", async ({ page }) => {
+test("at short heights the panel scales as one square with every band visible, nothing scrolling", async ({ page }) => {
   const errors = watchErrors(page);
   await page.setViewportSize({ width: 640, height: 360 });
   await openBoard(page);
   const panel = await openToolsPanel(page);
 
+  // The slot above the handle is 360 - 40 (handle band) = 320px tall; with the 12px breathing
+  // gap the 340px design box scales to 308px, square, keeping the gap at the top.
   const panelBox = await panel.boundingBox();
+  expect(Math.abs(panelBox.width - 308), `panel scales to 308px wide (${panelBox.width})`).toBeLessThanOrEqual(1.5);
+  expect(Math.abs(panelBox.height - 308), `panel scales to 308px tall (${panelBox.height})`).toBeLessThanOrEqual(1.5);
+  expect(panelBox.y, "the 12px breathing gap stays above the panel").toBeGreaterThanOrEqual(11);
   await page.locator('[data-testid="compare-btn"]').focus();
   const topBox = await page.locator(".tp-top").boundingBox();
   expect(topBox.y).toBeGreaterThanOrEqual(panelBox.y - 1);
   expect(topBox.y + topBox.height).toBeLessThanOrEqual(panelBox.y + panelBox.height + 1);
   const footBox = await page.locator('[data-testid="compare-btn"]').boundingBox();
   expect(footBox.y + footBox.height).toBeLessThanOrEqual(panelBox.y + panelBox.height + 1);
+  // No scroll region anywhere in the panel: every band stays visible instead of scrolling.
+  // (scrollWidth alone would false-positive on the Compare tooltip, which overflows visibly.)
+  const scrollRegions = await page.evaluate(() => [...document.querySelectorAll(".tools-panel, .tools-panel *")]
+    .filter((el) => ["auto", "scroll"].includes(getComputedStyle(el).overflowY))
+    .map((el) => el.className));
+  expect(scrollRegions, "no part of the scaled panel scrolls").toEqual([]);
   expect(errors).toEqual([]);
 });
 
