@@ -1,0 +1,194 @@
+/* Art stats panel (focused view only) + its corner button on the board chrome.
+   Semantic tokens only; the one dynamic value (swatch colour) arrives as the
+   --swatch custom property set from JS, never as a literal colour here. */
+
+.art-stats-btn {
+  position: absolute;
+  right: max(10px, env(safe-area-inset-right));
+  bottom: calc(10px + env(safe-area-inset-bottom));
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+}
+
+.art-stats-btn:hover { background: var(--surface-2); }
+
+.art-stats {
+  position: fixed;
+  top: calc(10px + env(safe-area-inset-top));
+  right: max(10px, env(safe-area-inset-right));
+  bottom: auto;
+  z-index: 7;
+  width: min(360px, calc(100vw - 20px));
+  max-height: calc(100dvh - 24px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  padding: 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-card);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+}
+
+.art-stats-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.art-stats-title h2 {
+  margin: 0;
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+
+.art-stats-title small { color: var(--muted); }
+
+.art-stats-note,
+.art-stats-error {
+  border: 1px solid var(--line);
+  border-radius: var(--r-sheet);
+  padding: 10px 12px;
+  background: var(--surface-2);
+}
+
+.art-stats-error { border-color: var(--line-strong); }
+
+.art-stats-note p,
+.art-stats-error p { margin: 0 0 8px; }
+
+.art-stats-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.art-stats-progress small { color: var(--muted); }
+
+.art-stats-bar {
+  height: 8px;
+  border-radius: var(--r-pill);
+  background: var(--surface-3);
+  overflow: hidden;
+  margin-bottom: 6px;
+}
+
+.art-stats-bar span {
+  display: block;
+  height: 100%;
+  width: var(--pct, 0%);
+  background: var(--accent);
+  border-radius: inherit;
+}
+
+.art-stats-bar--main { height: 12px; margin-bottom: 10px; }
+
+.art-stats-percent {
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.art-stats-counts {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 10px 0 0;
+}
+
+.art-stats-counts div {
+  border: 1px solid var(--line);
+  border-radius: var(--r-sheet);
+  padding: 8px;
+  text-align: center;
+}
+
+.art-stats-counts dt { color: var(--muted); font-size: 12px; }
+.art-stats-counts dd { margin: 2px 0 0; font-size: 17px; font-weight: 650; }
+
+.art-stats-today { margin: 10px 0 0; }
+.art-stats-today small { color: var(--muted); }
+
+.art-stats-colors-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.art-stats-colors-head h3 { margin: 0; font-size: 15px; }
+
+.art-stats-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.art-stats-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.art-stats-table th,
+.art-stats-table td {
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.art-stats-table th:first-child,
+.art-stats-table td:first-child { text-align: left; }
+
+.art-stats-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 7px;
+  vertical-align: -2px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--swatch, transparent);
+}
+
+.art-stats-hex { font-family: var(--font-mono); font-size: 12px; }
+
+.art-stats-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.art-stats-foot small { color: var(--faint); }
+
+@media (max-width: 640px) {
+  .art-stats {
+    top: auto;
+    left: 10px;
+    right: 10px;
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    width: auto;
+    max-height: 72dvh;
+  }
+}

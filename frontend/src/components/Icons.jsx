@@ -37,6 +37,7 @@ function ThemedIcon({ name, className = "ic" }) {
 // className is accepted for compatibility). ThemedIcon itself stays module-private.
 export function PlusIcon({ className = "ic" } = {}) { return <ThemedIcon name="plus" className={className} />; }
 export function LayersIcon({ className = "ic" } = {}) { return <ThemedIcon name="layers" className={className} />; }
+export function DiffIcon({ className = "ic" } = {}) { return <ThemedIcon name="diff" className={className} />; }
 export function FolderIcon({ className = "ic" } = {}) { return <ThemedIcon name="folder" className={className} />; }
 export function TrashIcon({ className = "ic" } = {}) { return <ThemedIcon name="trash" className={className} />; }
 export function CloseIcon({ className = "ic" } = {}) { return <ThemedIcon name="close" className={className} />; }

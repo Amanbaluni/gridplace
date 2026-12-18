@@ -115,12 +115,12 @@ export function useBoard(viewportRatio, onSaveFailed) {
   // limits (checked again at commit). `restore` is the { layout, ratio } of a backup: on an empty
   // board the arts go back where they were. Returns { added, skipped }. Throws, adding nothing, if
   // an art can't be placed.
-  const addArts = useCallback((newArts, restore) => {
-    const { fresh, skipped } = planBoardAdditions(boardRef.current, newArts, restore);
+  const addArts = useCallback((newArts, restore, snapSources) => {
+    const { fresh, skipped, snapSources: committedSources } = planBoardAdditions(boardRef.current, newArts, restore, undefined, snapSources);
     if (fresh.length) {
       commit((current) => addToBoard(current, fresh, { restore }), STEPS.add);
     }
-    return { added: fresh.length, skipped };
+    return { added: fresh.length, skipped, arts: fresh, snapSources: committedSources };
   }, [commit]);
 
 

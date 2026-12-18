@@ -2,9 +2,10 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join, sep } from "node:path";
 import { TILE_HOST } from "../src/services/tileService.js";
+import { STATS_CONNECT_SRC } from "../src/services/artStatsConfig.js";
 import { THEMES } from "../src/theme/themeStore.js";
 
-// Phase 7 — the parts of the security posture that can be checked without a Vercel deployment:
+// Phase 7 — the parts of the security posture that can be checked without a Cloudflare deployment:
 // the headers file, the self-hosted font, no third-party font link, no React inline styles (so
 // `style-src 'self'` can stay strict), and the service worker's offline shell.
 
@@ -19,8 +20,23 @@ const read = (path) => readFileSync(join(root, path), "utf8");
 
 console.log("== security ==");
 
-const vercel = JSON.parse(read("vercel.json"));
-const globalHeaders = vercel.headers.find((entry) => entry.source === "/(.*)").headers;
+// Parse public/_headers (Cloudflare Pages format: a path line, then indented
+// "Key: value" lines). The global rule is "/*".
+const headerRules = {};
+{
+  let current = null;
+  for (const line of read("public/_headers").split("\n")) {
+    if (!line.trim()) continue;
+    if (!/^\s/.test(line)) {
+      current = line.trim();
+      headerRules[current] = {};
+    } else if (current) {
+      const m = line.match(/^\s+([^:]+):\s*(.*)$/);
+      if (m) headerRules[current][m[1].trim()] = m[2].trim();
+    }
+  }
+}
+const globalHeaders = Object.entries(headerRules["/*"] ?? {}).map(([key, value]) => ({ key, value }));
 const header = (name) => globalHeaders.find((entry) => entry.key.toLowerCase() === name.toLowerCase())?.value || "";
 const csp = header("Content-Security-Policy");
 
@@ -32,7 +48,7 @@ ok(csp.includes("font-src 'self'") && !csp.includes("fonts.gstatic.com"), "fonts
 // here so a change to either side fails the suite instead of silently tainting every tile.
 const imgSrc = (csp.match(/img-src ([^;]*)/) || [])[1]?.trim() || "";
 ok(imgSrc === `'self' data: ${TILE_HOST}`, `images: self, data: and ${TILE_HOST} only (found "${imgSrc}")`);
-ok(csp.includes("connect-src 'self'"), "connections stay on this origin");
+ok(csp.includes(`connect-src 'self' ${STATS_CONNECT_SRC}`), `connections stay on this origin plus the stats Worker pattern ${STATS_CONNECT_SRC} (pinned against artStatsConfig.js)`);
 ok(csp.includes("object-src 'none'") && csp.includes("base-uri 'none'") && csp.includes("form-action 'none'") && csp.includes("frame-ancestors 'none'"), "CSP blocks plugins, base changes, forms and framing");
 ok(header("Cross-Origin-Opener-Policy") === "same-origin", "COOP is same-origin");
 ok(header("Cross-Origin-Resource-Policy") === "same-origin", "CORP is same-origin");
@@ -63,7 +79,7 @@ ok(/\.art-tile\.loading::after[^{]*\{[^}]*animation:\s*none/.test(reduce), "and 
 
 // Theme hexes live only in the tokens.css fallback and themes.css; component stylesheets speak in
 // semantic tokens exclusively, so a theme restyle can never sneak a raw colour into panels/board.
-const componentCss = ["board.css", "panels.css", "modals.css", "arttile.css"]
+const componentCss = ["board.css", "panels.css", "modals.css", "arttile.css", "artstats.css"]
   .map((name) => read(`src/styles/${name}`))
   .join("\n");
 ok(!/#[0-9a-f]{3,8}\b/i.test(componentCss), "no hex colours outside tokens.css fallback + themes.css");
@@ -105,6 +121,14 @@ for (const path of sources) {
   }
 }
 ok(offenders.length === 0, `no markup or code-injection sinks (${offenders.join(", ") || "none"})`);
+
+// getImageData confinement: the one sanctioned use is the stats path reading
+// canvases fed exclusively by Worker-proxied readable tile blobs (see the
+// carve-out in AGENTS.md). Everywhere else it would throw on tainted board
+// canvases — and silently working around that would break the invariant.
+const STATS_PIXEL_FILES = [`${sep}services${sep}artStats.js`, `${sep}services${sep}templateSnap.js`];
+const pixelOffenders = sources.filter((path) => /\.getImageData\s*\(/.test(readFileSync(path, "utf8")) && !STATS_PIXEL_FILES.some((f) => path.endsWith(f)));
+ok(pixelOffenders.length === 0, `getImageData confined to stats modules (${pixelOffenders.map((p) => p.slice(root.length)).join(", ") || "confined"})`);
 
 // Every persistent key lives under the app's prefix, so `wipeSaved()` clears this app's data and
 // nothing else that shares the origin.

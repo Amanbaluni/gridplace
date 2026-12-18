@@ -17,6 +17,7 @@ import { SNAP } from "../board/model/layout/snap.js";
 import { arrange } from "../board/model/layout/arrangements.js";
 import { holdWork } from "../utils/workQueue.js";
 import { WHOLE_BOARD, clampView, fitView } from "../utils/viewMath.js";
+import { DiffIcon } from "./Icons.jsx";
 
 const DRAG_THRESHOLD = 4;     // pixels a press has to move before it counts as a drag
 const TOUCH_THRESHOLD = 10;
@@ -58,7 +59,7 @@ const LONG_PRESS_MS = 450;    // a finger held this long on an art (free layout)
  * @property {()=>void} [onGripsShown] - first touch long-press showed the resize grips.
  * @param {BoardProps} props
  */
-function Board({ arts, tracked, tree, mode, ratio, homeRatio, seed, firstRun, highlightedId, selectedId, showChanges, focus, sortBy, onSelect, onCommit, onAdd, onBoardPress, onNameFlash, onGripsShown }) {
+function Board({ arts, tracked, tree, mode, ratio, homeRatio, seed, firstRun, highlightedId, selectedId, showChanges, focus, sortBy, focusedArtId, statsEnabled, onFocusChange, onStatsClick, onSelect, onCommit, onAdd, onBoardPress, onNameFlash, onGripsShown }) {
   const boardRef = useRef(null);   // the window onto the board: fixed size, never transformed
   const viewRef = useRef(null);    // the board itself: moved and scaled
   const sizeRef = useRef({ w: window.innerWidth, h: window.innerHeight });
@@ -171,7 +172,7 @@ function Board({ arts, tracked, tree, mode, ratio, homeRatio, seed, firstRun, hi
     syncFocus, syncBackLayer, syncBadge, flashName, zoomToArt,
   } = useBoardChrome({
     boardRef, els, sizeRef, targetsRef, view,
-    screenRect, eachHandle, hideHoverChrome, getHoverId: () => hover.current.id, glideTo, artName: labelFor, onNameFlash,
+    screenRect, eachHandle, hideHoverChrome, getHoverId: () => hover.current.id, glideTo, artName: labelFor, onNameFlash, onFocusChange,
   });
 
   const { selectedRef, selectByKey } = useBoardKeyboard({
@@ -794,6 +795,17 @@ function Board({ arts, tracked, tree, mode, ratio, homeRatio, seed, firstRun, hi
       </div>
 
       {arts.length === 0 && <EmptyState onAdd={onAdd} hints={firstRun} />}
+
+      {statsEnabled && focusedArtId && (
+        <button
+          type="button"
+          className="art-stats-btn"
+          aria-label="Art statistics"
+          onClick={() => onStatsClick?.(focusedArtId)}
+        >
+          <DiffIcon /> Stats
+        </button>
+      )}
 
       <button
         ref={badgeRef}

@@ -8,7 +8,7 @@ import { useLatest } from "./useLatest.js";
 // The view work is written straight to the DOM, so zooming and panning still never re-render React.
 export function useBoardChrome({
   boardRef, els, sizeRef, targetsRef, view,
-  screenRect, eachHandle, hideHoverChrome, getHoverId, glideTo, artName, onNameFlash,
+  screenRect, eachHandle, hideHoverChrome, getHoverId, glideTo, artName, onNameFlash, onFocusChange,
 }) {
   const focusRef = useRef({ id: null, on: false, hold: false, shownId: null });
   const backLayer = useRef(null);      // while zoomed in: removes the Back-button layer again
@@ -17,7 +17,7 @@ export function useBoardChrome({
   const badgeTimer = useRef(0);
   const latest = useLatest({
     boardRef, els, sizeRef, targetsRef, view,
-    screenRect, eachHandle, hideHoverChrome, getHoverId, glideTo, artName, flashName, onNameFlash,
+    screenRect, eachHandle, hideHoverChrome, getHoverId, glideTo, artName, flashName, onNameFlash, onFocusChange,
   });
 
   // "Single art view": zoomed in on one art so that it fills most of the window. The other arts
@@ -43,6 +43,12 @@ export function useBoardChrome({
     a.els.current.get(f.id)?.classList.toggle("is-focus", on);
     f.shownId = on ? f.id : null;
     f.on = on;
+    // Focus-identity changes are rare events (not per-frame), so they may
+    // cross into React state: the stats button/panel key off this.
+    if (f.emittedId !== f.shownId) {
+      f.emittedId = f.shownId;
+      a.onFocusChange?.(f.shownId);
+    }
     board.toggleAttribute("data-focus", on);
     if (on) {
       a.eachHandle((el) => el.classList.remove("on"));

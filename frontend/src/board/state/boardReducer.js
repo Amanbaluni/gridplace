@@ -90,7 +90,7 @@ export function addToBoard(board, items, { restore } = {}) {
 // applies the room caps and the whole-batch memory guard. Throws — planning nothing — when an art
 // cannot be placed or the projected committed cost exceeds the device limit; the caller commits
 // `fresh` through addToBoard, which re-checks everything at commit time.
-export function planBoardAdditions(board, newArts, restore, deviceClass) {
+export function planBoardAdditions(board, newArts, restore, deviceClass, snapSources) {
   if (!newArts.every((art) => isValidArt({ ...art, _id: "new" }))) throw new Error("An art can't be placed on the canvas.");
   const plan = planAdditions(board.arts, newArts);
   const reuseIds = !board.arts.length && !!restore?.layout;   // the saved layout knows the arts by id
@@ -98,16 +98,20 @@ export function planBoardAdditions(board, newArts, restore, deviceClass) {
   // is only reused when it is itself valid and free; otherwise a fresh unique one is minted, so
   // every candidate can actually commit — the count reported is then the count added.
   const taken = new Set(board.arts.map((other) => other._id));
-  const candidates = newArts
+  // snapSources is an opaque caller-owned parallel array (aligned with newArts):
+  // it is carried through aligned with `fresh` below and never inspected here.
+  const built = newArts
     .map((art, i) => {
       if (plan[i].duplicateOf) return null;
       const reusable = reuseIds && typeof art._id === "string" && art._id && art._id.length <= MAX_ID_LENGTH && !taken.has(art._id);
       const id = reusable ? art._id : createArtId(taken);
       taken.add(id);
-      return { ...art, name: plan[i].finalName, _id: id };
+      return { art: { ...art, name: plan[i].finalName, _id: id }, snapSource: snapSources?.[i] ?? null };
     })
     .filter(Boolean);
-  let fresh = splitByRoom(board.arts, candidates).fits.map((i) => candidates[i]);
+  const candidates = built.map((b) => b.art);
+  let freshPairs = splitByRoom(board.arts, candidates).fits.map((i) => built[i]);
+  let fresh = freshPairs.map((b) => b.art);
   // Spatial room, checked against the saved free layout: placed arts are locked, so a new art
   // may only enter an existing gap (shrinking itself towards the minimum). Arts with no
   // fitting gap are skipped here — the upload dialog already marked them — and existing arts
@@ -119,7 +123,8 @@ export function planBoardAdditions(board, newArts, restore, deviceClass) {
     const boxes = new Map([...computeRects(board.home)].map(([id, r]) => [id, { x: r.x * W, y: r.y, w: r.w * W, h: r.h }]));
     if (boxes.size) {
       const { placed } = insertAll(boxes, fresh.map((a) => ({ id: a._id, aspect: a.width / a.height })), W);
-      fresh = fresh.filter((a) => placed.has(a._id));
+      freshPairs = freshPairs.filter((b) => placed.has(b.art._id));
+      fresh = freshPairs.map((b) => b.art);
     }
   }
   // Whole-batch memory guard, planned against the committed board: if the projected total is over
@@ -133,7 +138,7 @@ export function planBoardAdditions(board, newArts, restore, deviceClass) {
       );
     }
   }
-  return { fresh, skipped: newArts.length - fresh.length };
+  return { fresh, skipped: newArts.length - fresh.length, snapSources: freshPairs.map((b) => b.snapSource) };
 }
 
 // Removing an art leaves its space free; reconcile drops it from the layout.

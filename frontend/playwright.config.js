@@ -35,6 +35,9 @@ export default defineConfig({
   webServer: {
     command: "npm run build && npm run preview -- --port 4173 --strictPort --host 127.0.0.1",
     url: "http://127.0.0.1:4173",
+    // Stats tests intercept this origin (see e2e/stats.spec.js); a reused
+    // server built without it will not show the Stats button — rebuild first.
+    env: { VITE_STATS_ORIGIN: "https://stats.fixture" },
     reuseExistingServer: !process.env.CI,
     timeout: 180_000,
   },

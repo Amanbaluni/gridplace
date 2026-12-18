@@ -3,6 +3,7 @@ import { locateArt } from "../board/model/location.js";
 import { planAdditions } from "../utils/artDuplicates.js";
 import { drawThumb } from "../utils/tileDrawing.js";
 import { versionFor } from "../services/tileRefresh.js";
+import { snapSourceFromParsed } from "../services/snapSource.js";
 import { MAX_BOARD_ARTS, MAX_BOARD_PIXELS, MAX_FILE_ARTS, MAX_NAME_LENGTH } from "../board/model/limits.js";
 import { splitByRoom } from "../utils/artValidation.js";
 import { CloseIcon, UploadIcon } from "./Icons.jsx";
@@ -22,7 +23,9 @@ function formatSize(bytes) {
 
 let nextKey = 1;
 
-// Reads one .wplace file. Always resolves to a row: { key, fileName, size, art, name, error }.
+// Reads one .wplace file. Always resolves to a row: { key, fileName, size, art, name, error, snapSource }.
+// snapSource (the embedded template image + settings) is transient: it feeds the
+// post-commit snap queue and is never part of the persisted art object.
 async function readFile(file) {
     const row = { key: nextKey++, fileName: file.name, size: file.size, art: null, name: "", error: "" };
     if (!file.name.toLowerCase().endsWith(".wplace")) return { ...row, error: "Only .wplace files are allowed." };
@@ -48,7 +51,7 @@ async function readFile(file) {
             return { ...row, error: err.message };
         }
         const fallback = file.name.replace(/\.wplace$/i, "").slice(0, MAX_NAME_LENGTH);
-        return { ...row, art: located, name: located.name || fallback };
+        return { ...row, art: located, name: located.name || fallback, snapSource: snapSourceFromParsed(parsed) };
     } catch {
         return { ...row, error: "Couldn't read that file." };
     }
@@ -153,7 +156,10 @@ export default function FileUpload({ existing, home, homeRatio, imported, onPrev
         setError("");
         setUploading(true);
         try {
-            const done = await onUpload(toAdd.map((item) => ({ ...item.art, name: item.name.trim() })));
+            const done = await onUpload(toAdd.map((item) => ({
+                art: { ...item.art, name: item.name.trim() },
+                snapSource: item.snapSource ?? null,
+            })));
             if (!done) setUploading(false);
         } catch (err) {
             setError(err.message || "Upload failed.");

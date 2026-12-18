@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useBoard } from "../hooks/useBoard.js";
 import { useToolsFocus } from "../hooks/useToolsFocus.js";
 import { useThemePopover } from "../hooks/useThemePopover.js";
@@ -25,6 +25,11 @@ import { MODE_IDS, SORT_KEYS } from "../board/model/layout/arrangements.js";
 import { pickTracked } from "../utils/changeTracker.js";
 import { CollageIcon, FreeIcon, GripIcon, GridIcon, SortNameIcon, SortNewestIcon, SortSizeIcon, SortedIcon } from "../components/Icons.jsx";
 import HandleTray from "../components/HandleTray.jsx";
+import { statsEnabled } from "../services/artStatsConfig.js";
+
+// Lazy: the stats panel (and its snap/compute services) only load on first use,
+// keeping them out of the main bundle.
+const ArtStatsPanel = lazy(() => import("../components/ArtStatsPanel.jsx"));
 
 // the arrangements, in the order the tray button cycles through them (keys 1-4 jump straight to one)
 const MODE_INFO = {
@@ -83,6 +88,8 @@ export default function BoardPage() {
   const [sortBy, setSortBy] = useState(loadSort);
   const [seed, setSeed] = useState(1);      // which random collage
   const [focus, setFocus] = useState(null);  // asks the board to zoom to an art: { id, n }
+  const [focusedArtId, setFocusedArtId] = useState(null); // art actually in single-art focus (stats button/panel)
+  const [statsArtId, setStatsArtId] = useState(null);     // art whose stats panel is open
   // The load report is produced while useBoard reads the saved board (before this render finishes).
   const [loadReport] = useState(takeLoadReport);
   const [excluded, setExcluded] = useState(() => (loadReport.excluded.length ? loadReport.excluded : null));
@@ -103,6 +110,28 @@ export default function BoardPage() {
 
   // keeps the 30-day storage deadline moving for as long as the page stays open
   useEffect(() => keepAlive(), []);
+
+  // Stats plumbing (dynamic imports keep it out of the main bundle): register
+  // the IndexedDB wipe hook once, and prune orphaned snapped templates once
+  // the loaded board is known.
+  const statsStoreReady = useRef(false);
+  useEffect(() => {
+    if (statsStoreReady.current || !arts.length) return;
+    statsStoreReady.current = true;
+    import("../services/snappedStore.js")
+      .then((m) => { m.hookSnappedWipe(); return m.pruneSnapped(arts); })
+      .catch(() => {});
+  }, [arts]);
+
+  const onFocusChange = useCallback((id) => setFocusedArtId((prev) => (prev === id ? prev : id)), []);
+  const openStats = useCallback((id) => setStatsArtId(id), []);
+  const closeStats = useCallback(() => setStatsArtId(null), []);
+  const statsArt = statsArtId ? arts.find((a) => a._id === statsArtId) ?? null : null;
+  // The panel belongs to the focused art: unfocusing or focusing another art closes it.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- closing a stale panel is a one-shot sync with focus state
+    if (statsArtId && focusedArtId !== statsArtId) setStatsArtId(null);
+  }, [statsArtId, focusedArtId]);
   // reserves the keyboard's band on a phone so a dialog never traps the field being typed into
   useKeyboardInset();
 
@@ -402,6 +431,10 @@ export default function BoardPage() {
         tracked={tracked.ids}
         showChanges={isShowingChanges}
         focus={focus}
+        focusedArtId={focusedArtId}
+        statsEnabled={statsEnabled}
+        onFocusChange={onFocusChange}
+        onStatsClick={openStats}
         onSelect={selectArt}
         onCommit={commitLayout}
         onAdd={openUpload}
@@ -522,7 +555,22 @@ export default function BoardPage() {
           homeRatio={homeRatio}
           imported={imported?.arts}
           onClose={closeUpload}
-          onSave={(list) => { firstToolUse(); return addArts(list, imported); }}
+          onSave={(entries) => {
+            firstToolUse();
+            const result = addArts(entries.map((e) => e.art), imported, entries.map((e) => e.snapSource ?? null));
+            // Snap committed arts' templates in the background (sequential queue);
+            // import success never waits on it.
+            if (result?.arts?.length) {
+              import("../services/captureSnap.js")
+                .then((m) => {
+                  result.arts.forEach((art, i) => {
+                    if (result.snapSources?.[i]) void m.enqueueSnap(art, result.snapSources[i]);
+                  });
+                })
+                .catch(() => {});
+            }
+            return result;
+          }}
         />
       )}
 
@@ -535,6 +583,12 @@ export default function BoardPage() {
           onConfirm={deleteAll}
           onCancel={() => setIsClearing(false)}
         />
+      )}
+
+      {statsArt && (
+        <Suspense fallback={null}>
+          <ArtStatsPanel art={statsArt} onClose={closeStats} />
+        </Suspense>
       )}
 
       {isDataOpen && (

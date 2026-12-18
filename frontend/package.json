@@ -11,7 +11,7 @@
     "build": "vite build",
     "lint": "oxlint --report-unused-disable-directives",
     "preview": "vite preview",
-    "test": "node tests/logic.mjs && node tests/refit.mjs && node tests/schema.mjs && node tests/reducer.mjs && node tests/storage.mjs && node tests/tiles.mjs && node tests/tracker.mjs && node tests/queue.mjs && node tests/backStack.mjs && node tests/polling.mjs && node tests/security.mjs && node tests/memory.mjs && node tests/themes.mjs && node tests/errorLog.mjs && node tests/equivalence.mjs",
+    "test": "node tests/logic.mjs && node tests/refit.mjs && node tests/schema.mjs && node tests/reducer.mjs && node tests/storage.mjs && node tests/tiles.mjs && node tests/tracker.mjs && node tests/queue.mjs && node tests/backStack.mjs && node tests/polling.mjs && node tests/security.mjs && node tests/stats.mjs && node tests/memory.mjs && node tests/themes.mjs && node tests/errorLog.mjs && node tests/equivalence.mjs",
     "test:equivalence": "node tests/equivalence.mjs",
     "bench": "node tests/bench.mjs",
     "check:bundle": "node tests/bundle-size.mjs",

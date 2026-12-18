@@ -9,6 +9,7 @@ import "./styles/themes.css";
 import "./styles/board.css";
 import "./styles/panels.css";
 import "./styles/modals.css";
+import "./styles/artstats.css";
 
 // Before anything reads the saved board: wipe it if nobody came back for 30 days, otherwise renew the deadline.
 startSession();
