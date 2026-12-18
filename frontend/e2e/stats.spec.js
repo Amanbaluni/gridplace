@@ -134,7 +134,7 @@ test("focused fixture art counts exactly against its snapped template", async ({
           geometryKey: `${a.tx},${a.ty},${a.px},${a.py},${a.width},${a.height}`,
           width: a.width, height: a.height,
           indices, palette: [4, 0], needed: new Uint32Array([200 * a.height, (a.width - 200) * a.height]),
-          algorithm: "lab-v1", paletteVersion: "bundle64-2026-12-18", settings: {}, createdAt: Date.now(),
+          algorithm: "wplace-v1", paletteVersion: "bundle64-2026-12-18", settings: {}, createdAt: Date.now(),
         });
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error);
@@ -147,7 +147,7 @@ test("focused fixture art counts exactly against its snapped template", async ({
       v: 1,
       arts: {
         [key]: {
-          day, algorithm: "lab-v1", paletteVersion: version,
+          day, algorithm: "wplace-v1", paletteVersion: version,
           baseline: { completed: 74790, incorrect: 111462, unpainted: 0 },
           last: { completed: 74790, incorrect: 111462, unpainted: 0 },
           updatedAt: Date.now(),
