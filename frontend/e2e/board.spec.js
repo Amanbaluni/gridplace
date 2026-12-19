@@ -559,6 +559,57 @@ test("keyboard zoom goes in with Enter and out with Esc", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test("Space emulates the handle (tap toggles panel, hold opens themes); Alt+T/Alt+L cycle instantly", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openBoard(page);
+  const panel = page.locator('[data-testid="tools-panel"]');
+
+  // Focusing the board closes the teaching panel (existing rule); from a
+  // closed panel, a Space tap opens it and focus lands on its first option.
+  await page.locator(".board").focus();
+  await expect(panel).toHaveCSS("opacity", "0");
+  await page.keyboard.press("Space");
+  await expect(panel).toHaveCSS("opacity", "1");
+  await expect(page.locator(".tools-panel .tp-add")).toBeFocused();
+
+  // Escape closes it again and focus returns to the board (the opener).
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCSS("opacity", "0");
+  await expect(page.locator(".board")).toBeFocused();
+
+  // Holding Space past the hold threshold toggles the theme popover instead of the panel.
+  await page.keyboard.down("Space");
+  await page.waitForTimeout(800);
+  await page.keyboard.up("Space");
+  await expect(page.locator(".theme-popover")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  const theme0 = await page.evaluate(() => document.documentElement.dataset.theme);
+  await page.keyboard.press("Alt+t");
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).not.toBe(theme0);
+  const mode0 = await page.evaluate(() => document.documentElement.dataset.modeSetting);
+  await page.keyboard.press("Alt+l");
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.modeSetting)).not.toBe(mode0);
+  expect(errors).toEqual([]);
+});
+
+test("the P key toggles only the tools panel (no corner panel button)", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openBoard(page);
+  const panel = page.locator('[data-testid="tools-panel"]');
+  await expect(page.locator(".panel-toggle-btn")).toHaveCount(0);
+
+  // Moving keyboard focus to the board closes the teaching panel (existing
+  // rule); from there P toggles it open and closed — and nothing else.
+  await page.locator(".board").focus();
+  await expect(panel).toHaveCSS("opacity", "0");
+  await page.keyboard.press("p");
+  await expect(panel).toHaveCSS("opacity", "1");
+  await page.keyboard.press("p");
+  await expect(panel).toHaveCSS("opacity", "0");
+  expect(errors).toEqual([]);
+});
+
 test("Space grabs the selected art, arrows move it, and the drop commits for good", async ({ page }) => {
   const errors = watchErrors(page);
   const sparse = sparseBoard();

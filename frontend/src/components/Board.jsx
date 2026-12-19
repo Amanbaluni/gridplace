@@ -177,7 +177,7 @@ function Board({ arts, tracked, tree, mode, ratio, homeRatio, seed, firstRun, hi
 
   const { selectedRef, selectByKey } = useBoardKeyboard({
     boardRef, targetsRef, sizeRef, view, focusRef,
-    onSelect, zoomToArt, flashName, glideTo,
+    onSelect, zoomToArt, flashName, glideTo, syncFocus,
     cancelGesture, hasGesture: () => !!gesture.current,
     isGrabbed, grabToggle, grabStep, grabCycle, grabDrop, grabCancel,
   });

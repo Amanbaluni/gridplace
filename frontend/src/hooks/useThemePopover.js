@@ -8,15 +8,16 @@ function readThemeHintSeen() {
   try { return window.localStorage.getItem(THEME_HINT_KEY) === "1"; } catch { return false; }
 }
 
-// The theme popover on the handle: hold (550ms), middle-click, or Alt+T; the same gesture
+// The theme popover on the handle: hold (550ms), middle-click, or Space-hold
+// (beginHold/endHold, the keyboard emulation of the pointer hold); the same gesture
 // again, Esc, Back, or an outside press closes it. Opening it replaces the tools panel. The
 // teaching hint is consumed by actually picking a theme, not by opening (a peek must not hide
 // the only teaching for the gesture). Extracted from BoardPage; the click that toggles the tray
 // stays there and asks consumeClick() whether a firing gesture already claimed it.
 export function useThemePopover({ handleBtnRef, setToolsOpen, setTheme }) {
-  const [themeOpen, setThemeOpen] = useState(false);     // the handle long-press/middle-click/Alt+T popover
+  const [themeOpen, setThemeOpen] = useState(false);     // the handle long-press/middle-click popover
   const [themeHintSeen, setThemeHintSeen] = useState(readThemeHintSeen);
-  const [themeAutoFocus, setThemeAutoFocus] = useState(false);   // Alt+T opening lands on the mode toggle
+  const [themeAutoFocus, setThemeAutoFocus] = useState(false);   // opening via keyboard lands on the mode toggle
   const themeOpenRef = useLatest(themeOpen);
   const holdTimer = useRef(0);
   const holdStart = useRef(null);   // { x, y } of the press that may become a long-press
@@ -71,11 +72,13 @@ export function useThemePopover({ handleBtnRef, setToolsOpen, setTheme }) {
     }
   }, [handleBtnRef]);
 
-  const onHandlePointerDown = (e) => {
-    if (e.button === 1) { e.preventDefault(); return; }   // middle button: kill autoscroll; auxclick toggles
-    if (e.button !== 0) return;
+  // Shared hold gesture (pointer hold on the handle, or Space-hold from the
+  // keyboard): sweeps the handle fill over THEME_HOLD_MS, then toggles the
+  // popover and claims the following click/keyup so it can't also toggle the tray.
+  const beginHold = useCallback((origin) => {
     cancelHold();
-    holdStart.current = { x: e.clientX, y: e.clientY };
+    consumedClick.current = false;
+    holdStart.current = origin ?? { x: 0, y: 0 };
     const handle = handleBtnRef.current;
     if (handle) {
       handle.style.setProperty("--hold", "0");
@@ -89,6 +92,12 @@ export function useThemePopover({ handleBtnRef, setToolsOpen, setTheme }) {
       cancelHold();
       toggleThemePopover();
     }, THEME_HOLD_MS);
+  }, [cancelHold, toggleThemePopover, handleBtnRef]);
+
+  const onHandlePointerDown = (e) => {
+    if (e.button === 1) { e.preventDefault(); return; }   // middle button: kill autoscroll; auxclick toggles
+    if (e.button !== 0) return;
+    beginHold({ x: e.clientX, y: e.clientY });
   };
 
   const onHandlePointerMove = (e) => {
@@ -116,5 +125,6 @@ export function useThemePopover({ handleBtnRef, setToolsOpen, setTheme }) {
     themeOpen, themeHintSeen, themeAutoFocus,
     toggleThemePopover, closeThemePopover, pickTheme, consumeClick,
     onHandlePointerDown, onHandlePointerMove, onHandleAuxClick, cancelHold,
+    beginHold, endHold: cancelHold,
   };
 }

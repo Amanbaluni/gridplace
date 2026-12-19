@@ -5,7 +5,9 @@
 // and Stats simply re-prompts for the .wplace file next reload.
 
 import { PALETTE_VERSION } from "../board/model/wplacePalette.js";
-import { DEFAULT_SNAP_ALGORITHM } from "./snapAlgorithms.js";
+import { SNAP_ALGORITHMS, DEFAULT_SNAP_ALGORITHM } from "./snapAlgorithms.js";
+
+export const ALLOWED_SNAP_ALGORITHMS = Object.values(SNAP_ALGORITHMS);
 import { subscribeWipe } from "./persistence.js";
 
 export const SNAPPED_DB = "gridplace-art-stats";

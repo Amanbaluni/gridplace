@@ -24,6 +24,7 @@ import {
 } from "../board/state/boardReducer.js";
 import { useLatest } from "./useLatest.js";
 import { refitTree, unrefitTree } from "../board/model/layout/refit.js";
+import { MAX_FILE_BYTES } from "../board/model/limits.js";
 
 // Owns the arts and the layout, keeps both saved, remembers earlier states for undo, and adopts a
 // newer board written by another tab. `viewportRatio` is the window's width / height; the board
@@ -161,10 +162,24 @@ export function useBoard(viewportRatio, onSaveFailed) {
 
   const dismissAdoption = useCallback(() => setAdoption(null), []);
 
-  // The whole board as JSON text, ready to be saved as a file.
-  const exportBoard = useCallback(() => {
+  // The whole board as JSON text, ready to be saved as a file. Snapped
+  // templates (for art stats) ride along compressed when they fit the file
+  // cap; if they don't, the board still exports without them (flagged).
+  const exportBoard = useCallback(async () => {
     const latest = boardRef.current;
-    return createBoardFile({ arts: latest.arts, layout: latest.home, ratio: latest.homeRatio });
+    const base = { arts: latest.arts, layout: latest.home, ratio: latest.homeRatio };
+    try {
+      const { collectStatsTemplates } = await import("../services/statsTransfer.js");
+      const statsTemplates = await collectStatsTemplates(latest.arts);
+      if (statsTemplates.length) {
+        const text = createBoardFile({ ...base, statsTemplates });
+        if (new TextEncoder().encode(text).length <= MAX_FILE_BYTES) return { text, templatesOmitted: false };
+        return { text: createBoardFile(base), templatesOmitted: true };
+      }
+    } catch (err) {
+      console.error("Template export failed, exporting board only:", err);
+    }
+    return { text: createBoardFile(base), templatesOmitted: false };
   }, []);
 
   const undoStep = past.length ? past[past.length - 1].step : null;   // what Undo would undo, or null

@@ -203,6 +203,9 @@
 .handle.is-holding .handle-bar i { transition: transform 550ms linear; }
 .handle.is-holding .handle-bars { opacity: 1; }
 .handle:hover .handle-bar { background: var(--muted); }
+/* Keyboard focus rings only the thin visible bar, not the whole 240px hit area. */
+.handle:focus-visible { outline: none; }
+.handle:focus-visible .handle-bar { outline: 2px solid var(--focus); outline-offset: 2px; }
 /* The handle stays visible while the panel is out: it is the way back out (see .shown below). */
 @media (hover: none) {
   /* a thumb needs the panel low and the handle real */

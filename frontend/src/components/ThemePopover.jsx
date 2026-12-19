@@ -10,12 +10,21 @@ const NEXT_MODE = { auto: "light", light: "dark", dark: "auto" };
 // The handle's easter egg: one global mode toggle on top, then the five themes as whole-row
 // buttons, each row styled in its own theme (see [data-row-theme] rules in themes.css) inside a
 // container that follows the active theme. Non-modal: Esc/outside/hold-again close it (BoardPage).
-export default function ThemePopover({ open, theme, modeSetting, onPickTheme, onCycleMode, autoFocusModeToggle = false }) {
+export default function ThemePopover({ open, theme, modeSetting, onPickTheme, onCycleMode }) {
   const modeButtonRef = useRef(null);
 
+  // Opening moves focus to the first option (the mode toggle); closing
+  // returns it to whatever opened the popover (usually the handle).
   useEffect(() => {
-    if (open && autoFocusModeToggle) modeButtonRef.current?.focus({ preventScroll: true });
-  }, [open, autoFocusModeToggle]);
+    if (!open) return undefined;
+    const opener = document.activeElement;
+    modeButtonRef.current?.focus({ preventScroll: true });
+    return () => {
+      if (opener instanceof HTMLElement && opener !== document.body && document.contains(opener)) {
+        opener.focus({ preventScroll: true });
+      }
+    };
+  }, [open]);
 
   if (!open) return null;
 

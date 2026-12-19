@@ -10,9 +10,14 @@ Pin your wplace arts to one board and watch them live.
 | `N` | add art (`.wplace` files) |
 | `M` / `1`–`4` | next arrangement / pick one: grid, sorted, collage, free |
 | `T` | tidy the free layout (closes gaps) |
-| `C` | highlight recent changes in the **changed colour** |
+| `C` | invert pixels that changed since you turned Compare on |
 | `L` | list of arts (delete there; `Ctrl+Z` or the list's undo brings it back) |
 | arrows / `WASD` / `Tab` | select an art; `Enter` or a click zooms in |
+| `P` | toggle the tools panel (only that) |
+| `Space` (nothing selected) | tap: tools panel; hold: theme menu (like clicking/holding the handle) |
+| `Space` (art selected) | grab / drop the art for keyboard moving |
+| `Alt+T` / `Alt+L` | cycle theme / cycle light·dark·auto (no menu opens) |
+| Stats button (zoomed-in art) | completion %, per-colour remaining |
 | `Esc` / double-click empty space | zoom out |
 
 Free arrangement: drag an art to move it, drag any corner to resize. Export and import live under
@@ -22,7 +27,8 @@ Free arrangement: drag an art to move it, drag any corner to resize. Export and 
 
 Five themes — Atelier, Drafting, Pixel, Swiss and Retro CRT — each in a light and a dark
 version. To switch, press and hold the handle at the bottom centre of the board (on desktop you
-can also middle-click it, or press `Alt+T`).
+can also middle-click it, or hold `Space` with no art selected), pick from the menu — or press
+`Alt+T` to cycle themes instantly and `Alt+L` to cycle light/dark/auto.
 
 ## Limits and saved data
 
@@ -34,7 +40,10 @@ can also middle-click it, or press `Alt+T`).
 
 
 
-## [Gridplace](https://gridplace.vercel.app/)
+## Gridplace
+
+Deployed on Cloudflare Pages (free tier) with a small Cloudflare Worker for
+art stats. See `.agents/features/art-stats.md` for the stats design.
 
 
 

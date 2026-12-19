@@ -27,15 +27,19 @@ export function useBoardChrome({
     const a = latest.current;
     const f = focusRef.current, board = a.boardRef.current;
     if (!board) return;
-    // back at the whole board: forget the art, so zooming by hand later can't switch this view on again
-    if (v.z <= 1.001 && !f.hold) f.id = null;
     let on = false;
-    if (f.id && v.z > 1.001) {
-      if (f.hold && a.view.isAnimating()) on = true;    // on the way to that art
-      else {
+    if (f.id) {
+      if (f.hold && a.view.isAnimating()) {
+        on = true;    // on the way to that art
+      } else {
         f.hold = false;
         const r = a.screenRect(f.id, v), { w, h } = a.sizeRef.current;
+        // Dominance, not zoom level, decides focus: an art that already fills
+        // the window at z=1 (full-size in either dimension) still focuses.
         on = !!r && (r.w >= w * 0.55 || r.h >= h * 0.55) && r.x + r.w / 2 > 0 && r.x + r.w / 2 < w && r.y + r.h / 2 > 0 && r.y + r.h / 2 < h;
+        // Back at the whole board without dominance: forget the art, so
+        // zooming by hand later can't switch this view on again.
+        if (!on && v.z <= 1.001) f.id = null;
       }
     }
     if (on === f.on && (!on || f.id === f.shownId)) return;
@@ -56,9 +60,10 @@ export function useBoardChrome({
     }
   }
 
-  // Zoomed in, the Back button (a phone's or the browser's) zooms out instead of leaving the page.
+  // Zoomed in (or focused at zoom 1 on a full-size art), the Back button (a
+  // phone's or the browser's) zooms out instead of leaving the page.
   function syncBackLayer(v = view.get()) {
-    const zoomed = v.z > 1.001;
+    const zoomed = v.z > 1.001 || focusRef.current.on;
     const out = leavingRef.current;
     if (!zoomed || (out && v.z > out.z)) leavingRef.current = null;   // arrived, or zooming in again
     else if (out) out.z = v.z;
@@ -66,7 +71,10 @@ export function useBoardChrome({
       backLayer.current = openLayer(() => {
         backLayer.current = null;   // Back has used up this layer: the next zoom needs a new one
         leavingRef.current = { z: latest.current.view.get().z };   // but not while still gliding out
+        const f = focusRef.current;
+        f.id = null; f.hold = false;   // exit focus even when already at z=1 (full-size art)
         latest.current.glideTo(WHOLE_BOARD);
+        syncFocus(latest.current.view.get());
       });
     } else if (!zoomed && backLayer.current) { backLayer.current(); backLayer.current = null; }
   }

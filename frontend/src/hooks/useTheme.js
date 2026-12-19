@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { MODES, getSnapshot, loadPref, resolveMode, setPref, subscribe } from "../theme/themeStore.js";
+import { MODES, getSnapshot, loadPref, nextModeSetting, nextTheme, resolveMode, setPref, subscribe } from "../theme/themeStore.js";
 
 const DARK_QUERY = "(prefers-color-scheme: dark)";
 
@@ -41,8 +41,6 @@ export function useActiveTheme() {
   return useSyncExternalStore(subscribe, getThemeSnapshot, getThemeSnapshot);
 }
 
-const NEXT_MODE = { auto: "light", light: "dark", dark: "auto" };
-
 export function useTheme() {
   const pref = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
   const [systemDark, setSystemDark] = useState(systemDarkNow);
@@ -66,6 +64,7 @@ export function useTheme() {
     modeSetting: pref.mode,
     resolvedMode: resolveMode(pref.mode, systemDark),
     setTheme: (theme) => setPref({ theme }),
-    cycleMode: () => setPref({ mode: NEXT_MODE[pref.mode] ?? "auto" }),
+    cycleTheme: () => setPref({ theme: nextTheme(pref.theme) }),
+    cycleMode: () => setPref({ mode: nextModeSetting(pref.mode) }),
   };
 }

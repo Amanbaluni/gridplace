@@ -169,18 +169,13 @@ test("the handle reports both surfaces truthfully, and its hint lasts until a th
   await expect(handle).toHaveAttribute("aria-expanded", "false");
   await expect(page.locator(".handle-hint")).toBeVisible();
 
+  // Alt+T now fast-cycles the theme without opening the popover (and picking
+  // a theme by cycling consumes the teaching hint, like picking from the menu).
+  const theme0 = await page.evaluate(() => document.documentElement.dataset.theme);
   await page.keyboard.press("Alt+t");
-  await expect(page.locator(".theme-popover")).toBeVisible();
-  await expect(handle).toHaveAttribute("aria-expanded", "true");
-  await expect(handle).toHaveAccessibleName("Hide theme menu");
-  await page.keyboard.press("Escape");
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).not.toBe(theme0);
   await expect(page.locator(".theme-popover")).toBeHidden();
   await expect(handle).toHaveAttribute("aria-expanded", "false");
-  // A peek must not consume the teaching hint.
-  await expect(page.locator(".handle-hint")).toBeVisible();
-
-  await page.keyboard.press("Alt+t");
-  await page.getByRole("button", { name: "Theme: Pixel" }).click();
   await expect(page.locator(".handle-hint")).toBeHidden();
   expect(errors).toEqual([]);
 });

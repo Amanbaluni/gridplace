@@ -216,10 +216,23 @@ test("Tab walks the panel in order with a visible ring, and Esc lands back on th
   await openToolsPanel(page);
   await expect(page.locator('[data-testid="undo-btn"]')).toBeEnabled();
 
-  // From the handle (focused by the click that opened the panel), Tab visits Add · Arts · Files ·
+  // Opening the panel moves focus to its first option (Add); the handle's own
+  // focus ring sits on its thin bar, not the whole button box.
+  await expect(page.locator('[data-testid="add-btn"]')).toBeFocused();
+  await page.keyboard.press("Shift+Tab");   // back to the handle, keyboard modality (ring shows)
+  const barRing = await page.evaluate(() => {
+    const cs = getComputedStyle(document.querySelector(".handle-bar"));
+    return { style: cs.outlineStyle, width: parseFloat(cs.outlineWidth) };
+  });
+  expect(barRing.style, "handle bar ring is solid").toBe("solid");
+  expect(barRing.width, "handle bar ring is at least 2px").toBeGreaterThanOrEqual(2);
+  await page.keyboard.press("Tab");   // handle -> Add (first panel option)
+  await expect(page.locator('[data-testid="add-btn"]')).toBeFocused();
+
+  // From Add, Tab visits Arts · Files ·
   // the four tiles · the free strip · Undo · Compare, each with a solid ring at least 2px wide.
   const seen = [];
-  for (let stop = 0; stop < 10; stop++) {
+  for (let stop = 0; stop < 9; stop++) {
     await page.keyboard.press("Tab");
     const here = await page.evaluate(() => {
       const el = document.activeElement;
@@ -235,7 +248,7 @@ test("Tab walks the panel in order with a visible ring, and Esc lands back on th
     expect(here.outlineWidth, `${here.testid}: the ring is at least 2px (${here.outlineWidth})`).toBeGreaterThanOrEqual(2);
   }
   expect(seen, "tab order through the panel").toEqual([
-    "add-btn", "arts-btn", "files-btn",
+    "arts-btn", "files-btn",
     "mode-free", "mode-grid", "mode-sorted", "mode-collage",
     "setting-btn", "undo-btn", "compare-btn",
   ]);

@@ -22,6 +22,17 @@ export function parsePref(raw) {
   };
 }
 
+// Fast-cycle helpers for the Alt+T / Alt+L shortcuts (pure, tested).
+export function nextTheme(theme) {
+  const i = THEMES.indexOf(theme);
+  return THEMES[(i + 1) % THEMES.length];
+}
+
+export function nextModeSetting(mode) {
+  const i = MODES.indexOf(mode);
+  return MODES[(i + 1) % MODES.length];
+}
+
 export function serializePref(pref) {
   const valid = parsePref(pref && typeof pref === "object" ? pref : null);
   return JSON.stringify({ v: 1, theme: valid.theme, mode: valid.mode });

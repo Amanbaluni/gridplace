@@ -21,11 +21,18 @@ export default function ArtStatsPanel({ art, onClose }) {
   const [hideFinished, setHideFinished] = useState(false);
   useBackLayer(true, onClose);
 
-  // Return focus to the Stats button (the opener) when the panel closes.
+  // Opening moves focus to the panel's first available option; closing
+  // returns it to the opener (BoardPage re-focuses the remounted Stats
+  // button, which is unmounted while the panel is open).
   const openerRef = useRef(null);
+  const sectionRef = useRef(null);
   useEffect(() => {
     openerRef.current = document.activeElement;
+    const raf = requestAnimationFrame(() => {
+      sectionRef.current?.querySelector("button:not(:disabled)")?.focus({ preventScroll: true });
+    });
     return () => {
+      cancelAnimationFrame(raf);
       const opener = openerRef.current;
       if (opener instanceof HTMLElement && document.contains(opener)) {
         opener.focus({ preventScroll: true });
@@ -53,7 +60,7 @@ export default function ArtStatsPanel({ art, onClose }) {
   };
 
   return (
-    <section className="art-stats" role="dialog" aria-modal="false" aria-label={`${art.name} statistics`}>
+    <section ref={sectionRef} className="art-stats" role="dialog" aria-modal="false" aria-label={`${art.name} statistics`}>
       <div className="art-stats-head">
         <div className="art-stats-title">
           <h2>{art.name}</h2>

@@ -148,6 +148,18 @@ const PanelRow = memo(function PanelRow({ art, selected, open, mountThumbs, onSe
 });
 
 export default function MyArtsPanel({ open, arts, selectedId, savedAt, undoNote, onUndo, onSelect, onDelete, onDeleteAll, onClose }) {
+  const asideRef = useRef(null);
+  // Opening moves focus to the drawer's first art row (the panel's main
+  // options), falling back to its first button when there are no arts;
+  // closing returns focus via BoardPage's returnFocusToTools to the Arts button.
+  useEffect(() => {
+    if (!open) return undefined;
+    const raf = requestAnimationFrame(() => {
+      const el = asideRef.current;
+      (el?.querySelector(".panel-name:not(:disabled)") ?? el?.querySelector("button:not(:disabled)"))?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [open]);
   const saved = savedLabel(savedAt);
   const memory = useMemo(() => boardMemory(arts), [arts]);
   // Once opened, thumbs stay mounted (capture pauses while shut). Adjusted during render — the
@@ -161,7 +173,7 @@ export default function MyArtsPanel({ open, arts, selectedId, savedAt, undoNote,
   const cycleDrawerSort = () => setDrawerSort((current) => DRAWER_SORTS[(DRAWER_SORTS.indexOf(current) + 1) % DRAWER_SORTS.length]);
   const hasFoot = undoNote || arts.length > 0 || saved || memory;
   return (
-    <aside className={open ? "panel open" : "panel"} aria-hidden={!open} inert={!open} aria-label="My arts">
+    <aside ref={asideRef} className={open ? "panel open" : "panel"} aria-hidden={!open} inert={!open} aria-label="My arts">
       <div className="panel-head">
         <h2>My arts<span>{arts.length}</span></h2>
         <button className="icon-btn" aria-label="Close" onClick={onClose}><CloseIcon /></button>

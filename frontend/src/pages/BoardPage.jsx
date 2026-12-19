@@ -19,6 +19,7 @@ import { keepAlive, loadMode, saveMode, loadSort, saveSort, takeSessionNotice, t
   getSaveState, subscribeSaveState, retrySave, restoreSavedBoard, discardQuarantine, releaseExcluded,
   hasSeenHint, markHintSeen, hasSeenGripHint, markGripHintSeen } from "../services/persistence.js";
 import { downloadJson } from "../services/boardFile.js";
+import { nextTheme } from "../theme/themeStore.js";
 import QuarantineDialog from "../components/QuarantineDialog.jsx";
 import ExcludedArtsDialog from "../components/ExcludedArtsDialog.jsx";
 import { MODE_IDS, SORT_KEYS } from "../board/model/layout/arrangements.js";
@@ -67,15 +68,16 @@ export default function BoardPage() {
   const artsBtnRef = useRef(null);     // the panel's Arts button (drawer close returns focus here)
   const [isPanelOpen, setIsPanelOpen] = useState(false);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
-  const [imported, setImported] = useState(null);       // a backup whose arts are being picked: { arts, layout, ratio }
+  const [imported, setImported] = useState(null);       // a backup whose arts are being picked: { arts, layout, ratio, statsTemplates? }
   const [isClearing, setIsClearing] = useState(false);  // asking about "delete all"
   const [isDataOpen, setIsDataOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);   // the handle click toggles the panel; it then stays open
   const { theme, modeSetting, setTheme, cycleMode } = useTheme();
-  // The handle's theme popover: hold / middle-click / Alt+T gestures and hint (useThemePopover).
+  // The handle's theme popover: hold / middle-click / Space-hold gestures and hint
+  // (useThemePopover). Alt+T / Alt+L fast-cycle theme/mode instead (see keys below).
   const {
-    themeOpen, themeHintSeen, themeAutoFocus, toggleThemePopover, closeThemePopover, pickTheme, consumeClick,
-    onHandlePointerDown, onHandlePointerMove, onHandleAuxClick, cancelHold,
+    themeOpen, themeHintSeen, themeAutoFocus, closeThemePopover, pickTheme, consumeClick,
+    onHandlePointerDown, onHandlePointerMove, onHandleAuxClick, cancelHold, beginHold, endHold,
   } = useThemePopover({ handleBtnRef, setToolsOpen, setTheme });
   const [isShowingChanges, setIsShowingChanges] = useState(false);
   const [firstRun, setFirstRun] = useState(() => !hasSeenHint());   // the panel (with arts) and the empty state teach once
@@ -131,6 +133,19 @@ export default function BoardPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- closing a stale panel is a one-shot sync with focus state
     if (statsArtId && focusedArtId !== statsArtId) setStatsArtId(null);
   }, [statsArtId, focusedArtId]);
+
+  // Closing the stats panel returns focus to its opener (the Stats button,
+  // remounted now that the panel is shut) or to the board if focus moved on.
+  const prevStatsOpenRef = useRef(false);
+  useEffect(() => {
+    const was = prevStatsOpenRef.current;
+    prevStatsOpenRef.current = !!statsArtId;
+    if (!was || statsArtId) return undefined;
+    const raf = requestAnimationFrame(() => {
+      (document.querySelector(".art-stats-btn") ?? document.querySelector(".board"))?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [statsArtId]);
   // reserves the keyboard's band on a phone so a dialog never traps the field being typed into
   useKeyboardInset();
 
@@ -148,12 +163,16 @@ export default function BoardPage() {
     }
   }, [showToast]);
 
-  const exportBackup = useCallback(() => {
+  const exportBackup = useCallback(async () => {
     const now = new Date();
     const pad = (n) => String(n).padStart(2, "0");
     const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-    downloadJson(exportBoard(), `gridplace-board-${today}.json`);
-  }, [exportBoard]);
+    const { text, templatesOmitted } = await exportBoard();
+    downloadJson(text, `gridplace-board-${today}.json`);
+    if (templatesOmitted) {
+      showToast("Board exported without stats templates — including them would exceed the file size limit.", WARNING_MS);
+    }
+  }, [exportBoard, showToast]);
 
   function restoreQuarantined() {
     const result = restoreSavedBoard();
@@ -222,13 +241,21 @@ export default function BoardPage() {
   // Panel closing rules + focus return (extracted to useToolsFocus): the panel closes on the
   // handle click, a board press, Esc/Back, a key pressed on the board, or focus leaving it.
   const { closeTools, closePanel } = useToolsFocus({
-    toolsOpen, toolsShown, isPanelOpen, handleBtnRef, artsBtnRef, firstToolUse, setToolsOpen, setIsPanelOpen,
+    toolsOpen, toolsShown, isPanelOpen, handleBtnRef, artsBtnRef, firstToolUse, setToolsOpen, setIsPanelOpen, themeOpen,
   });
 
   // The handle click toggles the tray; the theme hook's gestures (hold/middle-click) claim the
   // click that follows them via consumeClick, and a click while the popover is open closes it.
   function onHandleClick() {
     if (consumeClick()) return;
+    if (themeOpen) { closeThemePopover(); return; }
+    if (toolsShown) closeTools();
+    else setToolsOpen(true);
+  }
+
+  // The P key: toggles the tools panel and nothing else (no hold gesture,
+  // no popover) — the dedicated panel key.
+  function togglePanelOnly() {
     if (themeOpen) { closeThemePopover(); return; }
     if (toolsShown) closeTools();
     else setToolsOpen(true);
@@ -373,19 +400,46 @@ export default function BoardPage() {
 
   // ---- keyboard: the whole app can be driven without the panel
   //   N add art   M next arrangement   1-4 pick one   T tidy   C recent changes   L my arts   Ctrl+Z undo
-  const keys = useLatest({ toggleChanges, chooseMode, nextMode, mode, tidy, undoLast, firstToolUse, asked, toggleThemePopover, closeTools, toolsShown });
+  const keys = useLatest({
+    toggleChanges, chooseMode, nextMode, mode, tidy, undoLast, firstToolUse, asked, closeTools, toolsShown,
+    theme, pickTheme, cycleMode, beginHold, endHold, onHandleClick, togglePanelOnly, selected: liveSelectedId,
+  });
+  const spaceHeldRef = useRef(false);   // Space is emulating a handle press (panel click / theme hold)
   useEffect(() => {
     const onKey = (e) => {
       if (!e.key) return;   // some autofill events have no key
       const k = keys.current;
-      // Alt+T is checked before the broad guard below (which excludes the tray zone the popover
-      // lives in, so a focused handle/mode toggle could never close it), but never while typing
-      // or under a modal — the same guards the other shortcuts obey.
-      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "t" && !k.asked
+      // Alt+T / Alt+L fast-cycle theme / light-dark-auto without opening any popover.
+      // Checked before the broad guard below (which excludes the tray zone), but
+      // never while typing or under a modal — the same guards the other shortcuts obey.
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.repeat && !k.asked
+        && (e.key.toLowerCase() === "t" || e.key.toLowerCase() === "l")
         && !e.target.closest?.("input, textarea, select, [contenteditable]")
         && !document.querySelector(".modal-backdrop")) {
         e.preventDefault();
-        k.toggleThemePopover({ focusModeToggle: true, returnFocus: true });
+        if (e.key.toLowerCase() === "t") k.pickTheme(nextTheme(k.theme));
+        else k.cycleMode();
+        return;
+      }
+      // P is the dedicated panel key: it only ever toggles the tools panel.
+      if (e.key.toLowerCase() === "p" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && !k.asked
+        && !e.target.closest?.("input, textarea, select, [contenteditable]")
+        && !document.querySelector(".modal-backdrop")) {
+        e.preventDefault();
+        k.firstToolUse();
+        k.togglePanelOnly();
+        return;
+      }
+      // Space emulates the handle when no art is selected: tap toggles the tools
+      // panel, holding (550ms) toggles the theme popover — release goes through
+      // onHandleClick, whose consumeClick() swallows the release if the hold fired.
+      // With an art selected, Space keeps its grab/drop meaning (board handler below).
+      if (e.key === " " && !e.repeat && !k.asked && !k.selected
+        && !e.target.closest?.("input, textarea, select, [contenteditable], button, a, [role='button'], .modal, .status-rail, .handle-zone, .panel")
+        && !document.querySelector(".modal-backdrop")) {
+        e.preventDefault();
+        spaceHeldRef.current = true;
+        k.beginHold();
         return;
       }
       // A key pressed on the board takes the panel away first, so a focused or selected art is
@@ -408,8 +462,19 @@ export default function BoardPage() {
       else if (key === "l") { k.firstToolUse(); setIsPanelOpen((open) => !open); }
       else if (/^[1-4]$/.test(key)) { k.firstToolUse(); k.chooseMode(MODE_IDS[Number(key) - 1]); }
     };
+    const onKeyUp = (e) => {
+      if (e.key !== " " || !spaceHeldRef.current) return;
+      spaceHeldRef.current = false;
+      const k2 = keys.current;
+      k2.endHold();
+      k2.onHandleClick();
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keyup", onKeyUp);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", onKeyUp);
+    };
   }, [keys]);
 
   return (
@@ -431,7 +496,7 @@ export default function BoardPage() {
         showChanges={isShowingChanges}
         focus={focus}
         focusedArtId={focusedArtId}
-        statsEnabled={statsEnabled}
+        statsEnabled={statsEnabled && !statsArtId}
         onFocusChange={onFocusChange}
         onStatsClick={openStats}
         onSelect={selectArt}
@@ -486,7 +551,7 @@ export default function BoardPage() {
           aria-haspopup="dialog"
           aria-controls="tools-panel theme-popover"
           aria-expanded={toolsShown || themeOpen}
-          title="Hold, middle-click or Alt+T for themes"
+          title="Hold or middle-click for themes · Alt+T cycles theme · Alt+L cycles light/dark/auto"
           onClick={onHandleClick}
           onPointerDown={onHandlePointerDown}
           onPointerMove={onHandlePointerMove}
@@ -568,6 +633,23 @@ export default function BoardPage() {
                 })
                 .catch(() => {});
             }
+            // Restore snapped templates carried by a backup file (matched by
+            // geometry to committed or pre-existing arts), in the background.
+            if (imported?.statsTemplates?.length) {
+              const entries = imported.statsTemplates;
+              Promise.all([import("../services/statsTransfer.js"), import("../services/snappedStore.js")])
+                .then(async ([transfer, store]) => {
+                  const decoded = await transfer.decodeStatsTemplates(entries);
+                  const pool = [...(result?.arts ?? []), ...arts];
+                  for (const { geometry, snapped } of decoded) {
+                    const art = pool.find((a) =>
+                      a.tx === geometry.tx && a.ty === geometry.ty && a.px === geometry.px && a.py === geometry.py &&
+                      a.width === geometry.width && a.height === geometry.height);
+                    if (art) await store.putSnapped(art, snapped);
+                  }
+                })
+                .catch(() => {});
+            }
             return result;
           }}
         />
@@ -591,7 +673,7 @@ export default function BoardPage() {
       )}
 
       {isDataOpen && (
-        <DataModal onClose={() => setIsDataOpen(false)} onExport={exportBoard} onImport={handleImport} />
+        <DataModal onClose={() => setIsDataOpen(false)} onExport={exportBackup} onImport={handleImport} />
       )}
     </>
   );

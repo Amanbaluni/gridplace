@@ -1,10 +1,11 @@
 import { useRef, useState } from "react";
 import { useDialog } from "../hooks/useBackLayer.js";
-import { downloadJson, readBoardFile } from "../services/boardFile.js";
+import { readBoardFile } from "../services/boardFile.js";
 import { CloseIcon, DownloadIcon, UploadIcon } from "./Icons.jsx";
 
 // Lets the user save the whole board as a JSON file, or open one to pick arts from it.
-// `onExport()` returns the file's text; `onImport(backup)` takes what readBoardFile made of a picked file.
+// `onExport()` performs the download itself (export gathers snapped templates
+// asynchronously); `onImport(backup)` takes what readBoardFile made of a picked file.
 export default function DataModal({ onClose, onExport, onImport }) {
   const fileInputRef = useRef(null);
   const [error, setError] = useState("");
@@ -12,10 +13,7 @@ export default function DataModal({ onClose, onExport, onImport }) {
   const dialogRef = useDialog(onClose);
 
   function handleExport() {
-    const now = new Date();
-    const pad = (n) => String(n).padStart(2, "0");
-    const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;   // the user's own date, not UTC's
-    downloadJson(onExport(), `gridplace-board-${today}.json`);
+    void onExport();
   }
 
   async function handleFileChange(e) {

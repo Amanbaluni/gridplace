@@ -11,6 +11,8 @@ import { artCenterLatLng, latLngToPixel } from "../src/board/model/location.js";
 import { TILE_SEASON, buildTileBundle, fetchTilePng, transparentPngBytes, isPng } from "../worker/src/bundle.js";
 import { TILE_SIZE as WORKER_TILE_SIZE, validateArtRect, validateTileCoord } from "../worker/src/validate.js";
 import { rgbaPng, solidPng, tileBundlePng } from "../e2e/png.mjs";
+import { createBoardFile, parseBoardFile } from "../src/services/boardFile.js";
+import { decodeStatsTemplates, encodeStatsEntry } from "../src/services/statsTransfer.js";
 
 // Snapped-store tests need the memory fallback (no indexedDB in Node) and a
 // minimal window for its persistence import.
@@ -181,6 +183,39 @@ console.log("== worker bundle + validators ==");
   ok(isPng(substituted) && substituted.length === transparentPngBytes().length, "404 tile substituted transparent");
   const fixture = tileBundlePng([{ tx: 1, ty: 2, png: pngB }]);
   eq(parseTileBundle(fixture)[0].tx, 1, "e2e fixture bundle parses with same format");
+}
+
+console.log("== stats transfer (export encoding) ==");
+{
+  const record = {
+    geometry: { tx: 1, ty: 2, px: 3, py: 4, width: 2, height: 2 },
+    width: 2, height: 2,
+    indices: new Uint8Array([WHITE, BLACK, TRANSPARENT_INDEX, WHITE]),
+    palette: [WHITE, BLACK],
+    needed: new Uint32Array([2, 1]),
+    algorithm: "wplace-v1",
+    paletteVersion: PALETTE_VERSION,
+    settings: { dithering: true },
+  };
+  const entry = await encodeStatsEntry(record);
+  ok(entry.encoding === "gzip" || entry.encoding === "raw", "entry encodes (gzip preferred, raw fallback)");
+  const [round] = await decodeStatsTemplates([entry]);
+  ok(round && [...round.snapped.indices].join() === [...record.indices].join(), "encode/decode round-trips indices");
+  eq(round.snapped.needed[0], 2, "round-trip needed counts");
+
+  const tampered = { ...entry, needed: [9, 9] };
+  eq((await decodeStatsTemplates([tampered])).length, 0, "needed-sum mismatch drops the entry");
+
+  // Board-file level: valid entries survive, junk entries drop individually,
+  // and a file without the field parses as no templates.
+  const art = { _id: "a1", name: "T", tx: 1, ty: 2, px: 3, py: 4, width: 2, height: 2 };
+  const text = createBoardFile({
+    arts: [art], layout: null, ratio: null,
+    statsTemplates: [entry, { geometry: { tx: 9, ty: 9, px: 0, py: 0, width: 2, height: 2 }, palette: [0], needed: [4], algorithm: "wplace-v1", paletteVersion: "x", encoding: "raw", indices: "AAAA" }, { ...entry, algorithm: "nope" }],
+  });
+  const parsed = parseBoardFile(text);
+  eq(parsed.statsTemplates.length, 1, "only the valid template entry survives parsing");
+  eq(parseBoardFile(createBoardFile({ arts: [art], layout: null, ratio: null })).statsTemplates.length, 0, "no templates field -> empty list");
 }
 
 console.log("== config ==");

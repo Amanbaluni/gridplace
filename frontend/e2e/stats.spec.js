@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { readFileSync } from "node:fs";
 import { FIXTURE, openBoard, openEmptyBoard, openToolsPanel, watchErrors } from "./helpers.js";
+import { PALETTE_VERSION } from "../src/board/model/wplacePalette.js";
 import { rgbaPng, tileBundlePng } from "./png.mjs";
 
 // The stats fetch is answered by a route stub; on WebKit an active service
@@ -90,7 +92,17 @@ test("importing a .wplace snaps its template into IndexedDB", async ({ page }) =
     req.onerror = () => resolve(0);
   })), { timeout: 15_000 }).toBe(1);
 
-  expect(seen.length, "import alone must not fetch stats").toBe(0);
+  // A lone art already fills the board at zoom 1 — focusing it still works,
+  // and focusing alone fetches no stats.
+  await page.locator(".board").focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "Art statistics" })).toBeVisible();
+  // Esc exits focus even though this lone art fills the board at zoom 1.
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Art statistics" })).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => document.querySelector(".board")?.hasAttribute("data-focus"))).toBe(false);
+  expect(seen.length, "import + focus alone must not fetch stats").toBe(0);
   expect(errors).toEqual([]);
 });
 
@@ -179,7 +191,132 @@ test("focused fixture art counts exactly against its snapped template", async ({
   await expect(panel.locator(".art-stats-counts dd")).toHaveText(["0", "0", "186,252"]);
   expect(seen.length).toBe(2);
   expect(seen[1]).toContain("?_=");
+
   expect(errors).toEqual([]);
+});
+
+test("on a phone viewport the panel anchors to the top and hides the Stats button", async ({ page }) => {
+  const errors = watchErrors(page);
+  const seen = [];
+  await page.setViewportSize({ width: 390, height: 844 });
+  await stubStats(page, () => rgbaPng(1000, 1000, () => [255, 255, 255, 255]), seen);
+  await openBoard(page);
+  const art = FIXTURE.arts[0];
+
+  // Seed an all-white snapped record for the first fixture art.
+  await page.evaluate(async ([a, version]) => {
+    const indices = new Uint8Array(a.width * a.height).fill(4);
+    await new Promise((resolve, reject) => {
+      const req = indexedDB.open("gridplace-art-stats", 1);
+      req.onupgradeneeded = () => {
+        const store = req.result.createObjectStore("snapped", { keyPath: "key" });
+        store.createIndex("geometry", "geometryKey", { unique: false });
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction("snapped", "readwrite");
+        tx.objectStore("snapped").put({
+          key: a._id,
+          geometry: { tx: a.tx, ty: a.ty, px: a.px, py: a.py, width: a.width, height: a.height },
+          geometryKey: `${a.tx},${a.ty},${a.px},${a.py},${a.width},${a.height}`,
+          width: a.width, height: a.height,
+          indices, palette: [4], needed: new Uint32Array([a.width * a.height]),
+          algorithm: "wplace-v1", paletteVersion: version, settings: {}, createdAt: Date.now(),
+          bytes: indices.byteLength + 4096,
+        });
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      };
+      req.onerror = () => reject(req.error);
+    });
+  }, [art, PALETTE_VERSION]);
+
+  await openToolsPanel(page);
+  await page.getByRole("button", { name: "My arts" }).click();
+  await page.locator(`.panel-name[title="${art.name}"]`).click();
+  await page.locator(".panel-head .icon-btn").click();
+  await page.getByRole("button", { name: "Art statistics" }).click();
+
+  const panel = page.locator(".art-stats");
+  await expect(panel).toContainText("100.0% complete");
+  const box = await panel.boundingBox();
+  expect(box.y).toBeLessThan(60);
+  await expect(page.getByRole("button", { name: "Art statistics" })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("exported board carries snapped templates into a fresh browser", async ({ page, browser }) => {
+  const errors = watchErrors(page);
+  const art = FIXTURE.arts[0];
+  await openBoard(page);
+
+  // Seed an all-white snapped record for the first fixture art.
+  await page.evaluate(async ([a, version]) => {
+    const indices = new Uint8Array(a.width * a.height).fill(4);
+    await new Promise((resolve, reject) => {
+      const req = indexedDB.open("gridplace-art-stats", 1);
+      req.onupgradeneeded = () => {
+        const store = req.result.createObjectStore("snapped", { keyPath: "key" });
+        store.createIndex("geometry", "geometryKey", { unique: false });
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction("snapped", "readwrite");
+        tx.objectStore("snapped").put({
+          key: a._id,
+          geometry: { tx: a.tx, ty: a.ty, px: a.px, py: a.py, width: a.width, height: a.height },
+          geometryKey: `${a.tx},${a.ty},${a.px},${a.py},${a.width},${a.height}`,
+          width: a.width, height: a.height,
+          indices, palette: [4], needed: new Uint32Array([a.width * a.height]),
+          algorithm: "wplace-v1", paletteVersion: version, settings: {}, createdAt: Date.now(),
+          bytes: indices.byteLength + 4096,
+        });
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      };
+      req.onerror = () => reject(req.error);
+    });
+  }, [art, PALETTE_VERSION]);
+
+  await openToolsPanel(page);
+  await page.getByRole("button", { name: "Export or import board" }).click();
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Export", exact: true }).click(),
+  ]);
+  const exported = readFileSync(await download.path());
+  const parsed = JSON.parse(exported.toString("utf8"));
+  expect(parsed.statsTemplates?.length).toBe(1);
+
+  // Fresh browser context: no IndexedDB, no board. Import the export there.
+  const ctx2 = await browser.newContext();
+  const page2 = await ctx2.newPage();
+  const errors2 = watchErrors(page2);
+  const seen2 = [];
+  await stubStats(page2, () => rgbaPng(1000, 1000, () => [255, 255, 255, 255]), seen2);
+  await openEmptyBoard(page2);
+  await page2.locator('[data-testid="handle"]').click();
+  await page2.getByRole("button", { name: "Export or import board" }).click();
+  await page2.locator('.modal input[type="file"]').setInputFiles({
+    name: "board-export.json",
+    mimeType: "application/json",
+    buffer: exported,
+  });
+  await expect(page2.getByRole("dialog", { name: "Restore backup" })).toBeVisible();
+  await page2.getByRole("button", { name: `Add ${FIXTURE.arts.length}` }).click();
+  await expect(page2.locator(".art-tile")).toHaveCount(FIXTURE.arts.length);
+
+  await openToolsPanel(page2);
+  await page2.getByRole("button", { name: "My arts" }).click();
+  await page2.locator(`.panel-name[title="${art.name}"]`).click();
+  await page2.locator(".panel-head .icon-btn").click();
+  await page2.getByRole("button", { name: "Art statistics" }).click();
+  const panel2 = page2.locator(".art-stats");
+  await expect(panel2).toContainText("100.0% complete");
+  await expect(panel2).not.toContainText("Choose this art’s .wplace template");
+  expect(errors).toEqual([]);
+  expect(errors2).toEqual([]);
+  await ctx2.close();
 });
 
 test("an art with no captured template prompts for its .wplace file instead of fetching", async ({ page }) => {

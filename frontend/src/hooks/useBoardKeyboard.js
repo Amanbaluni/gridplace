@@ -13,13 +13,13 @@ import { useLatest } from "./useLatest.js";
 // board with many arts does not re-bind it on every render.
 export function useBoardKeyboard({
   boardRef, targetsRef, sizeRef, view, focusRef,
-  onSelect, zoomToArt, flashName, glideTo, cancelGesture, hasGesture,
+  onSelect, zoomToArt, flashName, glideTo, syncFocus, cancelGesture, hasGesture,
   isGrabbed, grabToggle, grabStep, grabCycle, grabDrop, grabCancel,
 }) {
   const selectedRef = useRef(null);   // the art the keyboard is on, even when nothing is highlighted any more
   const latest = useLatest({
     boardRef, targetsRef, sizeRef, view, focusRef,
-    onSelect, zoomToArt, flashName, glideTo, cancelGesture, hasGesture,
+    onSelect, zoomToArt, flashName, glideTo, syncFocus, cancelGesture, hasGesture,
     isGrabbed, grabToggle, grabStep, grabCycle, grabDrop, grabCancel,
     readingOrder, nearestInDirection, selectByKey,
   });
@@ -80,6 +80,14 @@ export function useBoardKeyboard({
       if (e.key === "Escape") {
         if (a.isGrabbed()) a.grabCancel();
         else if (a.hasGesture()) a.cancelGesture();
+        else if (a.focusRef?.current?.id) {
+          // Focused art exits even at zoom 1 (full-size art): forget it first,
+          // or the dominance check in syncFocus would immediately re-focus it.
+          a.focusRef.current.id = null;
+          a.focusRef.current.hold = false;
+          a.glideTo(WHOLE_BOARD);
+          a.syncFocus?.();
+        }
         else if (a.view.get().z > 1.001) a.glideTo(WHOLE_BOARD);
         return;
       }

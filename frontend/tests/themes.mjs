@@ -1,7 +1,7 @@
 import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
-import { THEMES, MODES, DEFAULT_PREF, parsePref, serializePref, resolveMode, getSnapshot, subscribe, setPref } from "../src/theme/themeStore.js";
+import { THEMES, MODES, DEFAULT_PREF, parsePref, serializePref, resolveMode, nextModeSetting, nextTheme, getSnapshot, subscribe, setPref } from "../src/theme/themeStore.js";
 import { GLYPH_SETS, GLYPH_NAMES } from "../src/components/icons/glyphs.js";
 
 // Phase P2 — the theme core: pref parsing/corrupt fallback, Auto resolution, and parity between
@@ -44,6 +44,12 @@ eq(resolveMode("light", true), "light", "light + dark OS -> light (forced)");
 eq(resolveMode("dark", false), "dark", "dark + light OS -> dark (forced)");
 eq(resolveMode("dark", true), "dark", "dark + dark OS -> dark");
 eq(resolveMode("bogus", true), "dark", "unknown setting follows the device");
+eq(nextTheme("atelier"), "drafting", "Alt+T cycles to the next theme");
+eq(nextTheme("retro"), "atelier", "theme cycle wraps around");
+eq(nextTheme("bogus"), "atelier", "unknown theme cycles to the first");
+eq(nextModeSetting("auto"), "light", "Alt+L cycles auto -> light");
+eq(nextModeSetting("light"), "dark", "Alt+L cycles light -> dark");
+eq(nextModeSetting("dark"), "auto", "Alt+L cycles dark -> auto");
 
 // ---- store: stable snapshot identity, notify only on change, unsubscribe works (no storage in Node)
 const first = getSnapshot();
