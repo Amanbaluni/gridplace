@@ -1,6 +1,8 @@
+import { Download } from "lucide-react";
 import { useDialog } from "../hooks/useBackLayer.js";
 import { downloadJson } from "../services/boardFile.js";
-import { CloseIcon, DownloadIcon } from "./Icons.jsx";
+import { ModalBackdrop, ModalCard, ModalClose, ModalNote, ModalScroll, ModalTitle } from "./ui/modal.jsx";
+import { Button } from "./ui/button.jsx";
 
 const today = () => {
   const now = new Date();
@@ -23,28 +25,33 @@ export default function ExcludedArtsDialog({ excluded, onClose }) {
   }
 
   return (
-    <div className="modal-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={dialogRef} tabIndex={-1} className="modal" role="dialog" aria-modal="true" aria-labelledby="excluded-dialog-title" aria-describedby="excluded-dialog-detail">
-        <h2 className="modal-title" id="excluded-dialog-title">{excluded.length} art{excluded.length === 1 ? "" : "s"} not loaded</h2>
-        <p className="modal-note" id="excluded-dialog-detail">
+    <ModalBackdrop onClose={onClose}>
+      <ModalCard dialogRef={dialogRef} role="dialog" aria-modal="true" aria-labelledby="excluded-dialog-title" aria-describedby="excluded-dialog-detail">
+        <ModalTitle id="excluded-dialog-title">{excluded.length} art{excluded.length === 1 ? "" : "s"} not loaded</ModalTitle>
+        <ModalNote id="excluded-dialog-detail">
           These arts are in the saved board but can't be shown here. They were not deleted. The download is a
           record of exactly those entries (with why each was held) — it can't be re-imported as a board.
-        </p>
-        <ul className="excluded-list modal-scroll">
-          {excluded.map((entry, i) => (
-            <li key={`${entry.name}-${i}`}>
-              <strong>{entry.name}</strong>
-              <small>{entry.detail}</small>
-            </li>
-          ))}
-        </ul>
-        <div className="recovery-actions">
-          <button className="btn primary" onClick={download}><DownloadIcon /><span>Download record</span></button>
-          <button className="btn" onClick={onClose}><span>Dismiss and save board</span></button>
+        </ModalNote>
+        <ModalScroll>
+          <ul data-testid="excluded-list" className="grid content-start border-t border-line">
+            {excluded.map((entry, i) => (
+              <li key={`${entry.name}-${i}`} data-testid="excluded-row" className="grid gap-0.5 border-b border-line/65 py-2">
+                <strong className="truncate text-[13px] font-semibold">{entry.name}</strong>
+                <small className="text-[11px] text-faint">{entry.detail}</small>
+              </li>
+            ))}
+          </ul>
+        </ModalScroll>
+        <div data-testid="dialog-actions" className="mt-3.5 flex flex-wrap gap-2">
+          <Button type="button" variant="default" onClick={download}>
+            <Download data-icon="inline-start" />
+            Download record
+          </Button>
+          <Button type="button" variant="outline" onClick={onClose}>Dismiss and save board</Button>
         </div>
         {/* Last in DOM order (visually top-right, absolute): first Tab must reach the actions, not Close. */}
-        <button className="icon-btn modal-close" aria-label="Close" onClick={onClose}><CloseIcon /></button>
-      </div>
-    </div>
+        <ModalClose onClose={onClose} />
+      </ModalCard>
+    </ModalBackdrop>
   );
 }

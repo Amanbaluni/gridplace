@@ -1,47 +1,53 @@
 import { formatMemory } from "../board/model/memory.js";
-import { useActiveTheme } from "../hooks/useTheme.js";
+import { cn } from "../lib/utils.js";
 
-// The whole-app memory meter: numbers in words (so colour is never the only cue) plus a bar whose
-// treatment is per-theme. Pixel renders ten block cells filled by proportion instead of a
-// <progress>; every other theme keeps the real <progress> with its tone class. `memory` is a
-// boardMemory()/projectMemory() result; `label` overrides the title ("Memory after import").
+// The whole-app memory meter: numbers in words (so colour is never the only cue) plus a
+// progressbar whose fill follows the memory tone. `memory` is a boardMemory()/
+// projectMemory() result; `label` overrides the title ("Memory after import").
+const TONE_BAR = {
+  ok: "bg-ok",
+  warn: "bg-warn",
+  danger: "bg-danger",
+};
+const TONE_CHIP = {
+  ok: "bg-ok-soft text-ok-on-soft",
+  warn: "bg-warn-soft text-warn-on-soft",
+  danger: "bg-danger-soft text-danger-on-soft",
+};
+
 export default function MemoryMeter({ memory, label = "App memory" }) {
-  const theme = useActiveTheme();
   const usedText = `${formatMemory(memory.usedBytes)} of ${formatMemory(memory.limit)}`;
   const freeText = memory.overBytes > 0
     ? `${formatMemory(memory.overBytes)} over the limit`
     : memory.freeBytes > 0
       ? `${formatMemory(memory.freeBytes)} free`
       : "No memory free";
-  const filled = memory.limit > 0
-    ? Math.min(10, Math.max(memory.usedBytes > 0 ? 1 : 0, Math.round((Math.min(memory.usedBytes, memory.limit) / memory.limit) * 10)))
-    : 0;
+  const pct = memory.limit > 0 ? Math.min(100, (Math.min(memory.usedBytes, memory.limit) / memory.limit) * 100) : 0;
   return (
-    <div className={`memory tone-${memory.tone}`} role="group" aria-label={label}>
-      <div className="memory-head">
-        <span className="memory-title">{label}</span>
-        <span className="memory-value">{usedText}</span>
+    <div className="memory grid gap-1.5 border-b border-line/65 pb-2.5" role="group" aria-label={label}>
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-[12px] font-bold text-ink">{label}</span>
+        <span className="memory-value text-[11px] font-semibold whitespace-nowrap text-muted tabular-nums">{usedText}</span>
       </div>
-      {theme === "pixel" ? (
-        <div className="mem-blocks" role="img" aria-label={`${label}: ${usedText}, ${memory.state}`}>
-          {Array.from({ length: 10 }, (_, i) => (
-            <i key={i} className={i < filled ? "is-on" : undefined} aria-hidden="true" />
-          ))}
-        </div>
-      ) : (
-        <progress
-          className="memory-bar"
-          max={memory.limit}
-          value={Math.min(memory.usedBytes, memory.limit)}
-          aria-label={label}
-          aria-valuetext={`${usedText}, ${memory.state}`}
-        >
-          {`${usedText}, ${memory.state}`}
-        </progress>
-      )}
-      <div className="memory-foot">
-        <span className="memory-free">{freeText}</span>
-        <span className="memory-state">{memory.state}</span>
+      <div
+        role="progressbar"
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={memory.limit}
+        aria-valuenow={Math.min(memory.usedBytes, memory.limit)}
+        aria-valuetext={`${usedText}, ${memory.state}`}
+        className="block h-1.5 overflow-hidden rounded-pill bg-surface-3"
+      >
+        <div
+          className={cn("h-full rounded-pill", TONE_BAR[memory.tone] ?? TONE_BAR.ok)}
+          ref={(el) => { el?.style.setProperty("width", `${pct}%`); }}
+        />
+      </div>
+      <div className="flex min-h-[18px] items-center justify-between gap-2">
+        <span className="memory-free text-[10px] text-faint tabular-nums">{freeText}</span>
+        <span className={cn("memory-state rounded-chip px-1.5 py-0.5 text-[10px] leading-tight font-bold whitespace-nowrap", TONE_CHIP[memory.tone] ?? TONE_CHIP.ok)}>
+          {memory.state}
+        </span>
       </div>
     </div>
   );

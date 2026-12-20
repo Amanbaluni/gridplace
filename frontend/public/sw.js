@@ -8,7 +8,7 @@
 //
 // Install is best effort per file: one unreachable icon or asset must not stop the worker from
 // installing, or a flaky network would leave the app with no offline support at all.
-const CACHE = "gridplace-v9";
+const CACHE = "gridplace-v10";
 const SHELL = [
   "/", "/offline.html", "/offline.css", "/theme-init.js", "/manifest.webmanifest", "/favicon.svg",
   "/apple-touch-icon.png", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png",
@@ -16,7 +16,7 @@ const SHELL = [
 ];
 const MAX_ASSETS = 12;   // hashed files kept; every deploy adds new ones, so the oldest are dropped
 
-const OFFLINE_HTML = `<!doctype html><html lang="en" data-theme="atelier" data-mode="light"><head><meta charset="utf-8">
+const OFFLINE_HTML = `<!doctype html><html lang="en" data-theme="retro" data-mode="light"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Gridplace is offline</title>
 <link rel="stylesheet" href="/offline.css">
 <script src="/theme-init.js" defer></script>

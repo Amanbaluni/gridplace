@@ -9,7 +9,7 @@ test("a board with five days left warns on load and offers Export", async ({ pag
   const errors = watchErrors(page);
   await openSeededBoard(page, { board: FIXTURE, expiresAt: Date.now() + 5 * DAY });
 
-  const banner = page.locator(".notice-bar.is-warn");
+  const banner = page.locator(".notice-bar");
   await expect(banner).toBeVisible();
   await expect(banner).toContainText("cleared in 5 days");
   await expect(banner.getByRole("button", { name: "Export" })).toBeVisible();
@@ -28,7 +28,7 @@ test("a board with five days left warns on load and offers Export", async ({ pag
 
 test("one day left warns with the singular day", async ({ page }) => {
   await openSeededBoard(page, { board: FIXTURE, expiresAt: Date.now() + DAY });
-  await expect(page.locator(".notice-bar.is-warn")).toContainText("cleared in 1 day");
+  await expect(page.locator(".notice-bar")).toContainText("cleared in 1 day");
 });
 
 test("six days left does not warn yet", async ({ page }) => {

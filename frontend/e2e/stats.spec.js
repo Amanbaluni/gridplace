@@ -69,13 +69,13 @@ test("importing a .wplace snaps its template into IndexedDB", async ({ page }) =
   await stubStats(page, () => tile, seen);
   await openEmptyBoard(page);
 
-  await page.locator(".empty-add").click();
-  await page.locator('.modal input[type="file"]').setInputFiles({
+  await page.getByRole("button", { name: "Add art" }).first().click();
+  await page.locator('[role="dialog"] input[type="file"]').setInputFiles({
     name: "stats-fixture.wplace",
     mimeType: "application/json",
     buffer: templateFile(),
   });
-  await expect(page.locator(".upload-row")).toHaveCount(1);
+  await expect(page.locator('[data-testid="upload-row"]')).toHaveCount(1);
   await page.getByRole("button", { name: "Add 1" }).click();
   await expect(page.locator(".art-tile")).toHaveCount(1);
 
@@ -150,9 +150,9 @@ test("focused fixture art counts exactly against its snapped template", async ({
   // Focus this art via My Arts (pickFromList → zoomToArt).
   await openToolsPanel(page);
   await page.getByRole("button", { name: "My arts" }).click();
-  await page.locator(`.panel-name[title="${art.name}"]`).click();
+  await page.locator(`[data-testid="art-row-name"][title="${art.name}"]`).click();
   // The drawer stays open after a pick and covers the corner button; close it.
-  await page.locator(".panel-head .icon-btn").click();
+  await page.locator('[data-testid="my-arts-panel"]').getByRole("button", { name: "Close" }).click();
   const statsBtn = page.getByRole("button", { name: "Art statistics" });
   await expect(statsBtn).toBeVisible();
   await expect(page.locator(".board")).toHaveAttribute("data-focus", "");
@@ -165,19 +165,19 @@ test("focused fixture art counts exactly against its snapped template", async ({
   // Fixed layout in every theme: counts, table cells and title line never wrap.
   const noWrap = await panel.evaluate((el) => {
     const cs = (sel) => getComputedStyle(el.querySelector(sel)).whiteSpace;
-    return { dd: cs(".art-stats-counts dd"), td: cs(".art-stats-table td"), small: cs(".art-stats-title small") };
+    return { dd: cs("dl dd"), td: cs("table td"), small: cs("small") };
   });
   expect(noWrap).toEqual({ dd: "nowrap", td: "nowrap", small: "nowrap" });
-  await expect(panel.locator(".art-stats-counts dd")).toHaveText(["74,800", "111,452", "0"]);
+  await expect(panel.locator("dl dd")).toHaveText(["74,800", "111,452", "0"]);
   await expect(panel).not.toContainText("Today:");
-  const mapHref = await panel.locator(".art-stats-maplink").getAttribute("href");
+  const mapHref = await panel.getByRole("link", { name: /View on wplace/ }).getAttribute("href");
   expect(mapHref).toMatch(/^https:\/\/wplace\.live\/\?lat=-?[\d.]+&lng=-?[\d.]+$/);
-  await expect(panel.locator(".art-stats-table tbody tr")).toHaveCount(2);
-  await expect(panel.locator(".art-stats-table thead th")).toHaveText(["Colour", "Hex", "Total", "Remaining"]);
-  await expect(panel.locator(".art-stats-table tbody tr").first()).toContainText("Black");
-  await expect(panel.locator(".art-stats-table tbody tr").first()).toContainText("#000000");
-  await expect(panel.locator(".art-stats-table tbody tr").last()).toContainText("White");
-  await expect(panel.locator(".art-stats-table tbody tr").last()).toContainText("#ffffff");
+  await expect(panel.locator("table tbody tr")).toHaveCount(2);
+  await expect(panel.locator("table thead th")).toHaveText(["Colour", "Hex", "Total", "Remaining"]);
+  await expect(panel.locator("table tbody tr").first()).toContainText("Black");
+  await expect(panel.locator("table tbody tr").first()).toContainText("#000000");
+  await expect(panel.locator("table tbody tr").last()).toContainText("White");
+  await expect(panel.locator("table tbody tr").last()).toContainText("#ffffff");
   await expect(panel).toContainText(" pixels");
   await expect(panel).not.toContainText("target pixels");
   await expect(panel).not.toContainText("Colours remaining");
@@ -188,7 +188,7 @@ test("focused fixture art counts exactly against its snapped template", async ({
   cleared = true;
   await panel.getByRole("button", { name: "Refresh statistics" }).click();
   await expect(panel).toContainText("0.0% complete");
-  await expect(panel.locator(".art-stats-counts dd")).toHaveText(["0", "0", "186,252"]);
+  await expect(panel.locator("dl dd")).toHaveText(["0", "0", "186,252"]);
   expect(seen.length).toBe(2);
   expect(seen[1]).toContain("?_=");
 
@@ -232,15 +232,16 @@ test("on a phone viewport the panel anchors to the top and hides the Stats butto
   }, [art, PALETTE_VERSION]);
 
   await openToolsPanel(page);
-  await page.getByRole("button", { name: "My arts" }).click();
-  await page.locator(`.panel-name[title="${art.name}"]`).click();
-  await page.locator(".panel-head .icon-btn").click();
+  await page.getByTestId("arts-btn").click();
+  await page.locator(`[data-testid="art-row-name"][title="${art.name}"]`).click();
+  await page.locator('[data-testid="my-arts-panel"]').getByRole("button", { name: "Close" }).click();
   await page.getByRole("button", { name: "Art statistics" }).click();
 
   const panel = page.locator(".art-stats");
   await expect(panel).toContainText("100.0% complete");
   const box = await panel.boundingBox();
-  expect(box.y).toBeLessThan(60);
+  expect(box.y, "panel anchors below the app bar").toBeGreaterThanOrEqual(56);
+  expect(box.y, "panel anchors near the top").toBeLessThan(110);
   await expect(page.getByRole("button", { name: "Art statistics" })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
@@ -295,9 +296,9 @@ test("exported board carries snapped templates into a fresh browser", async ({ p
   const seen2 = [];
   await stubStats(page2, () => rgbaPng(1000, 1000, () => [255, 255, 255, 255]), seen2);
   await openEmptyBoard(page2);
-  await page2.locator('[data-testid="handle"]').click();
+  await openToolsPanel(page2);
   await page2.getByRole("button", { name: "Export or import board" }).click();
-  await page2.locator('.modal input[type="file"]').setInputFiles({
+  await page2.locator('[role="dialog"] input[type="file"]').setInputFiles({
     name: "board-export.json",
     mimeType: "application/json",
     buffer: exported,
@@ -308,8 +309,8 @@ test("exported board carries snapped templates into a fresh browser", async ({ p
 
   await openToolsPanel(page2);
   await page2.getByRole("button", { name: "My arts" }).click();
-  await page2.locator(`.panel-name[title="${art.name}"]`).click();
-  await page2.locator(".panel-head .icon-btn").click();
+  await page2.locator(`[data-testid="art-row-name"][title="${art.name}"]`).click();
+  await page2.locator('[data-testid="my-arts-panel"]').getByRole("button", { name: "Close" }).click();
   await page2.getByRole("button", { name: "Art statistics" }).click();
   const panel2 = page2.locator(".art-stats");
   await expect(panel2).toContainText("100.0% complete");

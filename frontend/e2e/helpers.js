@@ -87,23 +87,16 @@ export async function openBoardReadable(page, board, tileFor) {
   ), { timeout: 30_000 }).toBe(0);
 }
 
-// Opens the tools panel by clicking the handle (the only way in; there is no hover reveal).
-// On a first visit with arts the panel is already out (the teaching state, so aria-expanded
-// reads true) but it was not opened by hand: a tool click would end that state and fold the
-// panel away. Close it once (which ends the teaching state), then click again to put it in
-// the opened-by-hand state, where it stays out across tool clicks.
+// Ensures the arrangement dock is shown (it is visible at rest in the new
+// shell; P toggles it). Kept under its old name so existing specs keep
+// working; returns the dock locator.
 export async function openToolsPanel(page) {
-  const panel = page.locator('[data-testid="tools-panel"]');
-  const handle = page.locator('[data-testid="handle"]');
-  const zone = page.locator(".handle-zone");
-  const shown = (await panel.evaluate((el) => getComputedStyle(el).opacity).catch(() => "0")) === "1";
-  if (shown && (await zone.getAttribute("data-first-run").catch(() => null)) !== null) {
-    await handle.click();
-    await expect(panel).toHaveCSS("opacity", "0");
+  const dock = page.locator('[data-testid="dock"]');
+  if (!(await dock.isVisible().catch(() => false))) {
+    await page.keyboard.press("p");
   }
-  if ((await handle.getAttribute("aria-expanded").catch(() => "false")) !== "true") await handle.click();
-  await expect(panel).toHaveCSS("opacity", "1");
-  return panel;
+  await expect(dock).toBeVisible();
+  return dock;
 }
 
 // Starts empty, the way a first visit looks.
@@ -164,7 +157,7 @@ export async function refreshTiles(page) {
 // overlays are tainted canvases painted from cross-origin tiles, so their pixels cannot be read
 // directly; a screenshot is the honest user-facing view of what is actually on screen.
 const OVERLAY_STYLE = `
-  .art-canvas, .tools-panel, .handle, .handle-hint, .toast, .zoom-reset, .name-flash, .panel,
+  .art-canvas, header, [data-testid="dock"], [data-testid="my-arts-panel"], .toast, .zoom-reset, .name-flash,
   .outline, .name-tag, .resize-handle, .guide, .art-ghost { visibility: hidden !important; }
   .art-tile.showing-changes { background: #000 !important; }
   .change-layer { mix-blend-mode: normal !important; opacity: 1 !important; }

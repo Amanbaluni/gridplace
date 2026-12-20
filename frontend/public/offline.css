@@ -30,117 +30,13 @@
   font-display: swap;
   src: url("/fonts/vt323-400.woff2") format("woff2");
 }
-html[data-theme="atelier"][data-mode="light"] {
-  color-scheme: light;
-  --bg: #faf6ef;
-  --board: #f3ede0;
-  --surface: #fffdf8;
-  --ink: #1e2420;
-  --muted: #4f5a52;
-  --line: #d3c4a6;
-  --accent: #14634d;
-  --accent-ink: #fffdf8;
-  --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-display: Georgia, "Iowan Old Style", "Times New Roman", serif;
-}
 
-html[data-theme="atelier"][data-mode="dark"] {
-  color-scheme: dark;
-  --bg: #131815;
-  --board: #171f1b;
-  --surface: #1e2622;
-  --ink: #f3eee3;
-  --muted: #a9b8ac;
-  --line: #2c3831;
-  --accent: #35ac84;
-  --accent-ink: #07130e;
-  --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-display: Georgia, "Iowan Old Style", "Times New Roman", serif;
-}
 
-html[data-theme="drafting"][data-mode="light"] {
-  color-scheme: light;
-  --bg: #f0ead9;
-  --board: #faf6ec;
-  --surface: #ffffff;
-  --ink: #211a12;
-  --muted: #6f6350;
-  --line: #ddd3bc;
-  --accent: #ee9b00;
-  --accent-ink: #171310;
-  --font: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
-  --font-display: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
-}
 
-html[data-theme="drafting"][data-mode="dark"] {
-  color-scheme: dark;
-  --bg: #171310;
-  --board: #1d1915;
-  --surface: #26211c;
-  --ink: #ece4d0;
-  --muted: #b3a68c;
-  --line: #443b2f;
-  --accent: #ee9b00;
-  --accent-ink: #1b1200;
-  --font: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
-  --font-display: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
-}
 
-html[data-theme="pixel"][data-mode="light"] {
-  color-scheme: light;
-  --bg: #fff6de;
-  --board: #d6f3e3;
-  --surface: #fffdf4;
-  --ink: #171717;
-  --muted: #4a4a3e;
-  --line: #171717;
-  --accent: #ffc800;
-  --accent-ink: #171717;
-  --font: ui-sans-serif, system-ui, Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-display: "Pixelify Sans", ui-sans-serif, system-ui, Roboto, "Helvetica Neue", Arial, sans-serif;
-}
 
-html[data-theme="pixel"][data-mode="dark"] {
-  color-scheme: dark;
-  --bg: #241f26;
-  --board: #2e2430;
-  --surface: #3a2f3a;
-  --ink: #fff6de;
-  --muted: #cbb8c9;
-  --line: #100c12;
-  --accent: #ffc800;
-  --accent-ink: #171717;
-  --font: ui-sans-serif, system-ui, Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-display: "Pixelify Sans", ui-sans-serif, system-ui, Roboto, "Helvetica Neue", Arial, sans-serif;
-}
 
-html[data-theme="swiss"][data-mode="light"] {
-  color-scheme: light;
-  --bg: #ffffff;
-  --board: #f7f7f5;
-  --surface: #ffffff;
-  --ink: #111111;
-  --muted: #555555;
-  --line: #e3e3e3;
-  --accent: #e30613;
-  --accent-ink: #ffffff;
-  --font: -apple-system, "Helvetica Neue", Helvetica, "Segoe UI", Arial, sans-serif;
-  --font-display: -apple-system, "Helvetica Neue", Helvetica, "Segoe UI", Arial, sans-serif;
-}
 
-html[data-theme="swiss"][data-mode="dark"] {
-  color-scheme: dark;
-  --bg: #101010;
-  --board: #161616;
-  --surface: #1d1d1d;
-  --ink: #f5f5f5;
-  --muted: #a3a3a3;
-  --line: #383838;
-  --accent: #ff3131;
-  --accent-ink: #101010;
-  --font: -apple-system, "Helvetica Neue", Helvetica, "Segoe UI", Arial, sans-serif;
-  --font-display: -apple-system, "Helvetica Neue", Helvetica, "Segoe UI", Arial, sans-serif;
-}
 
 html[data-theme="retro"][data-mode="light"] {
   color-scheme: light;

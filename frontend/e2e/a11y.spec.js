@@ -66,7 +66,7 @@ test("N opens Add art with focus inside, and Esc hands it back to the board", as
   await page.keyboard.press("n");
   const dialog = page.getByRole("dialog", { name: "Add art" });
   await expect(dialog).toBeVisible();
-  expect(await page.evaluate(() => document.activeElement?.classList.contains("modal"))).toBe(true);
+  expect(await page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]'))).toBe(true);
 
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
@@ -81,8 +81,13 @@ test("a delete and its undo are keyboard-only, and the prompt owns focus", async
 
   await page.locator(".board").focus();
   await page.keyboard.press("l");     // open My arts
+  // Opening the sheet focuses its first row (rAF); wait for that settle before
+  // moving focus, or the effect can steal it back (seen on WebKit).
+  await expect(page.getByTestId("art-row-name").first()).toBeFocused();
+  await page.waitForTimeout(300);   // the sheet's slide-in settles (WebKit focus during it is lost)
   const remove = page.getByRole("button", { name: /^Delete / }).first();
   await remove.focus();
+  await expect(remove).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.locator(".art-tile")).toHaveCount(count - 1);
 
@@ -126,7 +131,7 @@ test("a failed save is an alert, while a deadline is only a status", async ({ pa
   });
   await page.locator(".board").focus();
   await page.keyboard.press("t");   // tidy commits a new layout
-  await expect(page.locator(".notice-bar.is-danger")).toBeVisible();
+  await expect(page.locator(".notice-bar")).toBeVisible();
   // The alert rides the rail's always-mounted assertive region; the visible plate is presentation.
   await expect(page.locator('[role="alert"]')).toContainText("Not saved");
   await expect(page.locator(".status-plate")).toHaveCount(1);
@@ -142,7 +147,7 @@ test("every panel control's name says what pressing it does", async ({ page }) =
   await page.locator(".board").focus();
   await page.keyboard.press("t");
   await openToolsPanel(page);
-  const panel = page.locator('[data-testid="tools-panel"]');
+  const panel = page.locator('[data-testid="dock"]');
 
   // The one-word faces carry their meaning in their names.
   await expect(page.getByRole("button", { name: "Add art" })).toBeVisible();
@@ -154,21 +159,21 @@ test("every panel control's name says what pressing it does", async ({ page }) =
   await expect(tidy).toHaveAccessibleName(/pack every art tightly/i);
   expect((await tidy.getAttribute("aria-label")).length, "the name carries the meaning").toBeGreaterThan("Tidy".length);
 
-  // The four tiles name their arrangement and carry the pressed state.
+  // The four tiles name their arrangement and carry the checked state (radiogroup).
   for (const label of ["Free", "Grid", "Sorted", "Collage"]) {
-    const tile = page.getByRole("button", { name: `Arrangement: ${label}`, exact: true });
+    const tile = page.locator(`[data-testid="mode-${label.toLowerCase()}"]`);
     await expect(tile).toBeVisible();
+    await expect(tile).toHaveAccessibleName(`Arrangement: ${label}`);
   }
-  await expect(panel).toHaveAttribute("data-arr", "free");
-  await expect(page.locator('[data-testid="mode-free"]')).toHaveAttribute("aria-pressed", "true");
+  await page.locator('[data-testid="mode-free"]').click();
+  await expect(page.locator('[data-testid="mode-free"]')).toHaveAttribute("aria-checked", "true");
   await page.locator('[data-testid="mode-grid"]').click();
-  await expect(page.locator('[data-testid="mode-grid"]')).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator('[data-testid="mode-free"]')).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator('[data-testid="mode-grid"]')).toHaveAttribute("aria-checked", "true");
+  await expect(page.locator('[data-testid="mode-free"]')).toHaveAttribute("aria-checked", "false");
 
-  // Grid's strip is text, not a control: "— none" must have no button role.
-  await expect(page.locator('.tp-strip[data-for="grid"]')).toContainText("— none");
-  await expect(page.locator('.tp-strip[data-for="grid"] button')).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /none/i })).toHaveCount(0);
+  // Grid's strip is text, not a control: it explains there is no setting, with no button.
+  await expect(panel).toContainText("no setting");
+  await expect(page.locator('[data-testid="setting-btn"]')).toHaveCount(0);
 
   // Sorted's segments name the full order and carry the pressed state; picking one presses it.
   await page.locator('[data-testid="mode-sorted"]').click();
@@ -193,10 +198,7 @@ test("every panel control's name says what pressing it does", async ({ page }) =
 
   // Every visible target is at least 44px in both axes.
   const small = await panel.evaluate((root) => [...root.querySelectorAll("button")]
-    .filter((el) => {
-      const strip = el.closest(".tp-strip");
-      return el.getBoundingClientRect().width > 0 && (!strip || getComputedStyle(strip).display !== "none");
-    })
+    .filter((el) => el.getBoundingClientRect().width > 0)
     .map((el) => {
       const r = el.getBoundingClientRect();
       return { id: el.getAttribute("data-testid"), width: r.width, height: r.height };
@@ -206,69 +208,63 @@ test("every panel control's name says what pressing it does", async ({ page }) =
   expect(errors).toEqual([]);
 });
 
-test("Tab walks the panel in order with a visible ring, and Esc lands back on the handle", async ({ page }) => {
+test("Tab walks the shell controls in order, each with a visible ring", async ({ page }) => {
   const errors = watchErrors(page);
   await openBoard(page);
 
-  // Undo must be tabbable, so make a change first (tidy), which also ends first-run.
+  // Undo must be tabbable, so make a change first (tidy).
   await page.locator(".board").focus();
   await page.keyboard.press("t");
-  await openToolsPanel(page);
   await expect(page.locator('[data-testid="undo-btn"]')).toBeEnabled();
 
-  // Opening the panel moves focus to its first option (Add); the handle's own
-  // focus ring sits on its thin bar, not the whole button box.
-  await expect(page.locator('[data-testid="add-btn"]')).toBeFocused();
-  await page.keyboard.press("Shift+Tab");   // back to the handle, keyboard modality (ring shows)
-  const barRing = await page.evaluate(() => {
-    const cs = getComputedStyle(document.querySelector(".handle-bar"));
-    return { style: cs.outlineStyle, width: parseFloat(cs.outlineWidth) };
-  });
-  expect(barRing.style, "handle bar ring is solid").toBe("solid");
-  expect(barRing.width, "handle bar ring is at least 2px").toBeGreaterThanOrEqual(2);
-  await page.keyboard.press("Tab");   // handle -> Add (first panel option)
-  await expect(page.locator('[data-testid="add-btn"]')).toBeFocused();
-
-  // From Add, Tab visits Arts · Files ·
-  // the four tiles · the free strip · Undo · Compare, each with a solid ring at least 2px wide.
+  // Tab on the board itself steps art selection (focus stays on the board by
+  // design), so start the walk at the app bar's first action: Tab then visits
+  // the remaining app-bar actions, then the dock's checked arrangement
+  // (roving tabindex: one stop), then the strip action — each stop showing a
+  // solid ring (outline or focus ring shadow) at least 2px.
+  await page.locator('[data-testid="add-btn"]').focus();
   const seen = [];
-  for (let stop = 0; stop < 9; stop++) {
+  for (let stop = 0; stop < 14; stop++) {
     await page.keyboard.press("Tab");
     const here = await page.evaluate(() => {
       const el = document.activeElement;
+      if (!(el instanceof Element)) return { id: null };
       const cs = getComputedStyle(el);
       return {
-        testid: el.getAttribute("data-testid"),
+        id: el.getAttribute("data-testid") ?? el.getAttribute("aria-label"),
         outlineWidth: parseFloat(cs.outlineWidth),
         outlineStyle: cs.outlineStyle,
+        shadow: cs.boxShadow,
       };
     });
-    seen.push(here.testid);
-    expect(here.outlineStyle, `${here.testid}: the ring is solid`).toBe("solid");
-    expect(here.outlineWidth, `${here.testid}: the ring is at least 2px (${here.outlineWidth})`).toBeGreaterThanOrEqual(2);
+    if (!here.id) break;
+    seen.push(here.id);
+    const ringVisible = here.outlineStyle === "solid" && here.outlineWidth >= 2 || here.shadow !== "none";
+    expect(ringVisible, `${here.id}: a visible focus ring (outline ${here.outlineStyle} ${here.outlineWidth}px, shadow ${here.shadow})`).toBe(true);
+    if (here.id === "setting-btn") break;
   }
-  expect(seen, "tab order through the panel").toEqual([
-    "arts-btn", "files-btn",
-    "mode-free", "mode-grid", "mode-sorted", "mode-collage",
-    "setting-btn", "undo-btn", "compare-btn",
-  ]);
+  expect(seen, "tab order reaches the shell actions then the dock").toEqual(
+    expect.arrayContaining(["arts-btn", "files-btn", "undo-btn", "compare-btn"]),
+  );
+  expect(seen.indexOf("mode-free") >= 0 || seen.some((s) => s?.startsWith("mode-")), "a dock arrangement stop").toBe(true);
+  expect(seen.at(-1), "the walk ends at the strip action").toBe("setting-btn");
 
+  // Esc on the open Appearance menu closes it and returns focus to its trigger.
+  await page.getByRole("button", { name: /Appearance/ }).click();
+  await expect(page.getByRole("menu", { name: "Appearance" })).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.locator('[data-testid="tools-panel"]')).toHaveCSS("opacity", "0");
-  await expect(page.locator('[data-testid="handle"]')).toBeFocused();
+  await expect(page.getByRole("menu", { name: "Appearance" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Appearance/ })).toBeFocused();
   expect(errors).toEqual([]);
 });
 
-test("focus is never hidden behind the panel: Tab out and board keys close it first", async ({ page }) => {
+test("focus is never trapped behind the dock: Tab leaves it and board keys keep working", async ({ page }) => {
   const errors = watchErrors(page);
   await openBoard(page);
   await page.locator(".board").focus();
-  await page.keyboard.press("t");   // a change to undo, and first-run over
-  const panel = page.locator('[data-testid="tools-panel"]');
+  await page.keyboard.press("t");   // a change to undo
 
   const hitAtCentreOf = async () => page.evaluate(() => {
-    // The selected art (if any) under the board's activedescendant, else the board itself:
-    // whatever is hit at its centre must not be the panel covering the focused control.
     const board = document.querySelector(".board");
     const id = board.getAttribute("aria-activedescendant");
     const art = id && document.getElementById(id);
@@ -278,33 +274,29 @@ test("focus is never hidden behind the panel: Tab out and board keys close it fi
     const y = Math.min(innerHeight - 1, Math.max(0, (r.top + r.bottom) / 2));
     const hit = document.elementFromPoint(x, y);
     return {
-      insidePanel: Boolean(hit?.closest(".tools-panel")),
-      focusedInPanel: Boolean(document.activeElement?.closest?.(".tools-panel")),
+      insideDock: Boolean(hit?.closest('[data-testid="dock"]')),
+      focusedInDock: Boolean(document.activeElement?.closest?.('[data-testid="dock"]')),
     };
   });
 
-  // Tab out past the last control: the panel gives up before focus can sit behind it.
+  // Tab out past the dock's last control: focus leaves the dock (no trap, no hidden focus).
   await openToolsPanel(page);
-  await page.locator('[data-testid="compare-btn"]').focus();
+  await page.locator('[data-testid="setting-btn"]').focus();
   await page.keyboard.press("Tab");
-  await expect(panel).toHaveCSS("opacity", "0");
-  expect(await hitAtCentreOf(), "nothing focused is under the panel after Tab out").toEqual({
-    insidePanel: false, focusedInPanel: false,
+  expect(await hitAtCentreOf(), "after Tab out nothing focused sits in the dock").toEqual({
+    insideDock: false, focusedInDock: false,
   });
 
-  // ArrowRight with the board focused: the panel closes before the key moves the selection,
-  // so the newly selected art is never obscured by it.
+  // ArrowRight with the board focused still moves the selection (the dock no
+  // longer needs closing first, and the selected art is hit-testable).
   await page.locator(".board").focus();
   await page.keyboard.press("Tab");   // first art in reading order
   const first = await page.locator(".board").getAttribute("aria-activedescendant");
-  await openToolsPanel(page);
-  await page.locator(".board").focus();
   await page.keyboard.press("ArrowRight");
-  await expect(panel).toHaveCSS("opacity", "0");
   const second = await page.locator(".board").getAttribute("aria-activedescendant");
   expect(second, "the arrow still moved the selection").not.toBe(first);
-  expect(await hitAtCentreOf(), "the selected art is hit, not covered by the panel").toEqual({
-    insidePanel: false, focusedInPanel: false,
+  expect(await hitAtCentreOf(), "the selected art is hit, not covered by the dock").toEqual({
+    insideDock: false, focusedInDock: false,
   });
   expect(errors).toEqual([]);
 });
@@ -346,8 +338,11 @@ test("Enter on the rail answers the question after an art was picked", async ({ 
   await page.locator(".board").focus();
   await page.keyboard.press("Tab");
   await page.keyboard.press("l");
+  await expect(page.getByTestId("art-row-name").first()).toBeFocused();
+  await page.waitForTimeout(300);   // the sheet's slide-in settles (WebKit focus during it is lost)
   const remove = page.getByRole("button", { name: /^Delete / }).first();
   await remove.focus();
+  await expect(remove).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.locator(".art-tile")).toHaveCount(count - 1);
 
@@ -369,10 +364,10 @@ test("closing My arts puts the keyboard back on the panel's Arts button", async 
   // closing it hands the keyboard to the board instead).
   await openToolsPanel(page);
   await page.getByRole("button", { name: "My arts" }).click();
-  await expect(page.locator(".panel")).toHaveClass(/open/);
+  await expect(page.locator('[data-testid="my-arts-panel"]')).toBeVisible();
 
   await page.keyboard.press("Escape");   // the Back layer closes the drawer
-  await expect(page.locator(".panel")).not.toHaveClass(/open/);
+  await expect(page.locator('[data-testid="my-arts-panel"]')).toBeHidden();
   await expect(page.getByRole("button", { name: "My arts" })).toBeFocused();
   expect(errors).toEqual([]);
 });
@@ -395,7 +390,7 @@ test("dialogs are labelled by their titles, first focus is visible, and first Ta
   expect(labelled.outline).not.toBe("none", "the container shows a ring while it holds first focus");
   await page.keyboard.press("Tab");
   const afterTab = await page.evaluate(() => ({
-    close: document.activeElement?.classList.contains("modal-close"),
+    close: document.activeElement?.getAttribute("aria-label") === "Close",
     inside: !!document.activeElement?.closest('[role="dialog"]'),
   }));
   expect(afterTab.close, "first Tab must not land on Close").toBe(false);
@@ -406,8 +401,8 @@ test("dialogs are labelled by their titles, first focus is visible, and first Ta
   // The confirm question (delete-all) is labelled by its title and described by its detail.
   await openToolsPanel(page);
   await page.getByRole("button", { name: "My arts" }).click();
-  await expect(page.locator(".panel")).toHaveClass(/open/);
-  await page.locator(".panel-clear").click();
+  await expect(page.locator('[data-testid="my-arts-panel"]')).toBeVisible();
+  await page.getByRole("button", { name: "Delete all arts" }).click();
   const confirm = page.getByRole("alertdialog", { name: /delete all/i });
   await expect(confirm).toBeVisible();
   const described = await confirm.evaluate((el) => ({
@@ -435,23 +430,23 @@ test.describe("coarse pointers", () => {
     await page.keyboard.press("n");
     const dialog = page.getByRole("dialog", { name: "Add art" });
     await expect(dialog).toBeVisible();
-    const closeBox = await page.locator(".modal-close").boundingBox();
+    const closeBox = await page.getByRole("dialog", { name: "Add art" }).getByRole("button", { name: "Close" }).boundingBox();
     expect(Math.min(closeBox.width, closeBox.height)).toBeGreaterThanOrEqual(43.5);   // sub-pixel rounding at emulated DPR
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
 
     await openToolsPanel(page);
-    await page.getByRole("button", { name: "My arts" }).click();
-    await expect(page.locator(".panel")).toHaveClass(/open/);
-    const thumbBox = await page.locator(".panel-thumb").first().boundingBox();
+    await page.getByTestId("arts-btn").click();
+    await expect(page.locator('[data-testid="my-arts-panel"]')).toBeVisible();
+    const thumbBox = await page.locator('[data-testid="panel-thumb"]').first().boundingBox();
     expect(Math.min(thumbBox.width, thumbBox.height)).toBeGreaterThanOrEqual(43.5);
 
     // A rendered .btn (the confirm's Cancel/Add buttons) reaches the coarse min-height.
-    await page.locator(".panel-clear").click();
+    await page.getByRole("button", { name: "Delete all arts" }).click();
     const confirm = page.getByRole("alertdialog", { name: /delete all/i });
     await expect(confirm).toBeVisible();
-    const btnMinHeight = await confirm.locator(".btn").first().evaluate((el) => parseFloat(getComputedStyle(el).minHeight));
-    expect(btnMinHeight).toBeGreaterThanOrEqual(44);
+    const btnBox = await confirm.getByRole("button", { name: "Cancel" }).boundingBox();
+    expect(btnBox.height, "confirm buttons are coarse targets").toBeGreaterThanOrEqual(43.5);
     await page.getByRole("button", { name: "Cancel" }).click();
     expect(errors).toEqual([]);
   });

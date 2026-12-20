@@ -1,13 +1,14 @@
 // Sets data-theme/data-mode on <html> from the saved preference before first paint. Shared by
-// the app (index.html, where it runs ahead of the stylesheet so a saved dark/retro theme never
-// flashes atelier-light) and the static offline page (deferred). Keep parse/resolve in sync with
+// the app (index.html, where it runs ahead of the stylesheet so a saved dark preference never
+// flashes light) and the static offline page (deferred). Keep parse/resolve in sync with
 // src/theme/themeStore.js (parsePref/resolveMode): validate the saved pref field by field, fall
-// back to atelier/auto, resolve Auto against the device scheme. Standalone: both pages are served
-// under CSP script-src 'self', so no imports and no inline script.
+// back to retro/auto (legacy theme ids normalise to retro, mode kept), resolve Auto against
+// the device scheme. Standalone: both pages are served under CSP script-src 'self', so no
+// imports and no inline script.
 (function () {
-  var THEMES = ["atelier", "drafting", "pixel", "swiss", "retro"];
+  var THEMES = ["retro"];
   var MODES = ["auto", "light", "dark"];
-  var theme = "atelier";
+  var theme = "retro";
   var modeSetting = "auto";
   try {
     var raw = window.localStorage.getItem("gridplace-theme");

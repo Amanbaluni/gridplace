@@ -151,7 +151,7 @@ test("a refused save leaves a persistent banner and Retry clears it", async ({ p
   await page.goto("/");
   await expect(page.locator(".art-tile")).toHaveCount(FIXTURE.arts.length);
 
-  const banner = page.locator(".notice-bar.is-danger");
+  const banner = page.locator(".notice-bar");
   await expect(banner).toBeVisible();
   await expect(banner).toContainText("Not saved");
   await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();

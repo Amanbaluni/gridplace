@@ -16,7 +16,7 @@ test("a newer board from another tab is adopted with the tab's name and can be u
   await openToolsPanel(tab2);
   await tab2.getByRole("button", { name: "My arts" }).click();
   await tab2.getByRole("button", { name: "Delete all" }).click();
-  await tab2.locator(".confirm-card").getByRole("button", { name: "Delete all" }).click();
+  await tab2.getByRole("alertdialog", { name: /delete all/i }).getByRole("button", { name: "Delete all", exact: true }).click();
   await expect(tab2.locator(".art-tile")).toHaveCount(0);
 
   await expect(page.locator(".art-tile")).toHaveCount(0);

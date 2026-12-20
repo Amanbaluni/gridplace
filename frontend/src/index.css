@@ -1,0 +1,86 @@
+@import "tailwindcss";
+
+/* Tailwind v4 entry (UI overhaul, .agents/plan.md §5.1). Skin values live in
+   styles/themes.css as CSS variables per html[data-theme][data-mode]; the
+   @theme inline mapping below exposes them as utilities (bg-surface, text-ink,
+   border-line-strong, rounded-card, shadow-panel, font-display, ...). Values
+   are var() references, so utilities re-skin with the active skin/mode — no
+   .dark class and no dark: colour overrides anywhere. Hex lives only in
+   themes.css / the tokens.css fallback, never here. */
+@theme inline {
+  --color-bg: var(--bg);
+  --color-background: var(--bg);
+  --color-board: var(--board);
+  --color-board-line: var(--board-line);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-accent: var(--accent);
+  --color-accent-hi: var(--accent-hi);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-on-soft: var(--accent-on-soft);
+  --color-accent-on-soft-hi: var(--accent-on-soft-hi);
+  --color-changed: var(--changed);
+  --color-changed-soft: var(--changed-soft);
+  --color-changed-on-soft: var(--changed-on-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-on-soft: var(--danger-on-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-warn-on-soft: var(--warn-on-soft);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-ok-on-soft: var(--ok-on-soft);
+  --color-focus: var(--focus);
+  --color-primary: var(--accent);
+  --color-primary-foreground: var(--accent-ink);
+  --color-foreground: var(--ink);
+  --color-border: var(--line);
+  --color-ring: var(--focus);
+  --color-input: var(--line);
+  --color-destructive: var(--danger);
+  --color-card: var(--surface);
+  --color-card-foreground: var(--ink);
+  --color-popover: var(--surface);
+  --color-popover-foreground: var(--ink);
+  --color-secondary: var(--surface-2);
+  --color-secondary-foreground: var(--ink);
+  --color-muted-foreground: var(--muted);
+  --radius-card: var(--r-card);
+  --radius-sheet: var(--r-sheet);
+  --radius-ctl: var(--r-ctl);
+  --radius-pill: var(--r-pill);
+  --radius-chip: var(--r-chip);
+  --shadow-panel: var(--shadow);
+  --shadow-sm: var(--shadow-sm);
+  --shadow-hover: var(--shadow-hover);
+  --shadow-drag: var(--shadow-drag);
+  --font-sans: var(--font);
+  --font-display: var(--font-display);
+  --font-mono: var(--font-mono);
+}
+
+/* Mode is html[data-mode], never a .dark class. Only for non-colour dark:
+   variants if ever needed; skin colours flow through the variables above. */
+@custom-variant dark (&:is([data-mode="dark"] *));
+
+@layer base {
+  kbd {
+    display: inline-block;
+    padding: 1px 5px;
+    border: 1px solid var(--line-strong);
+    border-bottom-width: 2px;
+    border-radius: var(--r-chip);
+    background: var(--surface-2);
+    color: var(--ink);
+    font: 600 10.5px/1.5 var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}

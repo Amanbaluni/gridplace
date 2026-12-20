@@ -2,7 +2,6 @@ import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { THEMES, MODES, DEFAULT_PREF, parsePref, serializePref, resolveMode, nextModeSetting, nextTheme, getSnapshot, subscribe, setPref } from "../src/theme/themeStore.js";
-import { GLYPH_SETS, GLYPH_NAMES } from "../src/components/icons/glyphs.js";
 
 // Phase P2 — the theme core: pref parsing/corrupt fallback, Auto resolution, and parity between
 // the JS store and themes.css (identical token sets in all THEMES.length*2 blocks, popover row
@@ -24,17 +23,17 @@ eq(parsePref(""), DEFAULT_PREF, "empty string -> defaults");
 eq(parsePref("not json {"), DEFAULT_PREF, "corrupt JSON -> defaults");
 eq(parsePref("42"), DEFAULT_PREF, "non-object JSON -> defaults");
 eq(parsePref("[1,2]"), DEFAULT_PREF, "array JSON -> defaults");
-eq(parsePref('{"v":1,"theme":"pixel","mode":"dark"}'), { theme: "pixel", mode: "dark" }, "valid stored pref parses");
-eq(parsePref('{"theme":"swiss"}'), { theme: "swiss", mode: "auto" }, "partial: theme only keeps default mode");
-eq(parsePref('{"mode":"light"}'), { theme: "atelier", mode: "light" }, "partial: mode only keeps default theme");
-eq(parsePref('{"theme":"neon","mode":"dark"}'), { theme: "atelier", mode: "dark" }, "unknown theme falls back, valid mode kept");
-eq(parsePref('{"theme":"drafting","mode":"sepia"}'), { theme: "drafting", mode: "auto" }, "unknown mode falls back, valid theme kept");
+eq(parsePref('{"v":1,"theme":"retro","mode":"dark"}'), { theme: "retro", mode: "dark" }, "valid stored pref parses");
+eq(parsePref('{"theme":"retro"}'), { theme: "retro", mode: "auto" }, "partial: theme only keeps default mode");
+eq(parsePref('{"mode":"light"}'), { theme: "retro", mode: "light" }, "partial: mode only keeps default theme");
+eq(parsePref('{"theme":"neon","mode":"dark"}'), { theme: "retro", mode: "dark" }, "unknown theme falls back, valid mode kept");
+eq(parsePref('{"theme":"pixel","mode":"sepia"}'), { theme: "retro", mode: "auto" }, "legacy theme normalises to retro, unknown mode falls back");
 eq(parsePref('{"theme":"neon","mode":"sepia"}'), DEFAULT_PREF, "both unknown -> defaults");
-eq(parsePref({ theme: "pixel", mode: "light" }), { theme: "pixel", mode: "light" }, "object input validates the same way");
+eq(parsePref({ theme: "swiss", mode: "light" }), { theme: "retro", mode: "light" }, "object input: legacy theme ids normalise to retro, mode kept");
 for (const theme of THEMES) for (const mode of MODES) {
   eq(parsePref(serializePref({ theme, mode })), { theme, mode }, `roundtrip ${theme}/${mode}`);
 }
-eq(JSON.parse(serializePref({ theme: "pixel", mode: "dark" })).v, 1, "serialized pref carries v:1");
+eq(JSON.parse(serializePref({ theme: "retro", mode: "dark" })).v, 1, "serialized pref carries v:1");
 
 // ---- resolveMode: every setting x system scheme
 eq(resolveMode("auto", false), "light", "auto + light OS -> light");
@@ -44,9 +43,9 @@ eq(resolveMode("light", true), "light", "light + dark OS -> light (forced)");
 eq(resolveMode("dark", false), "dark", "dark + light OS -> dark (forced)");
 eq(resolveMode("dark", true), "dark", "dark + dark OS -> dark");
 eq(resolveMode("bogus", true), "dark", "unknown setting follows the device");
-eq(nextTheme("atelier"), "drafting", "Alt+T cycles to the next theme");
-eq(nextTheme("retro"), "atelier", "theme cycle wraps around");
-eq(nextTheme("bogus"), "atelier", "unknown theme cycles to the first");
+eq(nextTheme("retro"), "retro", "single-theme registry: nextTheme is constant");
+eq(nextTheme("atelier"), "retro", "legacy theme id cycles to retro");
+eq(nextTheme("bogus"), "retro", "unknown theme cycles to the first (only) theme");
 eq(nextModeSetting("auto"), "light", "Alt+L cycles auto -> light");
 eq(nextModeSetting("light"), "dark", "Alt+L cycles light -> dark");
 eq(nextModeSetting("dark"), "auto", "Alt+L cycles dark -> auto");
@@ -56,13 +55,13 @@ const first = getSnapshot();
 ok(getSnapshot() === first, "getSnapshot identity is stable between reads");
 let notified = 0;
 const unsubscribe = subscribe(() => { notified++; });
-const changed = setPref({ theme: "swiss" });
+const changed = setPref({ theme: "retro", mode: "dark" });
 ok(changed !== first && getSnapshot() === changed, "setPref replaces the snapshot");
 ok(notified === 1, "listener notified once on change");
-setPref({ theme: "swiss" });
+setPref({ theme: "retro", mode: "dark" });
 ok(notified === 1 && getSnapshot() === changed, "setPref with the same value keeps identity and stays silent");
 unsubscribe();
-setPref({ theme: "atelier", mode: "auto" });
+setPref({ theme: "retro", mode: "auto" });
 ok(notified === 1, "unsubscribed listener is not called");
 eq(getSnapshot(), DEFAULT_PREF, "store settles back on the defaults");
 
@@ -78,7 +77,7 @@ for (const match of css.matchAll(/html\[data-theme="(\w+)"\]\[data-mode="(\w+)"\
 }
 eq([...blocks.keys()].sort(), THEMES.flatMap((t) => [`${t}/dark`, `${t}/light`]).sort(), `themes.css defines all ${THEMES.length * 2} theme/mode blocks (${THEMES.length} themes)`);
 const varNames = (key) => Object.keys(blocks.get(key) ?? {}).sort().join(",");
-for (const key of blocks.keys()) ok(varNames(key) === varNames("atelier/light"), `${key} defines the identical var set as atelier/light`);
+for (const key of blocks.keys()) ok(varNames(key) === varNames("retro/light"), `${key} defines the identical var set as retro/light`);
 
 // ---- CRT scanlines: retro is the only theme that paints them. Every block defines --crt-line
 // and --crt-op (the identical-set check above); retro sets opacity 1 in both modes, every other
@@ -95,68 +94,9 @@ for (const theme of THEMES.filter((t) => t !== "retro")) for (const mode of ["li
   ok(block?.["--crt-line"] === "transparent", `${theme}/${mode} sets --crt-line: transparent (got ${block?.["--crt-line"]})`);
 }
 
-// --changed is the Compare *control* accent (pressed button, picker dot): it still differs per
-// theme, but it no longer feeds the canvas marks, which are theme-neutral inverted pixels.
-ok(new Set(THEMES.flatMap((t) => ["light", "dark"].map((m) => blocks.get(`${t}/${m}`)?.["--changed"]))).size > 4, "--changed differs per theme");
-
-// ---- popover row parity: each row's swatch dots and base surface come from its own token block
-const rowRule = (id, cls) => {
-  const selector = cls ? `[data-row-theme="${id}"] .${cls}` : `.theme-row[data-row-theme="${id}"]`;
-  const match = css.match(new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{([^}]*)\\}`));
-  return match?.[1] ?? "";
-};
-const hexOf = (rule, prop) => (rule.match(new RegExp(`${prop}:\\s*(#[0-9a-f]{3,8})`, "i")) || [])[1]?.toLowerCase();
-for (const theme of THEMES) {
-  const light = blocks.get(`${theme}/light`);
-  const dark = blocks.get(`${theme}/dark`);
-  const accent = hexOf(rowRule(theme, "sw-accent"), "background");
-  ok(accent === light["--accent"]?.toLowerCase() || accent === dark["--accent"]?.toLowerCase(), `${theme} row accent dot matches its token block accent (got ${accent})`);
-  ok(hexOf(rowRule(theme, "sw-bg"), "background") === light["--bg"]?.toLowerCase(), `${theme} row bg dot matches its light --bg`);
-  ok(hexOf(rowRule(theme, "sw-changed"), "background") === light["--changed"]?.toLowerCase(), `${theme} row changed dot matches its light --changed`);
-  const surface = hexOf(rowRule(theme), "background");
-  ok(surface === light["--surface"]?.toLowerCase() || surface === dark["--surface"]?.toLowerCase(), `${theme} row surface matches its token block --surface (got ${surface})`);
-}
-
-// ---- glyph sets (P3): every set carries the full 23-name roster, render props, and
-// well-formed non-empty nodes; the sets must actually differ from each other.
-const GLYPH_CLS = ["g-accent", "g-changed", "g-ink", "g-paper", "g-warn", "g-danger", "g-ok", "g-outline", "g-line", "g-line-paper"];
-eq(GLYPH_NAMES.length, 27, "glyph roster has 27 names (21 originals + check + seed + 3 mode glyphs + refresh)");
-eq([...GLYPH_NAMES].sort(), [...GLYPH_NAMES].sort().filter((v, i, a) => a.indexOf(v) === i), "glyph roster has no duplicates");
-eq(Object.keys(GLYPH_SETS).sort(), [...THEMES].sort(), `GLYPH_SETS keys are exactly the ${THEMES.length} themes`);
-for (const theme of THEMES) {
-  const set = GLYPH_SETS[theme];
-  ok(set && typeof set === "object", `${theme} glyph set exists`);
-  if (!set) continue;
-  for (const prop of ["viewBox", "fill", "stroke", "strokeWidth", "linecap", "linejoin"]) {
-    ok(set.render?.[prop] !== undefined && set.render[prop] !== "", `${theme} render.${prop} present`);
-  }
-  eq(Object.keys(set.glyphs ?? {}).sort(), [...GLYPH_NAMES].sort(), `${theme} has exactly the ${GLYPH_NAMES.length} glyph names`);
-  for (const name of GLYPH_NAMES) {
-    const nodes = set.glyphs[name];
-    ok(Array.isArray(nodes) && nodes.length > 0, `${theme}/${name} is a non-empty node list`);
-    if (!Array.isArray(nodes)) continue;
-    for (const node of nodes) {
-      if (node.tag === "path") ok(typeof node.d === "string" && node.d.length > 0, `${theme}/${name} path has d`);
-      else if (node.tag === "rect") ok(node.width > 0 && node.height > 0 && Number.isFinite(node.x) && Number.isFinite(node.y), `${theme}/${name} rect has positive size`);
-      else if (node.tag === "circle") ok(node.r > 0 && Number.isFinite(node.cx) && Number.isFinite(node.cy), `${theme}/${name} circle has positive r`);
-      else ok(false, `${theme}/${name} unknown node tag ${node.tag}`);
-      if (node.cls !== undefined) ok(GLYPH_CLS.includes(node.cls), `${theme}/${name} cls ${node.cls} is a known paint class`);
-      if (node.op !== undefined) ok(node.op > 0 && node.op <= 1, `${theme}/${name} op in (0,1]`);
-    }
-  }
-}
-const glyphJson = (theme, name) => JSON.stringify(GLYPH_SETS[theme].glyphs[name]);
-for (const name of ["plus", "layers", "diff", "grid", "check", "seed"]) {
-  const distinct = new Set(THEMES.map((t) => glyphJson(t, name))).size;
-  ok(distinct === THEMES.length, `${name} differs across all ${THEMES.length} sets (got ${distinct} distinct)`);
-}
-ok(GLYPH_SETS.atelier.render.fill === "currentColor" && GLYPH_SETS.pixel.render.fill === "currentColor" && GLYPH_SETS.swiss.render.fill === "currentColor" && GLYPH_SETS.retro.render.fill === "currentColor", "filled sets (incl. retro) paint with currentColor");
-ok(GLYPH_SETS.drafting.render.fill === "none" && GLYPH_SETS.drafting.render.stroke === "currentColor", "drafting is the stroke set");
-
-// themes.css must define every paint class glyphs.js can emit.
-for (const cls of GLYPH_CLS) {
-  ok(css.includes(`.${cls} {`) || css.includes(`.${cls}{`), `themes.css defines .${cls}`);
-}
+// --changed is the Compare *control* accent (pressed button, picker dot); it never feeds the
+// canvas marks, which are theme-neutral inverted pixels. Retro defines it in both modes.
+for (const m of ["light", "dark"]) ok(Boolean(blocks.get(`retro/${m}`)?.["--changed"]), `retro/${m} defines --changed`);
 
 // ---- offline page parity (P7): the static offline page cannot load the app bundle, so
 // offline.css carries a deliberate hex-exact token subset; every var it defines must match
@@ -192,8 +132,8 @@ ok(themeInitJs.includes("src/theme/themeStore.js"), "theme-init.js header names 
 const swJs = readFileSync(join(root, "public/sw.js"), "utf8");
 ok(swJs.includes('"/theme-init.js"'), "sw.js SHELL includes /theme-init.js");
 ok(swJs.includes('"/apple-touch-icon.png"'), "sw.js SHELL includes /apple-touch-icon.png");
-ok(swJs.includes("gridplace-v9"), "sw.js cache bumped to gridplace-v9");
-ok(!swJs.includes("gridplace-v8"), "sw.js no longer uses gridplace-v8");
+ok(swJs.includes("gridplace-v10"), "sw.js cache bumped to gridplace-v10");
+ok(!swJs.includes("gridplace-v9"), "sw.js no longer uses gridplace-v9");
 ok(!swJs.includes("gridplace-v7"), "sw.js no longer uses gridplace-v7");
 ok(!swJs.includes("gridplace-v6"), "sw.js no longer uses gridplace-v6");
 ok(swJs.includes('"/fonts/press-start-2p-400.woff2"'), "sw.js SHELL includes the self-hosted Press Start 2P font");
@@ -201,7 +141,7 @@ ok(swJs.includes('"/fonts/vt323-400.woff2"'), "sw.js SHELL includes the self-hos
 const offlineHtml = readFileSync(join(root, "public/offline.html"), "utf8");
 ok(offlineHtml.includes('<script src="/theme-init.js" defer></script>'), "offline.html loads theme-init.js deferred");
 ok(offlineHtml.includes("viewport-fit=cover"), "offline.html covers the notch (viewport-fit=cover)");
-ok(offlineHtml.includes('data-theme="atelier" data-mode="light"'), "offline.html carries atelier/light static defaults");
+ok(offlineHtml.includes('data-theme="retro" data-mode="light"'), "offline.html carries retro/light static defaults");
 const indexHtml = readFileSync(join(root, "index.html"), "utf8");
 ok(indexHtml.includes('<script src="/theme-init.js"></script>'), "index.html loads theme-init.js (blocking, in head, before first paint)");
 ok(offlineCss.includes('font-family: "Press Start 2P"') && offlineCss.includes('font-family: "VT323"') && offlineCss.includes('font-family: "Pixelify Sans"'), "offline.css carries the display @font-face rules");

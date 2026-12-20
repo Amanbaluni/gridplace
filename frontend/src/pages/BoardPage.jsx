@@ -1,15 +1,23 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useBoard } from "../hooks/useBoard.js";
 import { useToolsFocus } from "../hooks/useToolsFocus.js";
-import { useThemePopover } from "../hooks/useThemePopover.js";
 import { useUndoPrompt } from "../hooks/useUndoPrompt.js";
 import { useViewportRatio } from "../hooks/useViewportRatio.js";
 import { useLatest } from "../hooks/useLatest.js";
 import { useKeyboardInset } from "../hooks/useKeyboardInset.js";
 import { useToast } from "../hooks/useToast.js";
 import { useTheme } from "../hooks/useTheme.js";
-import ThemePopover from "../components/ThemePopover.jsx";
 import Board from "../components/Board.jsx";
+import AppBar from "../components/shell/AppBar.jsx";
+import Dock from "../components/shell/Dock.jsx";
+import BottomBar from "../components/shell/BottomBar.jsx";
+import CommandPalette from "../components/shell/CommandPalette.jsx";
+import ShortcutsDialog from "../components/shell/ShortcutsDialog.jsx";
+import ArtContextMenu from "../components/shell/ArtContextMenu.jsx";
+import {
+  Dices, Diff, FolderOpen, Keyboard, Layers, LayoutGrid, ListOrdered, Move,
+  PanelBottom, Plus, Sparkles, SunMoon, Undo2, Upload,
+} from "lucide-react";
 import MyArtsPanel from "../components/MyArtsPanel.jsx";
 import StatusRail from "../components/StatusRail.jsx";
 import UploadModal from "../components/UploadModal.jsx";
@@ -19,38 +27,19 @@ import { keepAlive, loadMode, saveMode, loadSort, saveSort, takeSessionNotice, t
   getSaveState, subscribeSaveState, retrySave, restoreSavedBoard, discardQuarantine, releaseExcluded,
   hasSeenHint, markHintSeen, hasSeenGripHint, markGripHintSeen } from "../services/persistence.js";
 import { downloadJson } from "../services/boardFile.js";
-import { nextTheme } from "../theme/themeStore.js";
 import QuarantineDialog from "../components/QuarantineDialog.jsx";
 import ExcludedArtsDialog from "../components/ExcludedArtsDialog.jsx";
-import { MODE_IDS, SORT_KEYS } from "../board/model/layout/arrangements.js";
+import { MODE_IDS } from "../board/model/layout/arrangements.js";
 import { pickTracked } from "../utils/changeTracker.js";
-import { CollageIcon, FreeIcon, GripIcon, GridIcon, SortNameIcon, SortNewestIcon, SortSizeIcon, SortedIcon } from "../components/Icons.jsx";
-import HandleTray from "../components/HandleTray.jsx";
 import { statsEnabled } from "../services/artStatsConfig.js";
+
+// The board has no dismissible tray in the new shell: a press never needs
+// swallowing. Stable identity so Board's memo survives unrelated re-renders.
+const NO_BOARD_PRESS = () => false;
 
 // Lazy: the stats panel (and its snap/compute services) only load on first use,
 // keeping them out of the main bundle.
 const ArtStatsPanel = lazy(() => import("../components/ArtStatsPanel.jsx"));
-
-// the arrangements, in the order the tray button cycles through them (keys 1-4 jump straight to one)
-const MODE_INFO = {
-  grid: { label: "Grid", Icon: GridIcon },
-  sorted: { label: "Sorted", Icon: SortedIcon },
-  collage: { label: "Collage", Icon: CollageIcon },
-  free: { label: "Free", Icon: FreeIcon },
-};
-
-const SORT_LABELS = { name: "A–Z", newest: "Newest", size: "Largest" };
-const SORT_FULL = { name: "A to Z", newest: "newest first", size: "largest first" };
-// One glyph per order, shown in the sorted strip's three segments.
-const SORT_ICONS = { name: SortNameIcon, newest: SortNewestIcon, size: SortSizeIcon };
-
-// Static tray tables, built once at module load: rebuilding them per render handed HandleTray
-// fresh arrays/objects every time, defeating Board's memo for no reason.
-const trayModes = MODE_IDS.map((id) => ({ id, label: MODE_INFO[id].label, Icon: MODE_INFO[id].Icon }));
-const sortOptions = SORT_KEYS.map((id) => ({
-  id, label: SORT_LABELS[id], full: SORT_FULL[id], Icon: SORT_ICONS[id],
-}));
 
 const HIGHLIGHT_MS = 1100;   // how long the accent outline of a picked art stays before it fades
 const WARNING_MS = 9000;     // a warning the user has to act on stays longer
@@ -64,21 +53,21 @@ export default function BoardPage() {
   const { arts, tree, home, addArts, removeArt, removeAll, updateLayout, tidy, undo, undoStep, homeRatio, exportBoard,
     saveNow, shownCoverage, refitLost, adoption, dismissAdoption } = useBoard(viewportRatio, warnSaveFailed);
   const tracked = useMemo(() => pickTracked(arts), [arts]);   // the arts whose changes can be shown
-  const handleBtnRef = useRef(null);   // the handle button (theme popover + panel close return focus here)
-  const artsBtnRef = useRef(null);     // the panel's Arts button (drawer close returns focus here)
+  const handleBtnRef = useRef(null);   // legacy focus-return anchor for useToolsFocus (no element in the new shell)
+  const artsBtnRef = useRef(null);     // the app bar's Arts button (drawer close returns focus here)
   const [isPanelOpen, setIsPanelOpen] = useState(false);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [imported, setImported] = useState(null);       // a backup whose arts are being picked: { arts, layout, ratio, statsTemplates? }
   const [isClearing, setIsClearing] = useState(false);  // asking about "delete all"
   const [isDataOpen, setIsDataOpen] = useState(false);
-  const [toolsOpen, setToolsOpen] = useState(false);   // the handle click toggles the panel; it then stays open
-  const { theme, modeSetting, setTheme, cycleMode } = useTheme();
-  // The handle's theme popover: hold / middle-click / Space-hold gestures and hint
-  // (useThemePopover). Alt+T / Alt+L fast-cycle theme/mode instead (see keys below).
-  const {
-    themeOpen, themeHintSeen, themeAutoFocus, closeThemePopover, pickTheme, consumeClick,
-    onHandlePointerDown, onHandlePointerMove, onHandleAuxClick, cancelHold, beginHold, endHold,
-  } = useThemePopover({ handleBtnRef, setToolsOpen, setTheme });
+  const [dockVisible, setDockVisible] = useState(true); // P toggles the arrangement dock
+  const [paletteOpen, setPaletteOpen] = useState(false);       // Ctrl/Cmd+K command palette
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);   // ? shortcuts dialog
+  const [ctxMenu, setCtxMenu] = useState(null);                // art context menu { id, x, y }
+  const [pendingStatsId, setPendingStatsId] = useState(null);  // stats requested via context menu, opens once focused
+  const [dropActive, setDropActive] = useState(false);         // window-level file drag overlay
+  const [droppedFiles, setDroppedFiles] = useState(null);      // files dropped/pasted anywhere -> Upload dialog
+  const { modeSetting, setModeSetting, cycleMode } = useTheme();
   const [isShowingChanges, setIsShowingChanges] = useState(false);
   const [firstRun, setFirstRun] = useState(() => !hasSeenHint());   // the panel (with arts) and the empty state teach once
   const [nameFlash, setNameFlash] = useState(null);      // { n, text }: the art the keyboard just moved to
@@ -133,6 +122,14 @@ export default function BoardPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- closing a stale panel is a one-shot sync with focus state
     if (statsArtId && focusedArtId !== statsArtId) setStatsArtId(null);
   }, [statsArtId, focusedArtId]);
+  // Context-menu "Statistics" zooms first; open once the art actually holds focus.
+  useEffect(() => {
+    if (pendingStatsId && focusedArtId === pendingStatsId) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot sync: open stats once focus lands
+      setStatsArtId(pendingStatsId);
+      setPendingStatsId(null);
+    }
+  }, [pendingStatsId, focusedArtId]);
 
   // Closing the stats panel returns focus to its opener (the Stats button,
   // remounted now that the panel is shut) or to the board if focus moved on.
@@ -148,6 +145,7 @@ export default function BoardPage() {
   }, [statsArtId]);
   // reserves the keyboard's band on a phone so a dialog never traps the field being typed into
   useKeyboardInset();
+
 
   // Explain a storage deadline that was reached while the page was closed or asleep, instead of
   // letting a board quietly disappear. The warning itself offers Export.
@@ -227,6 +225,51 @@ export default function BoardPage() {
     setFirstRun(false);
   }, [firstRunRef]);
 
+  // Drop files (or paste them) anywhere on the window to add art (plan §4.4.1).
+  // While the Upload dialog is open its own dropzone owns the drop.
+  useEffect(() => {
+    let counter = 0;
+    const hasFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes("Files");
+    const openWithFiles = (files) => {
+      if (!files?.length) return;
+      firstToolUse();
+      setDroppedFiles([...files]);
+      setIsUploadOpen(true);
+    };
+    const onDragEnter = (e) => { if (!hasFiles(e) || isUploadOpen) return; e.preventDefault(); counter++; setDropActive(true); };
+    const onDragOver = (e) => { if (hasFiles(e) && !isUploadOpen) e.preventDefault(); };
+    const onDragLeave = (e) => {
+      if (!hasFiles(e)) return;
+      counter = Math.max(0, counter - 1);
+      if (!counter) setDropActive(false);
+    };
+    const onDrop = (e) => {
+      if (!hasFiles(e) || isUploadOpen) return;
+      e.preventDefault();
+      counter = 0;
+      setDropActive(false);
+      openWithFiles(e.dataTransfer.files);
+    };
+    const onPaste = (e) => {
+      const files = e.clipboardData?.files;
+      if (!files?.length || isUploadOpen) return;
+      if (e.target.closest?.("input, textarea, select, [contenteditable]")) return;
+      openWithFiles(files);
+    };
+    window.addEventListener("dragenter", onDragEnter);
+    window.addEventListener("dragover", onDragOver);
+    window.addEventListener("dragleave", onDragLeave);
+    window.addEventListener("drop", onDrop);
+    window.addEventListener("paste", onPaste);
+    return () => {
+      window.removeEventListener("dragenter", onDragEnter);
+      window.removeEventListener("dragover", onDragOver);
+      window.removeEventListener("dragleave", onDragLeave);
+      window.removeEventListener("drop", onDrop);
+      window.removeEventListener("paste", onPaste);
+    };
+  }, [firstToolUse, isUploadOpen]);
+
   // The panel is shown when opened by hand, or held out by the first-run teaching state — but not
   // on an empty board, where the empty state owns the screen. Only then are its cells in the tab
   // order and the accessibility tree; at rest the handle is the way in. The theme popover replaces it.
@@ -236,29 +279,17 @@ export default function BoardPage() {
     undo, undoStep, mode, adoption, dismissAdoption, firstToolUse, showToast, hideToast, chooseMode, arts,
   });
 
-  const toolsShown = !themeOpen && (toolsOpen || (firstRun && arts.length > 0));
-
-  // Panel closing rules + focus return (extracted to useToolsFocus): the panel closes on the
-  // handle click, a board press, Esc/Back, a key pressed on the board, or focus leaving it.
-  const { closeTools, closePanel } = useToolsFocus({
-    toolsOpen, toolsShown, isPanelOpen, handleBtnRef, artsBtnRef, firstToolUse, setToolsOpen, setIsPanelOpen, themeOpen,
+  // The new shell has no dismissible tools panel: useToolsFocus is retained
+  // only for the My Arts drawer's close + focus return (toolsOpen/toolsShown
+  // stay false, so its panel rules stay inert).
+  const { closePanel } = useToolsFocus({
+    toolsOpen: false, toolsShown: false, isPanelOpen, handleBtnRef, artsBtnRef,
+    firstToolUse, setToolsOpen: () => {}, setIsPanelOpen, themeOpen: false,
   });
 
-  // The handle click toggles the tray; the theme hook's gestures (hold/middle-click) claim the
-  // click that follows them via consumeClick, and a click while the popover is open closes it.
-  function onHandleClick() {
-    if (consumeClick()) return;
-    if (themeOpen) { closeThemePopover(); return; }
-    if (toolsShown) closeTools();
-    else setToolsOpen(true);
-  }
-
-  // The P key: toggles the tools panel and nothing else (no hold gesture,
-  // no popover) — the dedicated panel key.
+  // The P key toggles the arrangement dock (the old panel key, re-pointed).
   function togglePanelOnly() {
-    if (themeOpen) { closeThemePopover(); return; }
-    if (toolsShown) closeTools();
-    else setToolsOpen(true);
+    setDockVisible((v) => !v);
   }
 
   const highlightTimer = useRef(0);
@@ -274,15 +305,6 @@ export default function BoardPage() {
   }, []);
 
   const openUpload = useCallback(() => { firstToolUse(); setIsUploadOpen(true); }, [firstToolUse]);   // steady, so the board isn't redrawn for it
-
-  // While the panel is open, a press on the board closes it. The board is told, so that press doesn't
-  // also open an art. (No sheet over the board: that blocked dragging and let a pinch zoom the page.)
-  const toolsOpenRef = useLatest(toolsOpen);
-  const closeToolsOnPress = useCallback(() => {
-    if (!toolsOpenRef.current) return false;
-    closeTools();
-    return true;
-  }, [toolsOpenRef, closeTools]);
 
   // Only the latest selection may switch the highlight off, so an older timer can't cut it short.
   const selectArt = useCallback((id) => {
@@ -373,6 +395,7 @@ export default function BoardPage() {
   function closeUpload() {
     setIsUploadOpen(false);
     setImported(null);
+    setDroppedFiles(null);
   }
 
   function deleteAll() {
@@ -401,27 +424,40 @@ export default function BoardPage() {
   // ---- keyboard: the whole app can be driven without the panel
   //   N add art   M next arrangement   1-4 pick one   T tidy   C recent changes   L my arts   Ctrl+Z undo
   const keys = useLatest({
-    toggleChanges, chooseMode, nextMode, mode, tidy, undoLast, firstToolUse, asked, closeTools, toolsShown,
-    theme, pickTheme, cycleMode, beginHold, endHold, onHandleClick, togglePanelOnly, selected: liveSelectedId,
+    toggleChanges, chooseMode, nextMode, mode, tidy, undoLast, firstToolUse, asked,
+    cycleMode, togglePanelOnly,
   });
-  const spaceHeldRef = useRef(false);   // Space is emulating a handle press (panel click / theme hold)
   useEffect(() => {
     const onKey = (e) => {
       if (!e.key) return;   // some autofill events have no key
       const k = keys.current;
-      // Alt+T / Alt+L fast-cycle theme / light-dark-auto without opening any popover.
-      // Checked before the broad guard below (which excludes the tray zone), but
-      // never while typing or under a modal — the same guards the other shortcuts obey.
+      // Alt+L fast-cycles light/dark/auto (single retro theme; Alt+T is gone).
+      // Never while typing or under a modal — the guards the other shortcuts obey.
       if (e.altKey && !e.ctrlKey && !e.metaKey && !e.repeat && !k.asked
-        && (e.key.toLowerCase() === "t" || e.key.toLowerCase() === "l")
+        && e.key.toLowerCase() === "l"
         && !e.target.closest?.("input, textarea, select, [contenteditable]")
         && !document.querySelector(".modal-backdrop")) {
         e.preventDefault();
-        if (e.key.toLowerCase() === "t") k.pickTheme(nextTheme(k.theme));
-        else k.cycleMode();
+        k.cycleMode();
         return;
       }
-      // P is the dedicated panel key: it only ever toggles the tools panel.
+      // Ctrl/Cmd+K opens the command palette; ? opens the shortcuts dialog.
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && !e.repeat
+        && !e.target.closest?.("input, textarea, select, [contenteditable]")
+        && !document.querySelector(".modal-backdrop")) {
+        e.preventDefault();
+        k.firstToolUse();
+        setPaletteOpen(true);
+        return;
+      }
+      if (e.key === "?" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && !k.asked
+        && !e.target.closest?.("input, textarea, select, [contenteditable]")
+        && !document.querySelector(".modal-backdrop")) {
+        e.preventDefault();
+        setShortcutsOpen(true);
+        return;
+      }
+      // P toggles the arrangement dock.
       if (e.key.toLowerCase() === "p" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && !k.asked
         && !e.target.closest?.("input, textarea, select, [contenteditable]")
         && !document.querySelector(".modal-backdrop")) {
@@ -430,24 +466,7 @@ export default function BoardPage() {
         k.togglePanelOnly();
         return;
       }
-      // Space emulates the handle when no art is selected: tap toggles the tools
-      // panel, holding (550ms) toggles the theme popover — release goes through
-      // onHandleClick, whose consumeClick() swallows the release if the hold fired.
-      // With an art selected, Space keeps its grab/drop meaning (board handler below).
-      if (e.key === " " && !e.repeat && !k.asked && !k.selected
-        && !e.target.closest?.("input, textarea, select, [contenteditable], button, a, [role='button'], .modal, .status-rail, .handle-zone, .panel")
-        && !document.querySelector(".modal-backdrop")) {
-        e.preventDefault();
-        spaceHeldRef.current = true;
-        k.beginHold();
-        return;
-      }
-      // A key pressed on the board takes the panel away first, so a focused or selected art is
-      // never hidden behind it (WCAG 2.2 2.4.11); the key itself then acts as usual below.
-      if (k.toolsShown && e.target.closest?.(".board")
-        && !e.target.closest?.("input, textarea, select, [contenteditable]")
-        && !document.querySelector(".modal-backdrop")) k.closeTools();
-      if (e.target.closest?.("input, textarea, select, [contenteditable], .status-rail, .panel, .handle-zone")
+      if (e.target.closest?.("input, textarea, select, [contenteditable], .status-rail, [data-testid='my-arts-panel'], header, [data-testid='dock']")
         || document.querySelector(".modal-backdrop")) return;
       // a question owns the keyboard: a stray shortcut must not throw the undo question away
       if (k.asked) return;
@@ -462,20 +481,51 @@ export default function BoardPage() {
       else if (key === "l") { k.firstToolUse(); setIsPanelOpen((open) => !open); }
       else if (/^[1-4]$/.test(key)) { k.firstToolUse(); k.chooseMode(MODE_IDS[Number(key) - 1]); }
     };
-    const onKeyUp = (e) => {
-      if (e.key !== " " || !spaceHeldRef.current) return;
-      spaceHeldRef.current = false;
-      const k2 = keys.current;
-      k2.endHold();
-      k2.onHandleClick();
-    };
     window.addEventListener("keydown", onKey);
-    window.addEventListener("keyup", onKeyUp);
     return () => {
       window.removeEventListener("keydown", onKey);
-      window.removeEventListener("keyup", onKeyUp);
     };
   }, [keys]);
+
+  // Command palette manifest (§4.4.2): same callbacks the buttons use.
+  const MODE_CMD_ICONS = { free: Move, grid: LayoutGrid, sorted: ListOrdered, collage: Dices };
+  const commands = [
+    { id: "add", label: "Add art", shortcut: "N", Icon: Plus, icon: Plus, run: openUpload },
+    { id: "arts", label: "My arts", shortcut: "L", icon: Layers, run: () => { firstToolUse(); setIsPanelOpen((o) => !o); } },
+    { id: "files", label: "Files: export or import board", icon: FolderOpen, run: () => { firstToolUse(); setIsDataOpen(true); } },
+    { id: "undo", label: undoStep ? `Undo ${undoStep.label}` : "Undo", shortcut: "Ctrl+Z", icon: Undo2, disabled: !undoStep, run: undoLast },
+    { id: "compare", label: `Compare recent changes: ${isShowingChanges ? "on" : "off"}`, shortcut: "C", icon: Diff, run: toggleChanges },
+    ...MODE_IDS.map((id) => ({
+      id: `mode-${id}`,
+      label: `Arrangement: ${id[0].toUpperCase()}${id.slice(1)}`,
+      shortcut: String(MODE_IDS.indexOf(id) + 1),
+      icon: MODE_CMD_ICONS[id],
+      run: () => chooseMode(id),
+    })),
+    { id: "tidy", label: refitLost ? "Fit layout to screen" : "Tidy layout", shortcut: "T", icon: Sparkles, disabled: mode !== "free" || arts.length < 2, run: () => tidyFromChip({ detail: 0, currentTarget: document.activeElement }) },
+    { id: "reshuffle", label: "Reshuffle collage", icon: Dices, disabled: mode !== "collage", run: () => reshuffleCollage({ detail: 0, currentTarget: document.activeElement }) },
+    { id: "appearance", label: "Cycle light / dark / auto", shortcut: "Alt+L", icon: SunMoon, run: cycleMode },
+    { id: "dock", label: `${dockVisible ? "Hide" : "Show"} layout dock`, shortcut: "P", icon: PanelBottom, run: togglePanelOnly },
+    { id: "shortcuts", label: "Keyboard shortcuts", shortcut: "?", icon: Keyboard, run: () => setShortcutsOpen(true) },
+  ];
+  const ctxArt = ctxMenu ? arts.find((a) => a._id === ctxMenu.id) ?? null : null;
+
+  // One message at a time, in priority order: a lost board, a deadline, a question, a toast,
+  // then the name of the art the keyboard moved to. Rendered in the app bar centre.
+  const statusRail = (
+    <StatusRail
+      save={quarantine ? null : saveState}
+      expiry={saveState.ok ? expiryNotice : null}
+      prompt={notice}
+      toast={toast}
+      nameFlash={nameFlash}
+      onExport={exportBackup}
+      onRetry={retrySave}
+      onDismissExpiry={() => setExpiryNotice(null)}
+      onConfirmPrompt={confirmPrompt}
+      onClosePrompt={closePrompt}
+    />
+  );
 
   return (
     <>
@@ -504,23 +554,29 @@ export default function BoardPage() {
         onAdd={openUpload}
         onNameFlash={flashArtName}
         onGripsShown={gripHint}
-        onBoardPress={closeToolsOnPress}
+        onBoardPress={NO_BOARD_PRESS}
+        onArtContextMenu={(id, x, y) => setCtxMenu({ id, x, y })}
       />
       </main>
 
-      {/* One message at a time, in priority order: a lost board, a deadline, a question, a toast,
-          then the name of the art the keyboard moved to. */}
-      <StatusRail
-        save={quarantine ? null : saveState}
-        expiry={saveState.ok ? expiryNotice : null}
-        prompt={notice}
-        toast={toast}
-        nameFlash={nameFlash}
-        onExport={exportBackup}
-        onRetry={retrySave}
-        onDismissExpiry={() => setExpiryNotice(null)}
-        onConfirmPrompt={confirmPrompt}
-        onClosePrompt={closePrompt}
+      <AppBar
+        artsCount={arts.length}
+        isPanelOpen={isPanelOpen}
+        artsBtnRef={artsBtnRef}
+        comparing={isShowingChanges}
+        undoStep={undoStep}
+        undoHidden={undoHidden}
+        modeSetting={modeSetting}
+        onModeChange={setModeSetting}
+        onAdd={openUpload}
+        onToggleArts={() => setIsPanelOpen((open) => !open)}
+        onFiles={() => setIsDataOpen(true)}
+        onUndo={undoLast}
+        onCompare={toggleChanges}
+        onOpenPalette={() => setPaletteOpen(true)}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
+        onToolsClick={onToolsClick}
+        statusSlot={statusRail}
       />
 
       {quarantine && (
@@ -535,69 +591,56 @@ export default function BoardPage() {
         <ExcludedArtsDialog excluded={excluded} onClose={closeExcluded} />
       )}
 
-      {/* The handle zone: clicking the handle opens the tools panel above it (click only, it
-          stays open). Panel and popover are absolute overlays above the handle, so opening
-          either never moves the handle or the arts. */}
-      <div
-        className={`handle-zone${toolsShown ? " shown" : ""}${themeOpen ? " theme-open" : ""}`}
-        data-first-run={firstRun ? "" : undefined}
-      >
-        <button
-          ref={handleBtnRef}
-          type="button"
-          className="handle"
-          data-testid="handle"
-          aria-label={themeOpen ? "Hide theme menu" : toolsShown ? "Hide tools" : "Show tools"}
-          aria-haspopup="dialog"
-          aria-controls="tools-panel theme-popover"
-          aria-expanded={toolsShown || themeOpen}
-          title="Hold or middle-click for themes · Alt+T cycles theme · Alt+L cycles light/dark/auto"
-          onClick={onHandleClick}
-          onPointerDown={onHandlePointerDown}
-          onPointerMove={onHandlePointerMove}
-          onPointerUp={cancelHold}
-          onPointerCancel={cancelHold}
-          onPointerLeave={cancelHold}
-          onAuxClick={onHandleAuxClick}
-          onContextMenu={(e) => e.preventDefault()}
-        ><span className="handle-bars"><span className="handle-bar" aria-hidden="true"><i /></span><GripIcon /></span></button>
-        {!themeHintSeen && <span className="handle-hint">Hold handle for theme</span>}
-        <ThemePopover
-          open={themeOpen}
-          theme={theme}
-          modeSetting={modeSetting}
-          onPickTheme={pickTheme}
-          onCycleMode={cycleMode}
-          autoFocusModeToggle={themeAutoFocus}
-        />
-        <HandleTray
-          shown={toolsShown}
-          artsCount={arts.length}
-          isPanelOpen={isPanelOpen}
-          modes={trayModes}
+      {dockVisible && (
+        <Dock
           mode={mode}
+          onChooseMode={chooseMode}
+          sortBy={sortBy}
+          onChooseSort={chooseSort}
           refitLost={refitLost}
           fitPercent={fitPercent}
           seed={seed}
           tidyDisabled={arts.length < 2}
-          comparing={isShowingChanges}
-          undoStep={undoStep}
-          undoHidden={undoHidden}
-          artsBtnRef={artsBtnRef}
-          sortBy={sortBy}
-          sortOptions={sortOptions}
-          onAdd={openUpload}
-          onToggleArts={() => setIsPanelOpen((open) => !open)}
-          onChooseMode={chooseMode}
-          onChooseSort={chooseSort}
           onTidy={tidyFromChip}
           onReshuffle={reshuffleCollage}
-          onCompare={toggleChanges}
-          onFiles={() => setIsDataOpen(true)}
-          onUndo={undoLast}
           onToolsClick={onToolsClick}
         />
-      </div>
+      )}
+
+      <BottomBar
+        artsCount={arts.length}
+        dockVisible={dockVisible}
+        onAdd={openUpload}
+        onToggleArts={() => setIsPanelOpen((open) => !open)}
+        onToggleLayout={togglePanelOnly}
+        onFiles={() => setIsDataOpen(true)}
+        onOpenPalette={() => setPaletteOpen(true)}
+        onToolsClick={onToolsClick}
+      />
+
+      {paletteOpen && <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />}
+      {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
+      {ctxArt && (
+        <ArtContextMenu
+          x={ctxMenu.x}
+          y={ctxMenu.y}
+          artName={ctxArt.name}
+          canStats={statsEnabled}
+          onZoom={() => pickFromList(ctxArt._id)}
+          onStats={() => { pickFromList(ctxArt._id); setPendingStatsId(ctxArt._id); }}
+          onDelete={() => deleteArt(ctxArt)}
+          onClose={() => setCtxMenu(null)}
+        />
+      )}
+      {dropActive && !isUploadOpen && (
+        <div className="pointer-events-none fixed inset-0 z-[90] grid place-items-center bg-bg/70" aria-hidden="true">
+          <div className="grid justify-items-center gap-2 rounded-card border-2 border-dashed border-accent bg-surface px-10 py-8 text-ink shadow-panel">
+            <Upload className="size-8 text-accent" />
+            <p className="text-sm font-bold">Release to add art files</p>
+            <p className="text-xs text-muted">.wplace files</p>
+          </div>
+        </div>
+      )}
 
       <MyArtsPanel
         open={isPanelOpen}
@@ -618,6 +661,7 @@ export default function BoardPage() {
           home={home}
           homeRatio={homeRatio}
           imported={imported?.arts}
+          initialFiles={droppedFiles}
           onClose={closeUpload}
           onSave={(entries) => {
             firstToolUse();

@@ -2,6 +2,8 @@ import { Component } from "react";
 import { createBoardFile, downloadJson } from "../services/boardFile.js";
 import { getPendingDocument, loadBoard, wipeSaved } from "../services/persistence.js";
 import { errorLog, recordError } from "../utils/errorLog.js";
+import { ModalBackdrop, ModalCard, ModalScroll, ModalTitle } from "./ui/modal.jsx";
+import { Button } from "./ui/button.jsx";
 
 // The last line of defence: if drawing the page ever throws, show a way out instead of a blank
 // screen. The saved board is left alone unless the user chooses to erase it, so a reload
@@ -41,25 +43,25 @@ export default class ErrorBoundary extends Component {
     if (!this.state.failed) return this.props.children;
     const hasPending = !!getPendingDocument();
     return (
-      <div className="modal-backdrop">
-        <div className="modal modal-small" role="alertdialog" aria-modal="true" aria-label="Something went wrong">
-          <h2 className="modal-title">Something went wrong</h2>
-          <div className="modal-scroll">
-            <p>
+      <ModalBackdrop>
+        <ModalCard className="w-[min(100%,380px)]" role="alertdialog" aria-modal="true" aria-label="Something went wrong">
+          <ModalTitle>Something went wrong</ModalTitle>
+          <ModalScroll>
+            <p className="m-0 text-[13px] leading-relaxed text-muted">
               The page hit an unexpected problem.
               {hasPending
                 ? " Your latest changes never saved, so use Download backup below to keep them."
                 : " Your board is saved in this browser, so reloading usually fixes it."}
             </p>
+          </ModalScroll>
+          <div className="mt-3.5 grid grid-cols-2 gap-2">
+            <Button type="button" variant="default" onClick={() => window.location.reload()}>Reload</Button>
+            <Button type="button" variant="outline" onClick={this.backup}>Download backup</Button>
+            <Button type="button" variant="outline" onClick={this.copyDetails}>Copy error details</Button>
+            <Button type="button" variant="destructive" onClick={this.reset}>Erase board</Button>
           </div>
-          <div className="data-actions">
-            <button className="btn primary" onClick={() => window.location.reload()}>Reload</button>
-            <button className="btn" onClick={this.backup}>Download backup</button>
-            <button className="btn" onClick={this.copyDetails}>Copy error details</button>
-            <button className="btn danger" onClick={this.reset}>Erase board</button>
-          </div>
-        </div>
-      </div>
+        </ModalCard>
+      </ModalBackdrop>
     );
   }
 }

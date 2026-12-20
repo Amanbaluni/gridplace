@@ -6,7 +6,7 @@ import { markThumbSourceReady, markThumbSourceStale, registerThumbSource } from 
 import { useTileVersion } from "../hooks/useTileVersion.js";
 import { useNearScreen } from "../hooks/useNearScreen.js";
 import { MAX_ART_SIDE } from "../board/model/limits.js";
-import "../styles/arttile.css";
+// Tile styles live in styles/board-canvas.css (imported by main.jsx).
 
 const RETRY_MS = [4000, 8000, 16000, 30000];   // when a tile didn't load: try again after these waits
 const MAX_RETRIES = 8;   // a permanently missing tile goes quiet after this many retries (the next

@@ -1,5 +1,5 @@
+import { TriangleAlert } from "lucide-react";
 import StatusPlate from "./StatusPlate.jsx";
-import { AlertIcon } from "./Icons.jsx";
 
 // A message that stays until it is dealt with (a deadline still days away, or a board that cannot be
 // saved). `actions` are buttons, so the message can offer Export or Retry right where it is read.
@@ -7,9 +7,9 @@ import { AlertIcon } from "./Icons.jsx";
 export default function NoticeBar({ tone = "warn", children, actions }) {
   return (
     <StatusPlate
-      className={`notice-bar is-${tone}`}
+      className="notice-bar"
       tone={tone}
-      icon={<AlertIcon />}
+      icon={<TriangleAlert className="size-4" />}
       role="presentation"
       actions={actions}
       single

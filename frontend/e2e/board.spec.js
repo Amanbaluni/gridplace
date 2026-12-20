@@ -32,23 +32,21 @@ function sparseBoard() {
 test("restores the real board from a backup file", async ({ page }) => {
   const errors = watchErrors(page);
   await openEmptyBoard(page);
-  await expect(page.locator(".board-empty")).toBeVisible();
+  await expect(page.getByText("Pin your first art")).toBeVisible();
 
-  // On an empty board the panel starts shut; clicking the handle brings it out.
-  await page.locator('[data-testid="handle"]').click();
   await page.getByRole("button", { name: "Export or import board" }).click();
-  await page.locator('.modal input[type="file"]').setInputFiles({
+  await page.locator('[role="dialog"] input[type="file"]').setInputFiles({
     name: "gridplace-board-2026-12-11.json",
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(FIXTURE)),
   });
 
   await expect(page.getByRole("dialog", { name: "Restore backup" })).toBeVisible();
-  await expect(page.locator(".upload-row")).toHaveCount(COUNT);
+  await expect(page.locator('[data-testid="upload-row"]')).toHaveCount(COUNT);
   await page.getByRole("button", { name: `Add ${COUNT}` }).click();
 
   await expect(page.locator(".art-tile")).toHaveCount(COUNT);
-  await expect(page.locator(".upload-row")).toHaveCount(0);
+  await expect(page.locator('[data-testid="upload-row"]')).toHaveCount(0);
 
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("gridplace-board")));
   expect(saved.arts).toHaveLength(COUNT);
@@ -281,12 +279,12 @@ test("adding an art with no free space on the board is refused in the dialog", a
   const backup = { type: "gridplace-board", version: 1, arts: [incoming], layout: null, ratio: 16 / 9 };
   await openToolsPanel(page);
   await page.getByRole("button", { name: "Export or import board" }).click();
-  await page.locator('.modal input[type="file"]').setInputFiles({
+  await page.locator('[role="dialog"] input[type="file"]').setInputFiles({
     name: "more-arts.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backup)),
   });
 
   await expect(page.getByRole("dialog", { name: "Restore backup" })).toBeVisible();
-  await expect(page.locator(".upload-row")).toContainText("No space on the board");
+  await expect(page.locator('[data-testid="upload-row"]')).toContainText("No space on the board");
   await expect(page.locator(".upload-memory-warning")).toBeVisible();
   await expect(page.getByRole("button", { name: "Add 0", exact: true })).toBeDisabled();
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem("gridplace-board")).arts.length)).toBe(1);
@@ -297,8 +295,8 @@ test("resizing from a corner updates the saved layout", async ({ page }) => {
   const errors = watchErrors(page);
   await openBoard(page, sparseBoard());
   // the first-run panel starts open over the board's bottom centre — over this art's br grip
-  await page.locator('[data-testid="handle"]').click();
-  await expect(page.locator('[data-testid="tools-panel"]')).toHaveCSS("opacity", "0");
+  await page.keyboard.press("p");
+  await expect(page.locator('[data-testid="dock"]')).toBeHidden();
 
   const spot = await findGrabbableTile(page);
   await page.mouse.move(spot.x, spot.y);   // hovering shows the corner grips
@@ -325,8 +323,8 @@ for (const [corner, dx, dy] of [["br", 70, 60], ["bl", -70, 60], ["tr", 70, -60]
     const errors = watchErrors(page);
     await openBoard(page, sparseBoard());
     // the first-run panel starts open over the board's bottom centre — over this art's br grip
-    await page.locator('[data-testid="handle"]').click();
-    await expect(page.locator('[data-testid="tools-panel"]')).toHaveCSS("opacity", "0");
+    await page.keyboard.press("p");
+    await expect(page.locator('[data-testid="dock"]')).toBeHidden();
 
     const spot = await findGrabbableTile(page);
     await page.mouse.move(spot.x, spot.y);
@@ -355,8 +353,8 @@ for (const [corner, dx, dy] of [["br", 70, 60], ["bl", -70, 60], ["tr", 70, -60]
 test("resizing a corner inwards shrinks the art on the packed fixture board", async ({ page }) => {
   const errors = watchErrors(page);
   await openBoard(page);
-  await page.locator('[data-testid="handle"]').click();
-  await expect(page.locator('[data-testid="tools-panel"]')).toHaveCSS("opacity", "0");
+  await page.keyboard.press("p");
+  await expect(page.locator('[data-testid="dock"]')).toBeHidden();
 
   const spot = await findGrabbableTile(page);
   await page.mouse.move(spot.x, spot.y);
@@ -519,8 +517,8 @@ test("a finger drags an art too", async ({ page, browserName }) => {
 
   // At this height the first-run panel covers most of the board, so put it away first
   // (one handle click); a touch that lands on the panel never reaches the art under it.
-  await page.locator('[data-testid="handle"]').click();
-  await expect(page.locator('[data-testid="tools-panel"]')).toHaveCSS("opacity", "0");
+  await page.keyboard.press("p");
+  await expect(page.locator('[data-testid="dock"]')).toBeHidden();
 
   const spot = await findGrabbableTile(page);
   const before = await tileStyle(page, spot.id);
@@ -547,7 +545,7 @@ test("keyboard zoom goes in with Enter and out with Esc", async ({ page }) => {
 
   // The name flashes for 1.5 s from the moment Enter is pressed, so check it before the slower
   // zoom assertions (the badge only shows the final percentage once the glide has started).
-  await expect(page.locator(".name-flash.on")).not.toHaveCount(0);
+  await expect(page.locator(".name-flash")).toHaveCount(1);
   await expect(page.locator(".name-flash")).toHaveText(/\S/);
   await expect(page.locator(".zoom-reset")).toHaveText(/%$/);
   await expect(page.locator(".board")).toHaveAttribute("data-focus", "");
@@ -559,54 +557,42 @@ test("keyboard zoom goes in with Enter and out with Esc", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test("Space emulates the handle (tap toggles panel, hold opens themes); Alt+T/Alt+L cycle instantly", async ({ page }) => {
+test("Space with no selection toggles no chrome; Alt+L cycles mode (Alt+T gone)", async ({ page }) => {
   const errors = watchErrors(page);
   await openBoard(page);
-  const panel = page.locator('[data-testid="tools-panel"]');
-
-  // Focusing the board closes the teaching panel (existing rule); from a
-  // closed panel, a Space tap opens it and focus lands on its first option.
   await page.locator(".board").focus();
-  await expect(panel).toHaveCSS("opacity", "0");
+
+  // Space no longer emulates a handle: nothing opens, the dock just stays.
   await page.keyboard.press("Space");
-  await expect(panel).toHaveCSS("opacity", "1");
-  await expect(page.locator(".tools-panel .tp-add")).toBeFocused();
+  await expect(page.locator('[data-testid="dock"]')).toBeVisible();
+  await expect(page.locator('[role="dialog"]')).toHaveCount(0);
 
-  // Escape closes it again and focus returns to the board (the opener).
-  await page.keyboard.press("Escape");
-  await expect(panel).toHaveCSS("opacity", "0");
-  await expect(page.locator(".board")).toBeFocused();
-
-  // Holding Space past the hold threshold toggles the theme popover instead of the panel.
-  await page.keyboard.down("Space");
-  await page.waitForTimeout(800);
-  await page.keyboard.up("Space");
-  await expect(page.locator(".theme-popover")).toBeVisible();
-  await page.keyboard.press("Escape");
-
-  const theme0 = await page.evaluate(() => document.documentElement.dataset.theme);
-  await page.keyboard.press("Alt+t");
-  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).not.toBe(theme0);
+  // Alt+L still cycles light/dark/auto instantly.
   const mode0 = await page.evaluate(() => document.documentElement.dataset.modeSetting);
   await page.keyboard.press("Alt+l");
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.modeSetting)).not.toBe(mode0);
+
+  // Alt+T is gone (single retro theme): theme and mode are untouched by it.
+  const theme0 = await page.evaluate(() => document.documentElement.dataset.theme);
+  const mode1 = await page.evaluate(() => document.documentElement.dataset.modeSetting);
+  await page.keyboard.press("Alt+t");
+  await page.waitForTimeout(200);
+  expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe(theme0);
+  expect(await page.evaluate(() => document.documentElement.dataset.modeSetting)).toBe(mode1);
   expect(errors).toEqual([]);
 });
 
-test("the P key toggles only the tools panel (no corner panel button)", async ({ page }) => {
+test("the P key toggles the dock (and there is no handle button)", async ({ page }) => {
   const errors = watchErrors(page);
   await openBoard(page);
-  const panel = page.locator('[data-testid="tools-panel"]');
-  await expect(page.locator(".panel-toggle-btn")).toHaveCount(0);
-
-  // Moving keyboard focus to the board closes the teaching panel (existing
-  // rule); from there P toggles it open and closed — and nothing else.
+  await expect(page.locator('[data-testid="handle"]')).toHaveCount(0);
+  const dock = page.locator('[data-testid="dock"]');
+  await expect(dock).toBeVisible();
   await page.locator(".board").focus();
-  await expect(panel).toHaveCSS("opacity", "0");
   await page.keyboard.press("p");
-  await expect(panel).toHaveCSS("opacity", "1");
+  await expect(dock).toBeHidden();
   await page.keyboard.press("p");
-  await expect(panel).toHaveCSS("opacity", "0");
+  await expect(dock).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -696,7 +682,7 @@ test("a reload does not leave a phantom Back layer behind", async ({ page }) => 
 
   await page.locator(".board").focus();
   await page.keyboard.press("l");
-  await expect(page.locator(".panel")).toHaveClass(/open/);
+  await expect(page.locator('[data-testid="my-arts-panel"]')).toBeVisible();
   expect(await page.evaluate(() => history.state)).toEqual({ gridplace: "back-guard" });
 
   // The panel is gone after a reload, so its history guard must not swallow the first Back press.

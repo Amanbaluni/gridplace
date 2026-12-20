@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
+import { ArrowRight, Undo2 } from "lucide-react";
 import StatusPlate from "./StatusPlate.jsx";
-import { ArrowIcon, UndoIcon } from "./Icons.jsx";
+import { Button } from "./ui/button.jsx";
 
 // The question before an undo. `notice` is { kind: "layout" | "restore" | "replaced", title, detail,
 // bold }, or null. It lives in the status rail, which only mounts it while there is a question, so
@@ -40,20 +41,22 @@ export default function UndoPrompt({ notice, onConfirm, onClose }) {
       className="undo-prompt open"
       role="group"
       label={notice.title}
-      icon={<UndoIcon />}
+      icon={<Undo2 className="size-4" />}
       title={notice.title}
       actions={(
         <>
-          <button className="btn quiet" onClick={onClose}>Cancel</button>
-          <button
+          <Button type="button" variant="ghost" size="sm" onClick={onClose}>Cancel</Button>
+          <Button
             ref={goRef}
-            className="btn primary compact"
+            type="button"
+            variant="default"
+            size="icon-sm"
             onClick={onConfirm}
             aria-label={action}
             title={action}
           >
-            <ArrowIcon />
-          </button>
+            <ArrowRight className="size-4" />
+          </Button>
         </>
       )}
     >

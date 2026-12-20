@@ -6,7 +6,10 @@ import { versionFor } from "../services/tileRefresh.js";
 import { snapSourceFromParsed } from "../services/snapSource.js";
 import { MAX_BOARD_ARTS, MAX_BOARD_PIXELS, MAX_FILE_ARTS, MAX_NAME_LENGTH } from "../board/model/limits.js";
 import { splitByRoom } from "../utils/artValidation.js";
-import { CloseIcon, UploadIcon } from "./Icons.jsx";
+import { LoaderCircle, Upload, X } from "lucide-react";
+import { Button } from "./ui/button.jsx";
+import { ErrorText } from "./ui/modal.jsx";
+import { cn } from "../lib/utils.js";
 import { artSteadyBytes, formatMemory, projectMemory } from "../board/model/memory.js";
 import { computeRects, saneRatio } from "../board/model/layout/trees.js";
 import { insertAll } from "../board/model/layout/packing.js";
@@ -68,13 +71,13 @@ function Thumb({ art }) {
         // picture as the board instead of a second, unversioned copy of the same tile.
         if (ref.current) drawThumb(ref.current, art, art._id ? versionFor(art._id) : "");
     }, [art]);
-    return <canvas ref={ref} className="upload-thumb" />;
+    return <canvas ref={ref} className="size-10 shrink-0 rounded-chip border border-line bg-surface-2 object-contain [image-rendering:pixelated]" />;
 }
 
 // Pick or drop one or several .wplace files. The list shows what will happen to each: added, added
 // under a different name, skipped as a duplicate, or unreadable. `existing` are the arts already
 // on the board; `onUpload(arts)` adds the arts that are going to be added.
-export default function FileUpload({ existing, home, homeRatio, imported, onPreview, onUpload, preview }) {
+export default function FileUpload({ existing, home, homeRatio, imported, onPreview, onUpload, preview, initialFiles }) {
     const [items, setItems] = useState(() => (imported ?? []).map(importedRow));
     const [error, setError] = useState("");
     const [uploading, setUploading] = useState(false);
@@ -137,6 +140,15 @@ export default function FileUpload({ existing, home, homeRatio, imported, onPrev
         setItems((current) => [...current, ...rows]);
     }
 
+    // Files dropped/pasted anywhere on the window (plan §4.4.1): read once on mount.
+    const initialFilesRef = useRef(false);
+    useEffect(() => {
+        if (initialFilesRef.current || !initialFiles?.length) return;
+        initialFilesRef.current = true;
+        addFiles(initialFiles);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
     function handleChange(e) {
         const files = e.target.files;
         addFiles(files).finally(() => { e.target.value = ""; });
@@ -176,11 +188,15 @@ export default function FileUpload({ existing, home, homeRatio, imported, onPrev
     ].filter(Boolean).join(", ");
 
     return (
-        <div className="upload-flow">
+        <div className="flex min-h-0 flex-1 flex-col">
             <input ref={inputRef} type="file" accept=".wplace" multiple onChange={handleChange} hidden />
 
             <div
-                className={dragOver ? "dropzone is-over" : "dropzone"}
+                data-testid="dropzone"
+                className={cn(
+                    "flex shrink-0 cursor-pointer items-center gap-2.5 rounded-ctl border border-dashed border-line-strong bg-surface-2 px-3 py-2.5 text-left text-muted transition-colors hover:border-accent hover:text-ink",
+                    dragOver && "border-accent text-ink",
+                )}
                 role="button"
                 tabIndex={0}
                 aria-busy={reading || undefined}
@@ -191,90 +207,96 @@ export default function FileUpload({ existing, home, homeRatio, imported, onPrev
                 onDragLeave={() => setDragOver(false)}
                 onDrop={handleDrop}
             >
-                {reading ? <span className="spinner" aria-hidden="true" /> : <UploadIcon />}
-                <span className="dz-text">
-                    <strong>{reading ? "Reading…" : items.length ? "Add more" : "Drop .wplace files"}</strong>
-                    <small>.wplace files</small>
+                {reading ? <LoaderCircle className="size-6 shrink-0 animate-spin" aria-hidden="true" /> : <Upload className="size-6 shrink-0" />}
+                <span className="grid min-w-0 gap-px leading-tight">
+                    <strong className="text-[13px] font-semibold text-ink">{reading ? "Reading…" : items.length ? "Add more" : "Drop .wplace files"}</strong>
+                    <small className="text-[11px] text-faint">.wplace files</small>
                 </span>
             </div>
 
             {items.length > 0 && preview}
 
             {items.length > 0 && (
-                <>
-                    <ul className="upload-list modal-scroll">
-                        {items.map((item) => {
-                            const result = plan.get(item.key);
-                            const duplicate = result?.duplicateOf;
-                            const renamed = result && !duplicate && item.name.trim() && result.finalName !== item.name.trim();
-                            return (
-                                <li key={item.key} className={item.error || duplicate || overflow.has(item.key) ? "upload-row is-skipped" : "upload-row"}>
-                                    {item.art ? <Thumb art={item.art} /> : <span className="upload-thumb" aria-hidden="true" />}
-                                    <div className="upload-main">
-                                        {item.art && !duplicate ? (
-                                            <input
-                                                className="field"
-                                                value={item.name}
-                                                onChange={(e) => rename(item.key, e.target.value)}
-                                                maxLength={MAX_NAME_LENGTH}
-                                                placeholder="Name"
-                                                aria-label={`Name for ${item.fileName}`}
-                                                aria-invalid={!item.name.trim() || undefined}
-                                                aria-describedby={!item.name.trim() ? `upload-note-${item.key}` : undefined}
-                                            />
-                                        ) : (
-                                            <strong className="upload-name">{item.fileName}</strong>
-                                        )}
-                                        <small id={`upload-note-${item.key}`}>
-                                            {!item.name.trim() && item.art && !duplicate && !item.error
-                                                ? "A name is required"
-                                                : item.error
-                                                ? item.error
-                                                : duplicate
-                                                    ? `Already on the board as "${duplicate}"`
-                                                    : noSpace.has(item.key)
-                                                        ? "No space on the board"
-                                                        : overflow.has(item.key)
-                                                        ? "Board is full"
-                                                        : `${item.size === null ? `${item.art.width} × ${item.art.height}` : formatSize(item.size)}${renamed ? ` · added as "${result.finalName}"` : ""}${toAddKeys.has(item.key) ? ` · ${formatMemory(artSteadyBytes(item.art))}` : ""}`}
-                                        </small>
-                                    </div>
-                                    <button className="icon-btn" aria-label={`Remove ${item.fileName}`} onClick={() => remove(item.key)} disabled={uploading}>
-                                        <CloseIcon />
-                                    </button>
-                                </li>
-                            );
-                        })}
-                    </ul>
-                </>
+                <ul data-testid="upload-list" className="m-0 mt-3 grid min-h-0 flex-1 list-none content-start overflow-y-auto border-t border-line p-0 [scrollbar-gutter:stable]">
+                    {items.map((item) => {
+                        const result = plan.get(item.key);
+                        const duplicate = result?.duplicateOf;
+                        const renamed = result && !duplicate && item.name.trim() && result.finalName !== item.name.trim();
+                        const skipped = Boolean(item.error || duplicate || overflow.has(item.key));
+                        return (
+                            <li key={item.key} data-testid="upload-row" className={cn(
+                                "grid grid-cols-[40px_minmax(0,1fr)_36px] items-start gap-2.5 border-b border-line/65 px-1.5 py-2 pl-1 hover:bg-surface-2",
+                                skipped && "opacity-60",
+                            )}>
+                                {item.art ? <Thumb art={item.art} /> : <span className="block size-10 shrink-0 rounded-chip border border-line bg-surface-2" aria-hidden="true" />}
+                                <div className="grid min-w-0 flex-1 gap-1">
+                                    {item.art && !duplicate ? (
+                                        <input
+                                            className="min-h-[34px] w-full rounded-ctl border border-line bg-surface-2 px-2 py-1.5 text-base text-ink outline-none focus:border-transparent focus:outline-2 focus:-outline-offset-1 focus:outline-focus"
+                                            value={item.name}
+                                            onChange={(e) => rename(item.key, e.target.value)}
+                                            maxLength={MAX_NAME_LENGTH}
+                                            placeholder="Name"
+                                            aria-label={`Name for ${item.fileName}`}
+                                            aria-invalid={!item.name.trim() || undefined}
+                                            aria-describedby={!item.name.trim() ? `upload-note-${item.key}` : undefined}
+                                        />
+                                    ) : (
+                                        <strong className="truncate text-xs font-semibold">{item.fileName}</strong>
+                                    )}
+                                    <small id={`upload-note-${item.key}`} className={cn("truncate text-[11px] text-faint", skipped && "text-danger-on-soft")}>
+                                        {!item.name.trim() && item.art && !duplicate && !item.error
+                                            ? "A name is required"
+                                            : item.error
+                                            ? item.error
+                                            : duplicate
+                                                ? `Already on the board as "${duplicate}"`
+                                                : noSpace.has(item.key)
+                                                    ? "No space on the board"
+                                                    : overflow.has(item.key)
+                                                    ? "Board is full"
+                                                    : `${item.size === null ? `${item.art.width} × ${item.art.height}` : formatSize(item.size)}${renamed ? ` · added as "${result.finalName}"` : ""}${toAddKeys.has(item.key) ? ` · ${formatMemory(artSteadyBytes(item.art))}` : ""}`}
+                                    </small>
+                                </div>
+                                <Button
+                                    type="button" variant="ghost" size="icon-lg"
+                                    className="mt-0.5 size-11 sm:size-9"
+                                    aria-label={`Remove ${item.fileName}`} onClick={() => remove(item.key)} disabled={uploading}
+                                >
+                                    <X className="size-4" />
+                                </Button>
+                            </li>
+                        );
+                    })}
+                </ul>
             )}
 
             {(items.length > 0 || error) && (
-                <div className="upload-footzone">
-                    {error && <p className="error upload-error" role="alert">{error}</p>}
+                <div data-testid="upload-footzone" className="mt-3 shrink-0 border-t border-line pt-2.5">
+                    {error && <ErrorText className="mt-0 mb-2.5">{error}</ErrorText>}
                     {items.length > 0 && toAdd.length > 0 && (
-                        <div className="upload-memory">
+                        <div data-testid="upload-memory" className="mt-0.5 [&_.memory]:border-b-0 [&_.memory]:pb-0">
                             <MemoryMeter memory={projected} label="Memory after import" />
                             {memoryOver && (
-                                <p className="error upload-memory-warning" role="alert">
+                                <ErrorText className="upload-memory-warning mt-2.5">
                                     Adding these would use {formatMemory(projected.usedBytes)} of the {formatMemory(projected.limit)} limit — {formatMemory(projected.overBytes)} over. Remove some arts to continue.
-                                </p>
+                                </ErrorText>
                             )}
                         </div>
                     )}
                     {noSpace.size > 0 && !toAdd.length && (
-                        <p className="error upload-memory-warning" role="alert">
+                        <ErrorText className="upload-memory-warning mt-2.5">
                             There is no free space on the board for these arts. Remove some arts, or shrink arts in the free layout to make room.
-                        </p>
+                        </ErrorText>
                     )}
                     {items.length > 0 && (
-                        <div className="upload-foot">
-                            <p className="upload-summary" role="status">{summary}</p>
-                            <div className="upload-actions">
-                                <button className="btn danger quiet" onClick={() => setItems([])} disabled={uploading}>Clear list</button>
-                                <button className="btn primary" aria-label={`Add ${toAdd.length}`} onClick={handleUpload} disabled={uploading || !toAdd.length || unnamed || memoryOver}>
-                                    {uploading ? <span className="spinner" aria-hidden="true" /> : `Add ${toAdd.length}`}
-                                </button>
+                        <div className="mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-2">
+                            <p className="m-0 min-w-0 flex-1 basis-36 text-[11px] text-muted" role="status">{summary}</p>
+                            <div className="ml-auto flex items-center gap-1.5">
+                                <Button type="button" variant="ghost" className="text-danger-on-soft hover:bg-danger-soft hover:text-danger-on-soft" onClick={() => setItems([])} disabled={uploading}>Clear list</Button>
+                                <Button type="button" variant="default" data-testid="upload-add" aria-label={`Add ${toAdd.length}`} onClick={handleUpload} disabled={uploading || !toAdd.length || unnamed || memoryOver}>
+                                    {uploading ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : `Add ${toAdd.length}`}
+                                </Button>
                             </div>
                         </div>
                     )}

@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
+import { Download, Upload } from "lucide-react";
 import { useDialog } from "../hooks/useBackLayer.js";
 import { readBoardFile } from "../services/boardFile.js";
-import { CloseIcon, DownloadIcon, UploadIcon } from "./Icons.jsx";
+import { ErrorText, ModalBackdrop, ModalCard, ModalClose, ModalTitle } from "./ui/modal.jsx";
 
 // Lets the user save the whole board as a JSON file, or open one to pick arts from it.
 // `onExport()` performs the download itself (export gathers snapped templates
@@ -30,17 +31,22 @@ export default function DataModal({ onClose, onExport, onImport }) {
     }
   }
 
-  return (
-    <div className="modal-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={dialogRef} tabIndex={-1} className="modal modal-small" role="dialog" aria-modal="true" aria-labelledby="data-dialog-title">
-        <h2 className="modal-title" id="data-dialog-title">Export or import</h2>
+  const tileClass = "grid justify-items-center gap-2 rounded-ctl border border-line bg-surface-2 px-3 py-4 text-xs font-semibold text-ink transition-colors hover:border-line-strong hover:bg-surface-3 active:translate-y-px";
 
-        {/* The actions and the error line stay OUTSIDE .modal-scroll: pressable controls inside a
-            scroll region overflow it by exactly their press travel (scrollbar flash on press).
-            Nothing here ever needs scrolling — the scroll region wraps nothing. */}
-        <div className="data-actions">
-          <button className="tile-btn" onClick={handleExport}><DownloadIcon /><span>Export</span></button>
-          <button className="tile-btn" onClick={() => fileInputRef.current?.click()}><UploadIcon /><span>Import</span></button>
+  return (
+    <ModalBackdrop onClose={onClose}>
+      <ModalCard dialogRef={dialogRef} className="w-[min(100%,380px)]" role="dialog" aria-modal="true" aria-labelledby="data-dialog-title">
+        <ModalTitle id="data-dialog-title">Export or import</ModalTitle>
+
+        <div className="grid grid-cols-2 gap-2">
+          <button type="button" className={tileClass} onClick={handleExport}>
+            <Download className="size-5 text-muted" />
+            <span>Export</span>
+          </button>
+          <button type="button" className={tileClass} onClick={() => fileInputRef.current?.click()}>
+            <Upload className="size-5 text-muted" />
+            <span>Import</span>
+          </button>
         </div>
 
         <input
@@ -51,10 +57,10 @@ export default function DataModal({ onClose, onExport, onImport }) {
           hidden
         />
 
-        {error && <p className="error" role="alert">{error}</p>}
+        {error && <ErrorText>{error}</ErrorText>}
         {/* Last in DOM order (visually top-right, absolute): first Tab must reach Export/Import, not Close. */}
-        <button className="icon-btn modal-close" aria-label="Close" onClick={onClose}><CloseIcon /></button>
-      </div>
-    </div>
+        <ModalClose onClose={onClose} />
+      </ModalCard>
+    </ModalBackdrop>
   );
 }

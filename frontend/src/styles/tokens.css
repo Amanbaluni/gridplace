@@ -24,37 +24,40 @@
 
 /* ---------- design tokens: the semantic contract ---------- */
 /* This file holds the contract names, base element rules and the :root fallback. The fallback is the
-   atelier-light block, duplicated hex-for-hex from themes.css so the board paints correctly before
+   retro-light block, duplicated hex-for-hex from themes.css so the board paints correctly before
    (and without) any [data-theme] block — the one allowed second home for theme hexes. tests/security.mjs
    allows hex only here and in themes.css. Component stylesheets use these tokens and nothing else. */
 :root {
   color-scheme: light;
-  --bg: #faf6ef; --board: #f3ede0; --surface: #fffdf8; --surface-2: #f6efe2;
+  --bg: #fffcf0; --board: #efe9ff; --surface: #ffffff; --surface-2: #f3efff;
   --surface-3: color-mix(in srgb, var(--surface-2) 78%, var(--ink) 22%);
-  --ink: #1e2420; --muted: #4f5a52; --faint: #68736a;
-  --line: #d3c4a6; --line-strong: #a8946f;
-  --accent: #14634d; --accent-hi: #0d4a39; --accent-ink: #fffdf8; --accent-soft: #ddefe4;
-  --accent-on-soft: #14634d; --accent-on-soft-hi: #0d4a39;
-  --changed: #b80f66; --changed-soft: #fbe0ee;
-  --danger: #a62b1f; --danger-soft: #f8e4de;
-  --warn: #9a6200; --warn-soft: #fbeecd;
-  --ok: #14634d; --ok-soft: #ddefe4;
-  --focus: #0d4a39; --changed-on-soft: #b80f66; --danger-on-soft: #a62b1f;
-  --warn-on-soft: #945e00; --ok-on-soft: #14634d;
-  --r-card: 14px; --r-sheet: 12px; --r-ctl: 10px; --r-pill: 999px; --r-chip: min(var(--r-ctl), 4px);
-  --shadow: 0 18px 40px rgba(54, 44, 24, .18); --shadow-sm: 0 6px 18px rgba(54, 44, 24, .12);
+  --ink: #1e0f38; --muted: #5a4480; --faint: #6d579c;
+  --line: #d9c8f2; --line-strong: #c2185b;
+  --accent: #c2185b; --accent-hi: #d81b60; --accent-ink: #ffffff; --accent-soft: #fde3ee;
+  --accent-on-soft: #c2185b; --accent-on-soft-hi: #9c1248;
+  --changed: #007a85; --changed-soft: #d6fbff;
+  --danger: #c62828; --danger-soft: #fde7e7;
+  --warn: #755c00; --warn-soft: #fff3c4;
+  --ok: #006e3a; --ok-soft: #dcf7e9;
+  --focus: #d81b60; --changed-on-soft: #007a85; --danger-on-soft: #c62828;
+  --warn-on-soft: #755c00; --ok-on-soft: #006e3a;
+  --r-card: 0px; --r-sheet: 0px; --r-ctl: 0px; --r-pill: 0px; --r-chip: 0;
+  --shadow: 4px 4px 0 rgba(194, 24, 91, .35), 0 0 18px rgba(194, 24, 91, .14); --shadow-sm: 3px 3px 0 rgba(194, 24, 91, .28);
   --shadow-hover: inset 0 0 0 1px color-mix(in srgb, var(--ink) 55%, transparent);
-  --shadow-drag: 0 calc(8px / var(--z, 1)) calc(24px / var(--z, 1)) rgba(54, 44, 24, .35);
-  --bevel: inset 0 -2px 0 rgba(0, 0, 0, 0.16);
-  --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-display: Georgia, "Iowan Old Style", "Times New Roman", serif;
-  --font-mono: ui-monospace, Consolas, monospace;
-  --board-line: #e9dfcd; --crt-line: transparent; --crt-op: 0; --ruler-op: 0; --outline-w: 2px;
-  --m-press: 80ms; --m-hover: 120ms; --m-dock: 180ms; --m-panel: 200ms; --m-dialog: 160ms;
+  --shadow-drag: 4px 4px 0 var(--line-strong);
+  --bevel: none;
+  --font: "VT323", monospace;
+  --font-display: "Press Start 2P", monospace;
+  --font-mono: "VT323", monospace;
+  --board-line: rgba(30, 15, 56, .08); --crt-line: rgba(30, 15, 56, .10); --crt-op: 1; --ruler-op: 0; --outline-w: 2px;
+  --m-press: 60ms; --m-hover: 100ms; --m-dock: 160ms; --m-panel: 180ms; --m-dialog: 160ms;
   --m-pause: 300ms; --m-slow: 700ms; --dur: var(--m-hover);
-  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease: steps(3, end);
 }
 
+/* Base rules live in @layer base so Tailwind utilities (utilities layer) win
+   over them — unlayered CSS would beat every utility regardless of specificity. */
+@layer base {
 html, body {
   margin: 0; overscroll-behavior: none; -webkit-text-size-adjust: 100%;
   background: var(--bg); color: var(--ink); font-family: var(--font); -webkit-font-smoothing: antialiased;
@@ -89,7 +92,7 @@ button { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent
   .handle.is-holding .handle-bar i { transition-duration: 550ms !important; }
   /* Loading is information, not decoration: the spinner keeps turning and a loading tile keeps a
      still tint, but the full-tile sweep (a repeating gradient across every loading art) is not run. */
-  .spinner { animation-duration: 0.7s !important; animation-iteration-count: infinite !important; }
+  .animate-spin { animation-duration: 0.7s !important; animation-iteration-count: infinite !important; }
   .art-tile.loading::after {
     animation: none !important;
     /* !important so no per-theme loading treatment in themes.css (higher specificity) can put the
@@ -97,3 +100,4 @@ button { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent
     background: color-mix(in srgb, var(--ink) 7%, transparent) !important;
   }
 }
+} /* end @layer base */

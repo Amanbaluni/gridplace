@@ -1,5 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
+import { fileURLToPath } from 'node:url';
 import { buildTileBundle, fetchTilePng, UpstreamError } from './worker/src/bundle.js';
 import { parseUint, validateArtRect, validateTileCoord } from './worker/src/validate.js';
 
@@ -53,5 +55,8 @@ function statsDevMiddleware() {
 
 // Frontend only: the board lives in the browser and the art is fetched straight from wplace.
 export default defineConfig({
-    plugins: [react(), statsDevMiddleware()],
+    plugins: [react(), tailwindcss(), statsDevMiddleware()],
+    resolve: {
+        alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
+    },
 });

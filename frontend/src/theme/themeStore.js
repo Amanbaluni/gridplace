@@ -2,9 +2,9 @@
 // Pure helpers (parsePref/resolveMode) are Node-testable like board/model/memory.js;
 // the storage + subscription core mirrors the save-state store in services/persistence.js.
 
-export const THEMES = ["atelier", "drafting", "pixel", "swiss", "retro"];
+export const THEMES = ["retro"];
 export const MODES = ["auto", "light", "dark"];
-export const DEFAULT_PREF = { theme: "atelier", mode: "auto" };
+export const DEFAULT_PREF = { theme: "retro", mode: "auto" };
 const THEME_STORAGE_KEY = "gridplace-theme";
 
 // Validates a stored preference field by field: an unknown theme falls back to the default

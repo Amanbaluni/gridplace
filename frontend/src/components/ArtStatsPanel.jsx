@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { RefreshCw, X } from "lucide-react";
 import useArtStats from "../hooks/useArtStats.js";
 import { useBackLayer } from "../hooks/useBackLayer.js";
 import { paletteHex, paletteName } from "../board/model/wplacePalette.js";
 import { artCenterLatLng } from "../board/model/location.js";
-import { CloseIcon, RefreshIcon, WplaceIcon } from "./Icons.jsx";
+import WplaceLogo from "./WplaceLogo.jsx";
+import { Button } from "./ui/button.jsx";
+import { cn } from "../lib/utils.js";
 
 const fmt = (n) => (n ?? 0).toLocaleString();
 
@@ -59,123 +62,142 @@ export default function ArtStatsPanel({ art, onClose }) {
     if (file) void chooseFile(file);
   };
 
+  const noteClass = "rounded-sheet border border-line bg-surface-2 px-3 py-2.5";
+  const barTrack = "overflow-hidden rounded-pill bg-surface-3";
+
   return (
-    <section ref={sectionRef} className="art-stats" role="dialog" aria-modal="false" aria-label={`${art.name} statistics`}>
-      <div className="art-stats-head">
-        <div className="art-stats-title">
-          <h2>{art.name}</h2>
-          <small>
+    <section
+      ref={sectionRef}
+      role="dialog"
+      aria-modal="false"
+      aria-label={`${art.name} statistics`}
+      className="crt-sheet art-stats fixed top-[calc(64px+env(safe-area-inset-top))] right-[max(10px,env(safe-area-inset-right))] z-[70] flex max-h-[calc(100dvh-76px)] w-[min(400px,calc(100vw-20px))] flex-col gap-2.5 overflow-x-hidden overflow-y-auto rounded-card border border-line-strong bg-surface p-3.5 text-ink shadow-panel max-sm:right-2.5 max-sm:left-2.5 max-sm:w-auto max-sm:max-h-[calc(100dvh-84px)]"
+    >
+      <div className="flex items-start justify-between gap-2.5">
+        <div className="min-w-0">
+          <h2 className="m-0 text-xl break-words">{art.name}</h2>
+          <small className="text-sm whitespace-nowrap text-muted">
             {art.width} × {art.height}
             {result ? ` · ${fmt(result.targetPixels)} pixels` : ""}
           </small>
         </div>
-        <div className="art-stats-head-actions">
-          <button
-            type="button"
-            className="icon-btn art-stats-refresh"
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Button
+            type="button" variant="ghost" size="icon"
             aria-label="Refresh statistics"
             title="Refresh statistics"
             onClick={refresh}
             disabled={busy || !result}
           >
-            <RefreshIcon />
-          </button>
-          <button type="button" className="icon-btn" aria-label="Close statistics" onClick={onClose}>
-            <CloseIcon />
-          </button>
+            <RefreshCw className="size-4" />
+          </Button>
+          <Button type="button" variant="ghost" size="icon" aria-label="Close statistics" onClick={onClose}>
+            <X className="size-4" />
+          </Button>
         </div>
       </div>
 
       <input ref={fileRef} type="file" accept=".wplace" onChange={onFile} hidden />
 
       {status === "needs-template" && (
-        <div className="art-stats-note">
-          <p>Choose this art’s .wplace template file once, and its colours will be remembered on this device for every future check.</p>
-          <button type="button" className="btn" onClick={pickFile}>Choose template file</button>
+        <div className={noteClass}>
+          <p className="mt-0 mb-2 text-sm">Choose this art’s .wplace template file once, and its colours will be remembered on this device for every future check.</p>
+          <Button type="button" variant="outline" onClick={pickFile}>Choose template file</Button>
         </div>
       )}
 
       {status === "stale" && (
-        <div className="art-stats-note">
-          <p>This template was captured with an older method. Re-drop its .wplace file to update it, or keep using the previous capture.</p>
-          <div className="art-stats-actions">
-            <button type="button" className="btn" onClick={pickFile}>Choose updated template</button>
-            <button type="button" className="btn danger quiet" onClick={useStale}>Use previous anyway</button>
+        <div className={noteClass}>
+          <p className="mt-0 mb-2 text-sm">This template was captured with an older method. Re-drop its .wplace file to update it, or keep using the previous capture.</p>
+          <div className="flex flex-wrap gap-1.5">
+            <Button type="button" variant="outline" onClick={pickFile}>Choose updated template</Button>
+            <Button type="button" variant="ghost" className="text-danger-on-soft hover:bg-danger-soft hover:text-danger-on-soft" onClick={useStale}>Use previous anyway</Button>
           </div>
         </div>
       )}
 
       {status === "error" && (
-        <div className="art-stats-error" role="alert">
-          <p>{error}</p>
-          <div className="art-stats-actions">
-            <button type="button" className="btn" onClick={() => (hasRecord ? refresh() : pickFile())}>Retry</button>
+        <div className="rounded-sheet border border-line-strong bg-surface-2 px-3 py-2.5" role="alert">
+          <p className="mt-0 mb-2 text-sm">{error}</p>
+          <div className="flex flex-wrap gap-1.5">
+            <Button type="button" variant="outline" onClick={() => (hasRecord ? refresh() : pickFile())}>Retry</Button>
           </div>
         </div>
       )}
 
       {busy && (
-        <div className="art-stats-progress">
+        <div>
           {(manualBusy || progress?.phase === "snapping") && (
-            <div className="art-stats-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progressPct ?? undefined}>
-              <span ref={(el) => { el?.style.setProperty("--pct", `${progressPct ?? 0}%`); }} />
+            <div className={cn(barTrack, "mb-1.5 h-2")} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progressPct ?? undefined}>
+              <span
+                className="block h-full rounded-pill bg-accent"
+                ref={(el) => { el?.style.setProperty("width", `${progressPct ?? 0}%`); }}
+              />
             </div>
           )}
-          <small>{progress?.phase === "snapping" ? "Matching template colours…" : "Counting pixels…"}</small>
+          <small className="text-sm text-muted">{progress?.phase === "snapping" ? "Matching template colours…" : "Counting pixels…"}</small>
         </div>
       )}
 
       {result && status !== "needs-template" && status !== "stale" && (
-        <div className="art-stats-body" aria-live="polite">
-          <div className="art-stats-percentrow">
-            <div className="art-stats-percent">
-              <span className="art-stats-percent-num">{result.percent.toFixed(1)}%</span>{" "}
-              <span className="art-stats-percent-word">complete</span>
+        <div aria-live="polite">
+          <div className="flex items-baseline justify-between gap-2">
+            <div className="leading-none text-ok">
+              <span className="text-[28px] font-extrabold tabular-nums">{result.percent.toFixed(1)}%</span>{" "}
+              <span className="ml-1 text-lg font-bold">complete</span>
             </div>
             {updatedAt && (
-              <small className="art-stats-updated">
+              <small className="text-sm whitespace-nowrap text-faint">
                 Updated {new Date(updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
               </small>
             )}
           </div>
-          <div className="art-stats-bar art-stats-bar--main art-stats-segments" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(result.percent)} aria-label={`${result.percent.toFixed(1)} percent complete`}>
-            <span className="seg-ok" ref={(el) => { el?.style.setProperty("--pct", `${result.percent}%`); }} />
-            <span className="seg-danger" ref={(el) => { el?.style.setProperty("--pct", `${result.targetPixels ? (result.incorrect / result.targetPixels) * 100 : 0}%`); }} />
-            <span className="seg-muted" ref={(el) => { el?.style.setProperty("--pct", `${result.targetPixels ? (result.unpainted / result.targetPixels) * 100 : 0}%`); }} />
+          <div
+            className={cn(barTrack, "mt-2.5 mb-2.5 flex h-3")}
+            role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(result.percent)} aria-label={`${result.percent.toFixed(1)} percent complete`}
+          >
+            <span className="block h-full bg-ok" ref={(el) => { el?.style.setProperty("width", `${result.percent}%`); }} />
+            <span className="block h-full bg-danger" ref={(el) => { el?.style.setProperty("width", `${result.targetPixels ? (result.incorrect / result.targetPixels) * 100 : 0}%`); }} />
+            <span className="block h-full bg-muted" ref={(el) => { el?.style.setProperty("width", `${result.targetPixels ? (result.unpainted / result.targetPixels) * 100 : 0}%`); }} />
           </div>
-          <dl className="art-stats-counts">
-            <div className="is-ok"><dt>Completed</dt><dd>{fmt(result.completed)}</dd></div>
-            <div className="is-danger"><dt>Incorrect</dt><dd>{fmt(result.incorrect)}</dd></div>
-            <div className="is-muted"><dt>Unpainted</dt><dd>{fmt(result.unpainted)}</dd></div>
+          <dl className="mt-2.5 grid grid-cols-3 gap-2">
+            <div className="rounded-sheet border border-line px-1 py-1 text-center"><dt className="text-sm text-muted">Completed</dt><dd className="m-1 text-lg leading-tight font-bold whitespace-nowrap text-ok tabular-nums">{fmt(result.completed)}</dd></div>
+            <div className="rounded-sheet border border-line px-1 py-1 text-center"><dt className="text-sm text-muted">Incorrect</dt><dd className="m-1 text-lg leading-tight font-bold whitespace-nowrap text-danger tabular-nums">{fmt(result.incorrect)}</dd></div>
+            <div className="rounded-sheet border border-line px-1 py-1 text-center"><dt className="text-sm text-muted">Unpainted</dt><dd className="m-1 text-lg leading-tight font-bold whitespace-nowrap text-muted tabular-nums">{fmt(result.unpainted)}</dd></div>
           </dl>
-          <p className="art-stats-mapline">
-            <a className="art-stats-maplink" href={mapHref} target="_blank" rel="noreferrer">
-              <WplaceIcon className="ic art-stats-wplace-ic" />
+          <p className="mt-3 mb-0 text-sm">
+            <a className="inline-flex items-center gap-1.5 text-accent hover:underline" href={mapHref} target="_blank" rel="noreferrer">
+              <WplaceLogo className="size-[15px] shrink-0 object-contain [image-rendering:pixelated]" />
               View on wplace ↗
             </a>
           </p>
-          <div className="art-stats-divider" aria-hidden="true" />
-          <div className="art-stats-colors-tools">
-            <label className="art-stats-toggle">
-              <input type="checkbox" checked={hideFinished} onChange={(e) => setHideFinished(e.target.checked)} />
+          <div className="mt-4 mb-2 border-t-2 border-line-strong" aria-hidden="true" />
+          <div className="mb-1 flex justify-end">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-sm text-muted">
+              <input className="size-4 accent-accent" type="checkbox" checked={hideFinished} onChange={(e) => setHideFinished(e.target.checked)} />
               Hide finished
             </label>
           </div>
-          <table className="art-stats-table">
-            <thead><tr><th scope="col">Colour</th><th scope="col">Hex</th><th scope="col">Total</th><th scope="col">Remaining</th></tr></thead>
+          <table className="w-full border-collapse text-sm">
+            <thead><tr>
+              <th scope="col" className="border-b border-line px-1.5 py-1.5 text-left">Colour</th>
+              <th scope="col" className="border-b border-line px-1.5 py-1.5 text-right">Hex</th>
+              <th scope="col" className="border-b border-line px-1.5 py-1.5 text-right">Total</th>
+              <th scope="col" className="border-b border-line px-1.5 py-1.5 text-right">Remaining</th>
+            </tr></thead>
             <tbody>
               {colorRows.map((row) => (
                 <tr key={row.id}>
-                  <td>
+                  <td className="border-b border-line px-1.5 py-1.5 whitespace-nowrap">
                     <span
-                      className="art-stats-swatch"
+                      className="mr-[7px] inline-block size-3.5 align-[-2px] rounded border border-line-strong bg-[var(--swatch,transparent)]"
                       ref={(el) => { el?.style.setProperty("--swatch", paletteHex(row.id) ?? "transparent"); }}
                     />
                     {paletteName(row.id)}
                   </td>
-                  <td className="art-stats-hex">{paletteHex(row.id)}</td>
-                  <td>{fmt(row.needed)}</td>
-                  <td>{fmt(row.remaining)}</td>
+                  <td className="border-b border-line px-1.5 py-1.5 text-right font-mono text-faint tabular-nums">{paletteHex(row.id)}</td>
+                  <td className="border-b border-line px-1.5 py-1.5 text-right whitespace-nowrap text-faint tabular-nums">{fmt(row.needed)}</td>
+                  <td className="border-b border-line px-1.5 py-1.5 text-right whitespace-nowrap text-faint tabular-nums">{fmt(row.remaining)}</td>
                 </tr>
               ))}
             </tbody>

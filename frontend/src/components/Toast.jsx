@@ -5,7 +5,7 @@ import StatusPlate from "./StatusPlate.jsx";
 export default function Toast({ toast }) {
   if (!toast) return null;
   return (
-    <StatusPlate key={toast.n} className="toast" role="presentation" single>
+    <StatusPlate key={toast.n} className="toast w-auto max-w-full justify-self-center" role="presentation" single>
       {toast.text}
     </StatusPlate>
   );

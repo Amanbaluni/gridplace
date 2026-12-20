@@ -6,7 +6,12 @@ import { gzipSync } from "node:zlib";
 
 const assetsDir = new URL("../dist/assets/", import.meta.url);
 const BUDGETS = [
-  { pattern: /^index-.*\.js$/, gzLimit: 140 * 1024, label: "main JS" },
+  // 140 -> 160 KiB (UI overhaul Phase 2): the new shell imports a Lucide icon
+  // set (named imports, tree-shaken; measured 136.5 KiB gzip at that point vs
+  // 121.6 KiB pre-shell). Headroom is for the registry palette/dialog/context
+  // components in later phases; CSS simultaneously dropped 20.1 -> 15.6 KiB by
+  // the retro-only themes.css trim. Re-measure at cutover (plan §9 Phase 6).
+  { pattern: /^index-.*\.js$/, gzLimit: 160 * 1024, label: "main JS" },
   { pattern: /^index-.*\.css$/, gzLimit: 25 * 1024, label: "main CSS" },
   // Lazy stats chunks (ArtStatsPanel + its snap/compute services, loaded on
   // first Stats press only): budgeted as a summed total so shared lazy chunks

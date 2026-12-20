@@ -30,7 +30,7 @@ export function useToolsFocus({ toolsOpen, toolsShown, isPanelOpen, handleBtnRef
       // keyboard moving to the board, and Tab-out to <body> is handled by the Tab flag below.
       if (t === document.body || t === document.documentElement) return;
       if (t.closest(".tools-panel, .handle")) return;
-      if (t.closest(".modal-backdrop, .panel")) return;
+      if (t.closest(".modal-backdrop, [data-testid='my-arts-panel']")) return;
       closeTools();
     };
     // Tabbing past the last control hands focus to the browser chrome (no focusin fires), so
@@ -51,7 +51,7 @@ export function useToolsFocus({ toolsOpen, toolsShown, isPanelOpen, handleBtnRef
       tabbedOut = false;
       requestAnimationFrame(() => {
         const a = document.activeElement;
-        if (a instanceof Element && !a.closest(".tools-panel, .handle, .modal-backdrop, .panel")) closeTools();
+        if (a instanceof Element && !a.closest(".tools-panel, .handle, .modal-backdrop, [data-testid='my-arts-panel']")) closeTools();
       });
     };
     document.addEventListener("focusin", onFocusIn);

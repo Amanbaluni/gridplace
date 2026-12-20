@@ -2,6 +2,7 @@ import Toast from "./Toast.jsx";
 import UndoPrompt from "./UndoPrompt.jsx";
 import NoticeBar from "./NoticeBar.jsx";
 import StatusPlate from "./StatusPlate.jsx";
+import { Button } from "./ui/button.jsx";
 
 // The one place the app talks to you. Everything that used to float independently (a failed save, the
 // expiry warning, the undo question, a passing toast, the name of the art you moved to) shares this
@@ -40,8 +41,8 @@ export default function StatusRail({
         tone="danger"
         actions={(
           <>
-            {save.pending && <button className="btn" onClick={onRetry}>Retry</button>}
-            <button className="btn primary" onClick={onExport}>Export</button>
+            {save.pending && <Button type="button" variant="outline" size="sm" onClick={onRetry}>Retry</Button>}
+            <Button type="button" variant="default" size="sm" onClick={onExport}>Export</Button>
           </>
         )}
       >
@@ -54,8 +55,8 @@ export default function StatusRail({
         tone="warn"
         actions={(
           <>
-            <button className="btn quiet" aria-label="Dismiss expiry warning" onClick={onDismissExpiry}>Dismiss</button>
-            <button className="btn primary" onClick={onExport}>Export</button>
+            <Button type="button" variant="ghost" size="sm" aria-label="Dismiss expiry warning" onClick={onDismissExpiry}>Dismiss</Button>
+            <Button type="button" variant="default" size="sm" onClick={onExport}>Export</Button>
           </>
         )}
       >
@@ -71,14 +72,14 @@ export default function StatusRail({
     statusText = toast.text;
   } else if (nameFlash) {
     // `n` changes with every flash, so saying the same name twice replays the entrance.
-    content = <StatusPlate key={nameFlash.n} className="name-flash on" role="presentation" single>{nameFlash.text}</StatusPlate>;
+    content = <StatusPlate key={nameFlash.n} className="name-flash w-auto max-w-full justify-self-center" role="presentation" single>{nameFlash.text}</StatusPlate>;
     statusText = nameFlash.text;
   }
 
   return (
-    <div className="status-rail">
-      <div className="visually-hidden" role="alert">{saveText}</div>
-      <div className="visually-hidden" role="status">{statusText}</div>
+    <div className="status-rail grid w-full max-w-[470px] grid-cols-[minmax(0,1fr)] justify-items-stretch">
+      <div className="sr-only" role="alert">{saveText}</div>
+      <div className="sr-only" role="status">{statusText}</div>
       {content}
     </div>
   );

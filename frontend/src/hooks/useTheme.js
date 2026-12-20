@@ -64,6 +64,7 @@ export function useTheme() {
     modeSetting: pref.mode,
     resolvedMode: resolveMode(pref.mode, systemDark),
     setTheme: (theme) => setPref({ theme }),
+    setModeSetting: (mode) => setPref({ mode }),
     cycleTheme: () => setPref({ theme: nextTheme(pref.theme) }),
     cycleMode: () => setPref({ mode: nextModeSetting(pref.mode) }),
   };
