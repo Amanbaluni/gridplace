@@ -1,11 +1,12 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDownAZ, Clock, Layers, Ruler, Trash2, Undo2, X } from "lucide-react";
+import { ArrowDownAZ, Clock, Layers, Plus, Ruler, Trash2 } from "lucide-react";
 import { enqueue } from "../utils/workQueue.js";
 import { getThumbSource } from "../utils/thumbSource.js";
 import { captureThumb } from "../utils/thumbCapture.js";
-import { boardMemory } from "../board/model/memory.js";
-import MemoryMeter from "./MemoryMeter.jsx";
+
 import { Button } from "./ui/button.jsx";
+import { ModalBackdrop, ModalCard, ModalClose, ModalScroll } from "./ui/modal.jsx";
+import { useDialog } from "../hooks/useBackLayer.js";
 import { cn } from "../lib/utils.js";
 
 const THUMB_RETRY_MS = 400;    // how often to look again while the art is still painting
@@ -94,7 +95,7 @@ function PanelThumb({ id, name, open }) {
       type="button"
       data-testid="panel-thumb"
       className={cn(
-        "relative block size-11 shrink-0 touch-manipulation overflow-hidden rounded-none border-0 bg-surface-2 p-0 sm:size-9",
+        "relative block size-11 shrink-0 touch-manipulation overflow-hidden rounded-[10px] border-0 bg-surface-2 p-0",
         ready ? "bg-none" : waiting ? THUMB_GRID_WARM : THUMB_GRID,
       )}
       aria-label={`Update thumbnail for ${name}`}
@@ -143,19 +144,19 @@ function sortDrawerArts(arts, key) {
   return decorated.map(({ art }) => art);
 }
 
-// One ruled row per art: a thumbnail, the name, one line of metadata, and the delete button. The
-// thumbnail updates itself from the board, so it is a button of its own beside the name
-// (never nested): clicking the name selects the art, clicking the picture refreshes it. Memoized:
-// the panel re-renders on unrelated board state, and a hundred rows must not follow it. Thumbs
-// (canvas + capture timers) mount only after the drawer has been opened once; before that the
-// row carries the same-sized placeholder box, so a never-opened drawer costs no canvases.
-const PanelRow = memo(function PanelRow({ art, selected, open, mountThumbs, onSelect, onDelete }) {
+// One row per art (prototype dialog rows): a 40px thumbnail, name + dimensions, an
+// accent progress bar + % when the art has a checked summary, and a trash button that
+// fades in on hover/focus (always visible on touch widths). The thumbnail updates itself
+// from the board, so it is a button of its own beside the name (never nested): clicking
+// the name selects the art, clicking the picture refreshes it.
+const PanelRow = memo(function PanelRow({ art, selected, summary, onSelect, onDelete }) {
+  const pct = summary ? Math.round(summary.percent ?? (summary.targetPixels ? (summary.completed / summary.targetPixels) * 100 : 0)) : null;
   return (
     <li className={cn(
-      "flex min-h-[52px] items-center gap-2.5 border-b border-line/65 py-1.5 pr-2 pl-3",
+      "art-row group flex min-h-[52px] items-center gap-3 rounded-[12px] px-2.5 py-2 transition-[background-color,transform] duration-150 hover:translate-x-[2px]",
       selected ? "bg-accent-soft" : "hover:bg-surface-2",
     )}>
-      {mountThumbs ? <PanelThumb id={art._id} name={art.name} open={open} /> : <span className={cn("block size-11 shrink-0 bg-surface-2 sm:size-9", THUMB_GRID)} aria-hidden="true" />}
+      <PanelThumb id={art._id} name={art.name} open />
       <button
         type="button"
         data-testid="art-row-name"
@@ -164,13 +165,24 @@ const PanelRow = memo(function PanelRow({ art, selected, open, mountThumbs, onSe
         onClick={() => onSelect(art._id)}
       >
         <span className="grid min-w-0 gap-px">
-          <span className="truncate text-xs font-semibold text-ink">{art.name}</span>
-          <span className="text-[10px] text-faint tabular-nums">{art.width} × {art.height} px</span>
+          <span className="truncate text-[13.5px] font-semibold text-ink">{art.name}</span>
+          <span className="font-mono text-[11px] text-muted tabular-nums">{art.width} × {art.height} px</span>
         </span>
       </button>
+      {pct !== null && (
+        <span className="row-progress hidden shrink-0 items-center gap-2 sm:flex" aria-hidden="true">
+          <span className="bar block h-[5px] w-[112px] overflow-hidden rounded-full bg-surface-3">
+            <span
+              className="block h-full rounded-full bg-accent"
+              ref={(el) => { el?.style.setProperty("width", `${Math.min(100, Math.max(0, pct))}%`); }}
+            />
+          </span>
+          <span className="font-mono text-[11px] text-ink-2 tabular-nums">{pct}%</span>
+        </span>
+      )}
       <Button
-        type="button" variant="ghost" size="icon-lg"
-        className="size-11 shrink-0 text-danger-on-soft hover:bg-danger-soft hover:text-danger-on-soft sm:size-9"
+        type="button" variant="ghost" size="icon-sm"
+        className="row-del shrink-0 text-muted transition hover:bg-danger-soft hover:text-danger-on-soft sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
         aria-label={`Delete ${art.name}`} onClick={() => onDelete(art)}
       >
         <Trash2 className="size-4" />
@@ -179,113 +191,86 @@ const PanelRow = memo(function PanelRow({ art, selected, open, mountThumbs, onSe
   );
 });
 
-export default function MyArtsPanel({ open, arts, selectedId, savedAt, undoNote, onUndo, onSelect, onDelete, onDeleteAll, onClose }) {
-  const asideRef = useRef(null);
-  // Opening moves focus to the drawer's first art row (the panel's main
-  // options), falling back to its first button when there are no arts;
-  // closing returns focus via BoardPage's returnFocusToTools to the Arts button.
-  useEffect(() => {
-    if (!open) return undefined;
-    const el = asideRef.current;
-    const target = el?.querySelector('[data-testid="art-row-name"]:not(:disabled)') ?? el?.querySelector("button:not(:disabled)");
-    if (!target) return undefined;
-    // At the slide-in's first frame the sheet is still translated offscreen
-    // and Chromium/WebKit silently refuse the focus. Focus on transitionend
-    // (deterministic, load-independent), with a fallback timer in case the
-    // transition never runs (reduced motion / no-op).
-    let timer = 0;
-    const tryFocus = () => {
-      target.focus({ preventScroll: true });
-      if (document.activeElement === target) {
-        el?.removeEventListener("transitionend", onEnd);
-        clearTimeout(timer);
-      }
-    };
-    const onEnd = (e) => { if (e.propertyName === "transform") tryFocus(); };
-    target.focus({ preventScroll: true });
-    if (document.activeElement !== target) {
-      el?.addEventListener("transitionend", onEnd);
-      timer = window.setTimeout(tryFocus, 350);
-    }
-    return () => {
-      el?.removeEventListener("transitionend", onEnd);
-      clearTimeout(timer);
-    };
-  }, [open]);
+export default function MyArtsPanel(props) {
+  if (!props.open) return null;
+  return <MyArtsDialog {...props} />;
+}
+
+// My arts as a dialog (prototype): centred card, pinned head/foot, list scrolls.
+// Picking an art closes the dialog and zooms to it (BoardPage owns that pair);
+// Esc/Back/close returns focus via useDialog + BoardPage's arts-button rule.
+function MyArtsDialog({ arts, selectedId, savedAt, onSelect, onDelete, onDeleteAll, onClose, summaryForArt, onAdd }) {
+  const dialogRef = useDialog(onClose);
   const saved = savedLabel(savedAt);
-  const memory = useMemo(() => boardMemory(arts), [arts]);
-  // Once opened, thumbs stay mounted (capture pauses while shut). Adjusted during render — the
-  // documented derived-state pattern — rather than synced by an effect after first paint.
-  const [hasOpened, setHasOpened] = useState(false);
-  if (open && !hasOpened) setHasOpened(true);
-  const mountThumbs = hasOpened;
   const [drawerSort, setDrawerSort] = useState("name");
   const shownArts = useMemo(() => sortDrawerArts(arts, drawerSort), [arts, drawerSort]);
   const SortGlyph = DRAWER_SORT_ICONS[drawerSort] ?? ArrowDownAZ;
   const cycleDrawerSort = () => setDrawerSort((current) => DRAWER_SORTS[(DRAWER_SORTS.indexOf(current) + 1) % DRAWER_SORTS.length]);
-  const hasFoot = undoNote || arts.length > 0 || saved || memory;
+  const hasFoot = arts.length > 0 || saved;
   return (
-    <aside
-      ref={asideRef}
-      aria-hidden={!open}
-      inert={!open}
-      aria-label="My arts"
-      data-testid="my-arts-panel"
-      className={cn(
-        "crt-sheet fixed top-2.5 right-2.5 bottom-2.5 z-[60] flex w-[min(330px,calc(100vw-20px))] flex-col overflow-hidden rounded-card border border-line bg-surface text-ink shadow-panel transition-[transform,opacity,visibility] duration-200",
-        "max-sm:top-[calc(64px+env(safe-area-inset-top))] max-sm:right-1.5 max-sm:left-1.5 max-sm:bottom-auto max-sm:max-h-[calc(100dvh-var(--kb-inset,0px)-84px)] max-sm:w-auto max-sm:rounded-sheet",
-        open ? "visible translate-x-0 opacity-100" : "invisible translate-x-[calc(100%+20px)] opacity-0",
-      )}
-    >
-      <div className="flex h-[50px] shrink-0 items-center justify-between border-b border-line pr-2 pl-3.5">
-        <h2 className="m-0 inline-flex items-center gap-1.5 text-sm font-bold">
-          My arts
-          <span className="rounded-chip bg-accent-soft px-1.5 py-px text-[10px] font-bold text-accent-on-soft tabular-nums">{arts.length}</span>
-        </h2>
-        <Button type="button" variant="ghost" size="icon-sm" aria-label="Close" onClick={onClose}>
-          <X className="size-4" />
-        </Button>
-      </div>
-      {arts.length > 0 && (
-        <div className="flex shrink-0 items-center border-b border-line bg-surface-2 px-3 py-2">
-          <button
-            type="button"
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-ctl border border-line-strong bg-surface px-3 text-xs font-bold text-ink transition-colors hover:border-accent hover:bg-accent-soft hover:text-accent-on-soft-hi sm:min-h-8"
-            data-testid="drawer-sort"
-            aria-label={`Sort my arts: ${DRAWER_SORT_LABELS[drawerSort]}. Activate to change the order.`}
-            title="Sort my arts"
-            onClick={cycleDrawerSort}
-          >
-            <SortGlyph className="size-4" /><span>{DRAWER_SORT_LABELS[drawerSort]}</span>
-          </button>
-        </div>
-      )}
-      {arts.length === 0 ? (
-        <div className="grid flex-1 place-items-center text-faint" aria-hidden="true"><Layers className="size-9" /></div>
-      ) : (
-        <ul className="m-0 min-h-0 flex-1 list-none overflow-y-auto p-0 [scrollbar-gutter:stable]">
-          {shownArts.map((a) => (
-            <PanelRow key={a._id} art={a} selected={a._id === selectedId} open={open}
-              mountThumbs={mountThumbs} onSelect={onSelect} onDelete={onDelete} />
-          ))}
-        </ul>
-      )}
-      {hasFoot && (
-        <div className="grid shrink-0 gap-1.5 border-t border-line px-3 pt-2.5 pb-3">
-          {undoNote && (
-            <button type="button" className="flex min-h-11 w-full items-center gap-2 rounded-ctl border border-line bg-surface-2 px-2.5 text-left text-[12px] font-semibold text-accent-on-soft-hi transition-colors hover:border-line-strong hover:bg-surface-3 sm:min-h-8" onClick={onUndo}>
-              <Undo2 className="size-4 shrink-0" /><span className="min-w-0 flex-1 truncate opacity-80 line-through">{undoNote}</span>
-            </button>
-          )}
-          <MemoryMeter memory={memory} />
+    <ModalBackdrop onClose={onClose}>
+      <ModalCard
+        dialogRef={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="My arts"
+        data-testid="my-arts-panel"
+        className="w-[min(100%,560px)]"
+      >
+        <div className="flex items-start justify-between gap-3 pr-11">
+          <h2 className="m-0 inline-flex items-center gap-2 text-[18px] leading-[1.2] font-[650] tracking-[-0.018em]">
+            My arts
+            <span className="rounded-chip bg-accent-soft px-1.5 py-px font-mono text-[10px] font-bold text-accent-on-soft tabular-nums">{arts.length}</span>
+          </h2>
           {arts.length > 0 && (
-            <button type="button" className="flex min-h-11 w-full items-center justify-center gap-2 rounded-ctl border-0 bg-transparent text-[12px] font-semibold text-danger-on-soft transition-colors hover:bg-danger-soft sm:min-h-8" onClick={onDeleteAll}>
-              <Trash2 className="size-4" /><span>Delete all arts</span>
+            <button
+              type="button"
+              className="-mt-[7px] inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-ctl border border-line bg-surface px-3 text-xs font-semibold text-ink shadow-xs transition-colors hover:border-line-strong hover:bg-surface-2"
+              data-testid="drawer-sort"
+              aria-label={`Sort my arts: ${DRAWER_SORT_LABELS[drawerSort]}. Activate to change the order.`}
+              title="Sort my arts"
+              onClick={cycleDrawerSort}
+            >
+              <SortGlyph className="size-4" /><span>{DRAWER_SORT_LABELS[drawerSort]}</span>
             </button>
           )}
-          {saved && <p className="m-0 pt-0.5 text-center text-[10px] text-faint tabular-nums" title={new Date(savedAt).toLocaleString()}>{saved}</p>}
         </div>
-      )}
-    </aside>
+        <ModalClose onClose={onClose} />
+
+        {arts.length === 0 ? (
+          <div className="grid flex-1 place-items-center justify-items-center gap-2.5 py-10 text-center">
+            <Layers className="size-9 text-muted" aria-hidden="true" />
+            <p className="m-0 text-sm font-semibold text-ink">No arts yet</p>
+            <p className="m-0 max-w-64 text-xs leading-relaxed text-muted">Add a .wplace file from the board to pin your first art here.</p>
+            {onAdd && (
+              <Button type="button" variant="default" className="mt-1" onClick={onAdd}>
+                <Plus data-icon="inline-start" /> Add art
+              </Button>
+            )}
+          </div>
+        ) : (
+          <ModalScroll>
+            <ul className="m-0 list-none p-0">
+              {shownArts.map((a) => (
+                <PanelRow key={a._id} art={a} selected={a._id === selectedId}
+                  summary={summaryForArt?.(a) ?? null}
+                  onSelect={onSelect} onDelete={onDelete} />
+              ))}
+            </ul>
+          </ModalScroll>
+        )}
+
+        {hasFoot && (
+          <div className="mt-4 flex shrink-0 items-center justify-between gap-3 border-t border-line pt-3">
+            {arts.length > 0 ? (
+              <button type="button" className="inline-flex min-h-11 items-center gap-2 rounded-ctl border-0 bg-transparent px-2.5 text-[12px] font-semibold text-danger-on-soft transition-colors hover:bg-danger-soft sm:min-h-8" onClick={onDeleteAll}>
+                <Trash2 className="size-4" /><span>Delete all arts</span>
+              </button>
+            ) : <span />}
+            {saved && <p className="m-0 text-[10px] text-muted tabular-nums" title={new Date(savedAt).toLocaleString()}>{saved}</p>}
+          </div>
+        )}
+      </ModalCard>
+    </ModalBackdrop>
   );
 }

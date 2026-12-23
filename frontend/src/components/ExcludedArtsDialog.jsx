@@ -37,7 +37,7 @@ export default function ExcludedArtsDialog({ excluded, onClose }) {
             {excluded.map((entry, i) => (
               <li key={`${entry.name}-${i}`} data-testid="excluded-row" className="grid gap-0.5 border-b border-line/65 py-2">
                 <strong className="truncate text-[13px] font-semibold">{entry.name}</strong>
-                <small className="text-[11px] text-faint">{entry.detail}</small>
+                <small className="text-[11px] text-muted">{entry.detail}</small>
               </li>
             ))}
           </ul>

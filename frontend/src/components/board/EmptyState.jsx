@@ -21,9 +21,9 @@ export default function EmptyState({ onAdd, hints }) {
       </Button>
       {hints && (
         <ul className="m-0 flex list-none flex-wrap justify-center gap-1.5 p-0" aria-label="Board gestures">
-          <li className="rounded-chip border border-line px-1.5 py-0.5 text-[11px] text-faint">drag to arrange</li>
-          <li className="rounded-chip border border-line px-1.5 py-0.5 text-[11px] text-faint">a corner to resize</li>
-          <li className="rounded-chip border border-line px-1.5 py-0.5 text-[11px] text-faint"><kbd>C</kbd> to compare</li>
+          <li className="rounded-chip border border-line px-1.5 py-0.5 text-[11px] text-muted">drag to arrange</li>
+          <li className="rounded-chip border border-line px-1.5 py-0.5 text-[11px] text-muted">a corner to resize</li>
+          <li className="board-hint-compare rounded-chip border border-line px-1.5 py-0.5 text-[11px] text-muted"><kbd>C</kbd> to compare</li>
         </ul>
       )}
     </div>

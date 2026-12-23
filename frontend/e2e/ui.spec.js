@@ -30,79 +30,81 @@ test("first run on an empty board teaches with hints and its own Add", async ({ 
   expect(errors).toEqual([]);
 });
 
-test("the status rail shows one message at a time", async ({ page }) => {
+test("the toast shows one message at a time", async ({ page }) => {
   const errors = watchErrors(page);
   await openBoard(page);
 
   await openToolsPanel(page);
   await page.getByRole("button", { name: "Compare recent changes" }).click();
-  // (The rail also always carries its two visually-hidden live regions; exactly one plate shows.)
-  await expect(page.locator(".status-rail .status-plate")).toHaveCount(1);
-  await expect(page.locator(".status-rail .toast")).toContainText("Compare on");
+  await expect(page.locator(".toast")).toHaveCount(1);
+  await expect(page.locator(".toast")).toContainText("no changes found");
 
   // A second event replaces the message instead of stacking a second one below it.
   await page.keyboard.press("c");   // off (no toast)
   await page.keyboard.press("c");   // on again: a fresh toast
-  await expect(page.locator(".status-rail .status-plate")).toHaveCount(1);
-  await expect(page.locator(".status-rail .toast")).toContainText("Compare on");
+  await expect(page.locator(".toast")).toHaveCount(1);
+  await expect(page.locator(".toast")).toContainText("no changes found");
 
-  // A question outranks a toast and still leaves exactly one visible plate.
+  // Keyboard selection announces through the always-mounted SR live region,
+  // and still leaves exactly one visible toast.
   await page.locator(".board").focus();
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await page.keyboard.press("Control+z");   // nothing to undo: the board stays put
-  await expect(page.locator(".status-rail .status-plate")).toHaveCount(1);
+  await expect(page.locator(".toast")).toHaveCount(1);
   expect(errors).toEqual([]);
 });
 
-test("Export/Import tile press travels 1px and never lives in a scroll region", async ({ page }) => {
+test("Export/Import tile press scales like the prototype and never lives in a scroll region", async ({ page }) => {
   const errors = watchErrors(page);
   await openBoard(page);
   await page.getByRole("button", { name: "Export or import board" }).click();
   await expect(page.getByRole("dialog", { name: "Export or import" })).toBeVisible();
 
   const btn = page.getByRole("button", { name: "Export", exact: true });
+  await page.waitForTimeout(400);   // let the entrance animation settle so the box is final
   const box = await btn.boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
-  await page.waitForTimeout(150);
+  // Tailwind v4 scale utilities use the CSS `scale` property, not `transform`;
+  // poll for the completed press value while the button is held.
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.querySelector('[aria-label="Export"]')).scale), { timeout: 3000 })
+    .toBe("0.985");
   const pressed = await page.evaluate(() => {
-    const el = [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Export");
-    const s = getComputedStyle(el);
+    const el = document.querySelector('[aria-label="Export"]');
     const scrollEl = el.closest("[data-testid='upload-list'], .modal-scroll");
     return {
-      // Tailwind v4 translate utilities use the CSS `translate` property, not `transform`.
-      travel: s.translate !== "none" ? s.translate : s.transform,
       scrollable: !!scrollEl,
       overflowAmount: scrollEl ? Math.max(scrollEl.scrollHeight - scrollEl.clientHeight, scrollEl.scrollWidth - scrollEl.clientWidth) : 0,
     };
   });
   await page.mouse.up();
-
-  expect(pressed.travel, "the shared press travel applies").toMatch(/1px|matrix\(1, 0, 0, 1, 0, 1\)/);
   expect(pressed.scrollable, "pressable tiles never live inside a scroll region").toBe(false);
   expect(pressed.overflowAmount).toBe(0);
   await page.keyboard.press("Escape");
   expect(errors).toEqual([]);
 });
 
-test("app bar, dock and drawer fit inside 390px without overlapping", async ({ page }) => {
+test("logo chip, bottom dock and drawer fit inside 390px without overlapping", async ({ page }) => {
   const errors = watchErrors(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await openBoard(page);
 
   await openToolsPanel(page);
   const dock = await page.locator('[data-testid="dock"]').boundingBox();
-  const bar = await page.locator("header").boundingBox();
+  const chip = await page.locator(".mobile-topbar").boundingBox();
   expect(dock).not.toBeNull();
-  expect(bar).not.toBeNull();
+  expect(chip).not.toBeNull();
   expect(dock.x).toBeGreaterThanOrEqual(0);
   expect(dock.x + dock.width).toBeLessThanOrEqual(390);
-  expect(dock.y, "the dock sits below the app bar").toBeGreaterThan(bar.y + bar.height - 1);
-  expect(bar.x).toBeGreaterThanOrEqual(0);
-  expect(bar.x + bar.width).toBeLessThanOrEqual(390);
+  expect(dock.y + dock.height, "the dock hugs the bottom edge").toBeGreaterThan(844 - 30);
+  expect(chip.y, "the logo chip floats at the top").toBeLessThanOrEqual(20);
+  expect(chip.y + chip.height, "the chip clears the dock").toBeLessThan(dock.y);
+  expect(page.locator("header")).toHaveCount(0);
 
-  // The My arts sheet fits the screen too.
+  // The drawer (full sidebar) opens from the chip and the My arts sheet fits too.
+  await page.click("#mobileMenuBtn");
+  await expect(page.locator("#sidebar")).toBeVisible();
   await page.getByTestId("arts-btn").click();
   await page.waitForTimeout(300);   // the sheet slides in over one short transition
   const panel = await page.locator('[data-testid="my-arts-panel"]').boundingBox();
@@ -112,8 +114,8 @@ test("app bar, dock and drawer fit inside 390px without overlapping", async ({ p
   expect(errors).toEqual([]);
 });
 
-// The modes in the order the keys 1..4 pick them.
-const MODES = ["grid", "sorted", "collage", "free"];
+// The modes in the order the keys 1..3 pick them (prototype order).
+const MODES = ["free", "grid", "collage"];
 
 // Switches the arrangement with the number key the app documents, and waits for the board to say so.
 async function pickMode(page, index) {
@@ -129,7 +131,7 @@ async function revealPanel(page) {
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
 
-test("dock controls are at least 44px in every arrangement", async ({ page }) => {
+test("dock controls match the prototype's target sizes in every arrangement", async ({ page }) => {
   const errors = watchErrors(page);
   await openBoard(page);
   await page.setViewportSize(DESKTOP);
@@ -141,8 +143,8 @@ test("dock controls are at least 44px in every arrangement", async ({ page }) =>
     // The picked radio reads checked (the dock's own state), whatever the strip.
     await expect(page.locator(`[data-testid="mode-${mode}"]`)).toHaveAttribute("aria-checked", "true");
 
-    // Every visible dock target — arrangement buttons and the strip control(s) — is
-    // at least 44px in both axes at desktop size.
+    // Every visible dock target matches the prototype: 28px segments,
+    // 35-36px actions/buttons (owner-directed prototype parity, desktop).
     const controls = await page.evaluate(() => [...document.querySelectorAll('[data-testid="dock"] button')]
       .filter((el) => el.getBoundingClientRect().width > 0)
       .map((el) => {
@@ -151,8 +153,8 @@ test("dock controls are at least 44px in every arrangement", async ({ page }) =>
       }));
     expect(controls.length, `${mode}: dock has controls`).toBeGreaterThan(0);
     for (const c of controls) {
-      expect(c.width, `${mode}: ${c.testid} at least 44px wide (${c.width})`).toBeGreaterThanOrEqual(43.5);
-      expect(c.height, `${mode}: ${c.testid} at least 44px tall (${c.height})`).toBeGreaterThanOrEqual(43.5);
+      expect(c.width, `${mode}: ${c.testid} at least 28px wide (${c.width})`).toBeGreaterThanOrEqual(27.5);
+      expect(c.height, `${mode}: ${c.testid} at least 28px tall (${c.height})`).toBeGreaterThanOrEqual(27.5);
     }
   }
   expect(errors).toEqual([]);
@@ -163,12 +165,8 @@ test("each arrangement's strip says and does the right thing", async ({ page }) 
   await openBoard(page);
   await page.setViewportSize(DESKTOP);
   await revealPanel(page);
-  const dock = page.locator('[data-testid="dock"]');
 
-  // Grid has no setting of its own: the strip explains instead of offering a button.
-  await page.locator('[data-testid="mode-grid"]').click();
-  await expect(page.locator('[data-testid="mode-grid"]')).toHaveAttribute("aria-checked", "true");
-  await expect(dock).toContainText("no setting");
+  // (Grid's sort strip is exercised below, after Collage.)
 
   // Collage: Reshuffle carries the current seed in its name and in the visible seed chip;
   // pressing it increments both, and says nothing in the status rail (the chip is the feedback).
@@ -182,11 +180,11 @@ test("each arrangement's strip says and does the right thing", async ({ page }) 
   await reshuffle.click();
   await expect(reshuffle).toHaveAccessibleName(new RegExp(`^New collage seed ${seedBefore + 1}\\b`));
   await expect(page.locator('[data-testid="seed-label"]')).toHaveText(`seed ${seedBefore + 1}`);
-  await expect(page.locator(".status-rail .toast")).toHaveCount(0);
+  await expect(page.locator(".toast")).toHaveCount(0);
 
-  // Sorted: three segments, three icons, one pressed. Picking one presses it directly
-  // (no cycling), and the other two release.
-  await page.locator('[data-testid="mode-sorted"]').click();
+  // Grid's sort strip: three segments, three icons, one checked. Picking one checks it
+  // directly (no cycling), and the other two release.
+  await page.locator('[data-testid="mode-grid"]').click();
   const segments = ["name", "newest", "size"].map((id) => page.locator(`[data-testid="sort-${id}"]`));
   const glyphs = [];
   for (const segment of segments) {
@@ -196,17 +194,20 @@ test("each arrangement's strip says and does the right thing", async ({ page }) 
   expect(new Set(glyphs).size, "each order has an icon of its own").toBe(3);
   for (const segment of segments) {
     await segment.click();
-    await expect(segment).toHaveAttribute("aria-pressed", "true");
+    await expect(segment).toHaveAttribute("aria-checked", "true");
     for (const other of segments) {
-      if (other !== segment) await expect(other).toHaveAttribute("aria-pressed", "false");
+      if (other !== segment) await expect(other).toHaveAttribute("aria-checked", "false");
     }
   }
-  await expect(page.locator(".status-rail .toast")).toHaveCount(0);
+  await expect(page.locator(".toast")).toHaveCount(0);
 
-  // Free: Tidy, enabled with the fixture's arts, named for what it does.
+  // Free: Tidy, enabled with the fixture's arts, named for what it does. At
+  // this docked-board size the fixture's wide free layout can read as lost
+  // (Fit to screen) — fitting first lands on the same Tidy state.
   await page.locator('[data-testid="mode-free"]').click();
   const setting = page.locator('[data-testid="setting-btn"]');
   await expect(setting).toBeEnabled();
+  if ((await setting.textContent()).includes("Fit")) await setting.click();
   await expect(setting).toContainText("Tidy");
   await expect(setting).toHaveAccessibleName(/pack every art tightly/i);
   expect(errors).toEqual([]);
@@ -247,6 +248,7 @@ test("delete all is one centred line at 390px", async ({ page }) => {
   await page.setViewportSize(PHONE);
   await openBoard(page);
 
+  await page.click("#mobileMenuBtn");   // the sidebar (arts button) lives in the drawer on phones
   await page.getByTestId("arts-btn").click();
   await page.waitForTimeout(300);   // the sheet slides in over one short transition
   const clearBtn = page.getByRole("button", { name: "Delete all arts" });
@@ -332,54 +334,55 @@ test("my arts thumbnails copy the board canvases and never ask for a tile", asyn
   expect(errors).toEqual([]);
 });
 
-test("a phone's dialogs centre and step above the keyboard; the sheet fits above it", async ({ page }) => {
+test("a phone's dialogs are bottom sheets that step above the keyboard; the sheet fits above it", async ({ page }) => {
   const errors = watchErrors(page);
   await page.setViewportSize(PHONE);
   await openBoard(page);
 
-  const centre = (box) => box.y + box.height / 2;
   const setKeyboard = (px) => page.evaluate((inset) => {
     if (inset) document.documentElement.style.setProperty("--kb-inset", `${inset}px`);
     else document.documentElement.style.removeProperty("--kb-inset");
   }, px);
 
-  // Add art: a card centred in the free space, not a sheet hanging off the bottom edge.
+  // Add art: a bottom sheet anchored to the bottom edge (prototype), full width.
   await page.getByRole("button", { name: "Add art" }).first().click();
   const add = page.getByRole("dialog", { name: "Add art" });
   await expect(add).toBeVisible();
   await page.waitForTimeout(300);   // settle any entrance before measuring the rest pose
   const addBox = await add.boundingBox();
-  expect(Math.abs(centre(addBox) - PHONE.height / 2), "the dialog is centred").toBeLessThanOrEqual(2);
+  expect(addBox.y + addBox.height, "the sheet hugs the bottom edge").toBeGreaterThan(PHONE.height - 30);
+  expect(addBox.y, "the sheet starts below the top edge").toBeGreaterThan(0);
+  expect(addBox.width, "the sheet spans the width").toBeGreaterThanOrEqual(PHONE.width - 2);
 
-  // The keyboard's band is reserved: the card lifts and keeps its bottom above the keyboard.
+  // The keyboard's band is reserved: the sheet lifts and keeps its bottom above the keyboard.
   await setKeyboard(320);
   const lifted = await add.boundingBox();
-  expect(centre(lifted), "the dialog re-centres in the free space").toBeLessThan(centre(addBox));
-  expect(lifted.y + lifted.height, "nothing of the dialog hides behind the keyboard")
+  expect(lifted.y + lifted.height, "nothing of the sheet hides behind the keyboard")
     .toBeLessThanOrEqual(PHONE.height - 320 - 10 + 1);
   await setKeyboard(0);
   await page.keyboard.press("Escape");
   await expect(add).toHaveCount(0);
 
-  // Files: the same centred frame. At phone width the app-bar Files button is in the
+  // Files: the same bottom-sheet frame. At phone width the app-bar Files button is in the
   // overflow set, so reach it through the command palette (the §4.4.1 flow).
   await page.keyboard.press("Control+k");
-  await page.keyboard.type("Files");
+  await page.keyboard.type("Import");
   await page.keyboard.press("Enter");
   const files = page.getByRole("dialog", { name: "Export or import" });
   await expect(files).toBeVisible();
   await page.waitForTimeout(300);   // settle any entrance before measuring (as above)
   const filesBox = await files.boundingBox();
-  expect(Math.abs(centre(filesBox) - PHONE.height / 2), "the files dialog is centred too").toBeLessThanOrEqual(2);
+  expect(filesBox.y + filesBox.height, "the files sheet hugs the bottom edge").toBeGreaterThan(PHONE.height - 30);
   await page.keyboard.press("Escape");
 
-  // The arts sheet is anchored under the app bar and lifts for the keyboard instead of running under it.
+  // The arts sheet lifts for the keyboard instead of running under it.
+  await page.click("#mobileMenuBtn");
   await page.getByTestId("arts-btn").click();
   await page.waitForTimeout(300);
   const panel = page.locator('[data-testid="my-arts-panel"]');
   await expect(panel).toBeVisible();
   const panelBox = await panel.boundingBox();
-  expect(panelBox.y, "the sheet starts under the app bar").toBeGreaterThanOrEqual(56);
+  expect(panelBox.y, "the sheet starts below the top edge").toBeGreaterThanOrEqual(0);
   expect(panelBox.x + panelBox.width, "the sheet fits the width").toBeLessThanOrEqual(PHONE.width);
 
   await setKeyboard(320);
@@ -391,13 +394,14 @@ test("a phone's dialogs centre and step above the keyboard; the sheet fits above
   expect(errors).toEqual([]);
 });
 
-test("the phone sheet fades as it leaves and its delete line is not a boxed button", async ({ page }) => {
+test("the phone My arts dialog animates in and its delete line is not a boxed button", async ({ page }) => {
   const errors = watchErrors(page);
   await page.setViewportSize(PHONE);
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await openBoard(page);
 
   await openToolsPanel(page);
+  await page.click("#mobileMenuBtn");
   await page.getByTestId("arts-btn").click();
   const panel = page.locator('[data-testid="my-arts-panel"]');
   await expect(panel).toBeVisible();
@@ -407,33 +411,31 @@ test("the phone sheet fades as it leaves and its delete line is not a boxed butt
   await page.mouse.move(4, 4);
   await page.waitForTimeout(200);
 
-  // Delete all is a line in the foot, not a bordered box inside the bordered card.
-  const clear = await page.getByRole("button", { name: "Delete all arts" }).evaluate((el) => {
+  // Delete all is a footer-left line (prototype dialog-foot), not a boxed button.
+  const clearBtn = page.getByRole("button", { name: "Delete all arts" });
+  const clear = await clearBtn.evaluate((el) => {
     const cs = getComputedStyle(el);
     return {
       borders: [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth],
       background: cs.backgroundColor,
-      align: cs.justifyContent,
     };
   });
   expect(clear.borders, "no border of its own").toEqual(["0px", "0px", "0px", "0px"]);
   expect(clear.background, "no fill of its own").toMatch(/rgba\(0, 0, 0, 0\)|transparent/);
-  expect(clear.align, "centred like a line of text").toBe("center");
+  const clearBox = await clearBtn.boundingBox();
+  const panelBox = await panel.boundingBox();
+  expect(clearBox.x + clearBox.width, "delete-all sits in the footer's left half").toBeLessThan(panelBox.x + panelBox.width / 2);
 
-  // Closing has to fade as it drops: sliding a sheet this tall alone ends in a hard cut.
-  const leaving = await panel.evaluate((el) => {
-    const cs = getComputedStyle(el);
-    return { properties: cs.transitionProperty, durations: cs.transitionDuration };
-  });
-  expect(leaving.properties).toContain("opacity");
-  expect(leaving.properties).toContain("transform");
+  // On a phone the card carries the prototype sheet entrance animation.
+  const entering = await panel.evaluate((el) => getComputedStyle(el).animationName);
+  expect(entering).toContain("sheetIn");
 
   await panel.getByRole("button", { name: "Close" }).click();
-  await expect(panel).toHaveCSS("opacity", "0");
+  await expect(panel).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
-// On a touch screen the dock must stay tappable: every mode button at least 44px.
+// On a touch screen the dock must stay tappable: every mode button at the prototype's 40px height.
 test.describe("touch dock", () => {
   test.use({ hasTouch: true });
 
@@ -445,7 +447,7 @@ test.describe("touch dock", () => {
     const grid = page.locator('[data-testid="mode-grid"]');
     await expect(grid).toBeVisible();
     const box = await grid.boundingBox();
-    expect(box.height, "the mode button is a touch target").toBeGreaterThanOrEqual(43.5);
+    expect(box.height, "the mode button is a touch target").toBeGreaterThanOrEqual(39.5);
     await grid.tap();
     await expect(grid).toHaveAttribute("aria-checked", "true");
     expect(errors).toEqual([]);

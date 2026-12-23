@@ -12,7 +12,7 @@
 //   * pan: a continuous 4 s pan, rAF frame deltas + long tasks
 //   * zoom: wheel zoom in and out
 //   * drag: three arts dragged across the board, rAF frame deltas + long tasks
-//   * mode: grid -> sorted -> collage -> free, main-thread block per switch
+//   * mode: free -> grid -> collage, main-thread block per switch
 //
 // The baseline file carries the tolerance it was recorded with; a run fails only when a metric gets
 // worse than baseline + tolerance. CDP metrics are null on engines that do not expose them, and those
@@ -21,7 +21,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import { expect, test } from "@playwright/test";
-import { stubTiles, watchErrors } from "./helpers.js";
+import { stubStatsFixture, stubTiles, watchErrors } from "./helpers.js";
 import { solidPng } from "./png.mjs";
 
 const BOARD = JSON.parse(readFileSync(new URL("../tests/fixtures/board-large.json", import.meta.url)));
@@ -140,7 +140,8 @@ async function measureMedian(page, action, { runs = 3, before } = {}) {
 
 // Puts the whole board back in the window, so every run starts from the same view.
 async function resetView(page) {
-  await page.evaluate(() => document.querySelector(".zoom-reset")?.click());
+  await page.locator(".board").focus();
+  await page.keyboard.press("0");   // fit the whole board (no zoom badge to click)
   await page.waitForTimeout(700);   // the spring settles in about half a second
 }
 
@@ -152,6 +153,7 @@ async function openLargeBoard(page) {
     localStorage.setItem("gridplace-expires", String(Date.now() + 7 * 864e5));
   }, BOARD);
   await stubTiles(page, () => TILE);
+  await stubStatsFixture(page);
   await page.goto("/");
   await expect(page.locator(".art-tile")).toHaveCount(BOARD.arts.length);
   // 100 arts with full-size canvases take longer than the small fixture; wait for every visible one.
@@ -342,7 +344,7 @@ test("100-art performance baseline", async ({ page, browserName }) => {
   const modeRuns = [];
   const mode = await measureMedian(page, async () => {
     const blocks = [];
-    for (const key of ["1", "2", "3", "4"]) {
+    for (const key of ["1", "2", "3"]) {
       await page.waitForTimeout(650);   // let the previous arrangement settle
       blocks.push(await switchMode(page, key));
     }

@@ -8,7 +8,7 @@ import { TILE_SIZE as LIMITS_TILE_SIZE } from "../src/board/model/limits.js";
 import { createAggregator, parseTileBundle } from "../src/services/artStats.js";
 import { createLabSnapper, createWplaceQuantizer, srgbToLab } from "../src/services/templateSnap.js";
 import { artCenterLatLng, latLngToPixel } from "../src/board/model/location.js";
-import { TILE_SEASON, buildTileBundle, fetchTilePng, transparentPngBytes, isPng } from "../worker/src/bundle.js";
+import { TILE_SEASON, buildTileBundle, buildTileBundleWithEtag, computeArtEtags, compositeEtag, fetchTilePng, transparentPngBytes, isPng } from "../worker/src/bundle.js";
 import { TILE_SIZE as WORKER_TILE_SIZE, validateArtRect, validateTileCoord } from "../worker/src/validate.js";
 import { rgbaPng, solidPng, tileBundlePng } from "../e2e/png.mjs";
 import { createBoardFile, parseBoardFile } from "../src/services/boardFile.js";
@@ -161,13 +161,14 @@ console.log("== worker bundle + validators ==");
   ok(isPng(transparentPngBytes()), "transparent substitute is a PNG");
 
   const pngA = solidPng(1000, 1000, [255, 255, 255]);
-  const pngB = rgbaPng(4, 4, (x) => (x < 2 ? [0, 0, 0, 255] : [0, 0, 0, 0]));
+  const pngB = solidPng(1000, 1000, [10, 20, 30]);
   const seen = [];
   const mockFetch = async (url) => {
     seen.push(url);
     if (url.endsWith("/5/6.png")) return new Response(null, { status: 404 });
     if (url.endsWith("/7/6.png")) return new Response("<html>challenge</html>", { status: 200, headers: { "Content-Type": "text/html" } });
-    return new Response(url.endsWith("/6/6.png") ? pngB : pngA, { headers: { "Content-Type": "image/png" } });
+    const body = url.endsWith("/6/6.png") ? pngB : pngA;
+    return new Response(body, { headers: { "Content-Type": "image/png", ETag: '"mock-tile"', "Content-Length": String(body.length) } });
   };
   const bundle = await buildTileBundle({ originX: 6000, originY: 6000, width: 1000, height: 1000 }, mockFetch);
   const tiles = parseTileBundle(bundle);
@@ -183,6 +184,25 @@ console.log("== worker bundle + validators ==");
   ok(isPng(substituted) && substituted.length === transparentPngBytes().length, "404 tile substituted transparent");
   const fixture = tileBundlePng([{ tx: 1, ty: 2, png: pngB }]);
   eq(parseTileBundle(fixture)[0].tx, 1, "e2e fixture bundle parses with same format");
+
+  // Change fingerprints: the bundle's ETag (from GETs) must equal the HEAD-only
+  // fingerprint for the same tile versions, and must move when a tile moves.
+  const etagFetch = (version) => async (url, init) => {
+    if (url.endsWith("/5/6.png")) return new Response(null, { status: 404 });
+    const etag = `"${url.endsWith("/6/6.png") ? "tile6" : "other"}-${version}"`;
+    if (init?.method === "HEAD") return new Response(null, { headers: { ETag: etag, "Content-Length": String(pngA.length) } });
+    return new Response(pngA, { headers: { "Content-Type": "image/png", ETag: etag, "Content-Length": String(pngA.length) } });
+  };
+  const rect66 = validateArtRect(6000, 6000, 1000, 1000);
+  const withEtag = await buildTileBundleWithEtag({ originX: 6000, originY: 6000, width: 1000, height: 1000 }, etagFetch("v1"));
+  eq(parseTileBundle(withEtag.bundle).length, 1, "etag bundle keeps the wire format");
+  const [headEtag] = await computeArtEtags([rect66], etagFetch("v1"));
+  eq(withEtag.etag, headEtag, "bundle etag matches the HEAD fingerprint");
+  const [movedEtag] = await computeArtEtags([rect66], etagFetch("v2"));
+  ok(movedEtag !== headEtag, "fingerprint moves when a tile version moves");
+  const [missingEtag] = await computeArtEtags([validateArtRect(5000, 6000, 1000, 1000)], etagFetch("v1"));
+  eq(missingEtag, await compositeEtag(["5,6:404"]), "404 tile fingerprints as the substitute marker");
+  eq(await compositeEtag(["6,6:x"]), await compositeEtag(["6,6:x"]), "composite is stable for identical parts");
 }
 
 console.log("== stats transfer (export encoding) ==");

@@ -1,13 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Search } from "lucide-react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Check, Search } from "lucide-react";
 import { useDialog } from "../../hooks/useBackLayer.js";
+import { ModalBackdrop } from "../ui/modal.jsx";
 import { cn } from "../../lib/utils.js";
 
-// Ctrl/Cmd+K command palette (plan §4.4.2): fuzzy list over the same
-// callbacks the app bar/dock buttons use. APG combobox/listbox wiring:
-// arrows move the active option, Enter runs it, Esc/Back closes (via the
-// useDialog shell). Backdrop reuses .modal-backdrop until Phase 3 restyles
-// every dialog; the panel itself is new Tailwind.
+// Ctrl/Cmd+K command palette: grouped, tokenised AND-substring search over
+// the manifest BoardPage builds (same callbacks the shell buttons use).
+// APG combobox/listbox wiring: arrows wrap, Enter runs, Esc/Back closes.
 export default function CommandPalette({ commands, onClose }) {
   const dialogRef = useDialog(onClose);
   const inputRef = useRef(null);
@@ -15,40 +14,49 @@ export default function CommandPalette({ commands, onClose }) {
   const [active, setActive] = useState(0);
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return commands;
-    return commands.filter((c) => `${c.label} ${c.hint ?? ""}`.toLowerCase().includes(q));
+    const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (!tokens.length) return commands;
+    return commands.filter((c) => {
+      const hay = `${c.label} ${c.hint ?? ""} ${c.group ?? ""}`.toLowerCase();
+      return tokens.every((tok) => hay.includes(tok));
+    });
   }, [commands, query]);
 
   useEffect(() => {
     const raf = requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
     return () => cancelAnimationFrame(raf);
   }, []);
-  // query changes reset the active option in the input handler below
+
+  // Keep the active option visible while arrowing through a long list.
+  useEffect(() => {
+    const id = filtered[active]?.id;
+    if (id) document.getElementById(`cmd-${id}`)?.scrollIntoView({ block: "nearest" });
+  }, [active, filtered]);
 
   const run = (cmd) => {
     if (!cmd || cmd.disabled) return;
+    onClose();   // close first (prototype order): the command's own dialog then owns focus
     cmd.run();
-    onClose();
   };
 
   const onKeyDown = (e) => {
-    if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(a + 1, filtered.length - 1)); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
+    if (!filtered.length) return;
+    if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => (a + 1) % filtered.length); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => (a - 1 + filtered.length) % filtered.length); }
     else if (e.key === "Home") { e.preventDefault(); setActive(0); }
-    else if (e.key === "End") { e.preventDefault(); setActive(Math.max(0, filtered.length - 1)); }
+    else if (e.key === "End") { e.preventDefault(); setActive(filtered.length - 1); }
     else if (e.key === "Enter") { e.preventDefault(); run(filtered[active]); }
   };
 
   return (
-    <div className="modal-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+    <ModalBackdrop onClose={onClose} className="palette-backdrop">
       <div
         ref={dialogRef}
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label="Commands"
-        className="crt-sheet mt-[10vh] w-[min(560px,92vw)] self-start overflow-hidden rounded-card border border-line bg-surface text-ink shadow-panel outline-none"
+        className="crt-sheet palette-in w-[min(100%,560px)] max-h-[min(72dvh,640px)] overflow-hidden rounded-2xl border border-line bg-surface text-ink shadow-panel outline-none"
       >
         <div className="flex items-center gap-2.5 border-b border-line px-4">
           <Search className="size-4 shrink-0 text-muted" aria-hidden="true" />
@@ -63,7 +71,7 @@ export default function CommandPalette({ commands, onClose }) {
             aria-activedescendant={filtered[active] ? `cmd-${filtered[active].id}` : undefined}
             aria-label="Search commands"
             placeholder="Search commands…"
-            className="min-h-12 w-full bg-transparent text-[15px] outline-none placeholder:text-faint"
+            className="min-h-12 w-full bg-transparent text-[15px] outline-none placeholder:text-muted"
           />
           <kbd className="shrink-0">esc</kbd>
         </div>
@@ -72,33 +80,51 @@ export default function CommandPalette({ commands, onClose }) {
             {filtered.map((cmd, i) => {
               const Icon = cmd.icon;
               const isActive = i === active;
+              const groupHead = cmd.group && filtered[i - 1]?.group !== cmd.group ? cmd.group : null;
               return (
-                <li
-                  key={cmd.id}
-                  id={`cmd-${cmd.id}`}
-                  role="option"
-                  aria-selected={isActive}
-                  aria-disabled={cmd.disabled || undefined}
-                  onMouseEnter={() => setActive(i)}
-                  onClick={() => run(cmd)}
-                  className={cn(
-                    "flex min-h-11 cursor-pointer items-center gap-2.5 rounded-ctl px-2.5 text-sm",
-                    isActive && !cmd.disabled && "bg-accent-soft text-accent-on-soft-hi",
-                    cmd.disabled && "cursor-default opacity-45",
+                <Fragment key={cmd.id}>
+                  {groupHead && (
+                    <li aria-hidden="true" className="px-2.5 pt-2 pb-1 text-[10px] font-bold tracking-wider text-muted uppercase">
+                      {groupHead}
+                    </li>
                   )}
-                >
-                  {Icon && <Icon className="size-4 shrink-0" />}
-                  <span className="flex-1 font-medium">{cmd.label}</span>
-                  {cmd.hint && <span className="text-xs text-muted">{cmd.hint}</span>}
-                  {cmd.shortcut && <kbd className="shrink-0">{cmd.shortcut}</kbd>}
-                </li>
+                  <li
+                    id={`cmd-${cmd.id}`}
+                    role="option"
+                    aria-selected={isActive}
+                    aria-disabled={cmd.disabled || undefined}
+                    onMouseEnter={() => setActive(i)}
+                    onClick={() => run(cmd)}
+                    className={cn(
+                      "flex min-h-11 cursor-pointer items-center gap-2.5 rounded-ctl px-2.5 text-sm",
+                      isActive && !cmd.disabled && "bg-accent-soft text-accent-on-soft-hi",
+                      cmd.disabled && "cursor-default opacity-45",
+                    )}
+                  >
+                    {Icon && <Icon className="size-4 shrink-0" aria-hidden="true" />}
+                    <span className="flex-1 font-medium">
+                      {cmd.group && <span className="sr-only">{cmd.group}: </span>}
+                      {cmd.label}
+                      {cmd.isOn && <span className="sr-only"> (on)</span>}
+                    </span>
+                    {cmd.isOn && <Check className="size-4 shrink-0 text-accent-hi" aria-hidden="true" />}
+                    {cmd.hint && <span className="text-xs text-muted">{cmd.hint}</span>}
+                    {cmd.shortcut && <kbd className="shrink-0">{cmd.shortcut}</kbd>}
+                  </li>
+                </Fragment>
               );
             })}
           </ul>
         ) : (
           <p className="px-4 py-8 text-center text-sm text-muted">No matching commands</p>
         )}
+        <div className="flex items-center gap-3 border-t border-line px-4 py-2 text-[11px] text-muted">
+          <span className="kbd-hint"><kbd>↑↓</kbd> navigate</span>
+          <span className="kbd-hint"><kbd>↵</kbd> run</span>
+          <span className="kbd-hint"><kbd>esc</kbd> close</span>
+          <span className="touch-hint">Tap a command to run it · type to filter</span>
+        </div>
       </div>
-    </div>
+    </ModalBackdrop>
   );
 }

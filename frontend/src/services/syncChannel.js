@@ -75,6 +75,10 @@ export function startSync({ onRemote }) {
     // disagree until the next change; only this tab's own echo is skipped, and anything else is
     // adopted — the caller compares the boards and keeps the current one when they match.
     if (rev === seenRev && document.writerId === getWriterId()) return;
+    // Equal revisions from two different writers: adopt only from the greater writer id.
+    // Both tabs then converge on the same winner (the greater id keeps its own board, the
+    // lesser adopts it) instead of silently swapping boards.
+    if (rev === seenRev && document.writerId < writerId) return;
     seenRev = Math.max(seenRev, rev);
     adoptRevision(rev, document.updatedAt);
     onRemote({ board: document, rev, label: from });

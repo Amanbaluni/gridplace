@@ -1,5 +1,7 @@
-// The three automatic arrangements: grid, sorted and collage.
-// (The fourth, "free", is the hand-made layout kept beside this file in trees.js / packing.js.)
+// The two automatic arrangements: grid (in a chosen order) and collage.
+// (The third, "free", is the hand-made layout kept beside this file in trees.js / packing.js.)
+// Sorted was merged into Grid (prototype parity): Grid packs in the order
+// `sortBy` picks — A-Z, newest first, or biggest first.
 //
 // Every function takes plain items { id, a, s } (a = width / height of the art, s = its size in
 // pixels) and the board shape, and returns Map(id -> { x, y, w, h }) in fractions of the board,
@@ -10,8 +12,8 @@ import { EPS, carve, clamp } from "../../../utils/geometry.js";
 import { Space } from "./spatialIndex.js";
 import { H, saneRatio } from "./trees.js";
 
-// every arrangement the board knows, in the order the tray cycles through them
-export const MODE_IDS = ["grid", "sorted", "collage", "free"];
+// every arrangement the board knows, in keyboard order (1=free, 2=grid, 3=collage)
+export const MODE_IDS = ["free", "grid", "collage"];
 
 // ---------- helpers ----------
 // Everything is worked out in units where the board is W wide and 1 high, then converted.
@@ -32,7 +34,7 @@ function mulberry32(seed) {
   };
 }
 
-// ---------- 1/2. grid & sorted: tight justified rows ----------
+// ---------- grid: tight justified rows in the chosen order ----------
 // Both arrangements are the same packing in different orders: arts flow left to right in rows,
 // every art in a row shares the row's height, and each row is resolved to the exact height that
 // makes it span the full board width (h = W / sum of aspects). So neighbours sit flush against
@@ -127,12 +129,7 @@ function justifiedRows(items, W) {
   return toFractions(out, W);
 }
 
-// Grid is the justified rows in the order the arts were added.
-function gridLayout(items, W) {
-  return justifiedRows(items, W);
-}
-
-// Sorted is the same packing in the chosen order (A-Z, newest first, or biggest first).
+// Grid's order (the sort segment in the toolbar): A-Z, newest first, or biggest first.
 export const SORT_KEYS = ["name", "newest", "size"];
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
@@ -142,7 +139,7 @@ const COMPARE = {
   size: (p, q) => q.s - p.s || p.idx - q.idx,
 };
 
-function sortedLayout(items, W, key = "name") {
+function gridLayout(items, W, key = "name") {
   return justifiedRows([...items].sort(COMPARE[key] ?? COMPARE.name), W);
 }
 
@@ -300,12 +297,11 @@ function collageLayout(items, W, seed = 1) {
 }
 
 // ---------- entry point ----------
-// `mode` is "grid", "sorted" or "collage"; `sortBy` (sorted only) is one of SORT_KEYS.
+// `mode` is "grid" or "collage"; `sortBy` (grid only) is one of SORT_KEYS.
 export function arrange(mode, arts, ratio, seed = 1, sortBy = "name") {
   const items = arts.map((a, idx) => ({ id: a._id, a: a.width / a.height, s: a.width * a.height, name: a.name, idx }));
   const W = saneRatio(ratio);
-  if (mode === "grid") return gridLayout(items, W);
-  if (mode === "sorted") return sortedLayout(items, W, sortBy);
+  if (mode === "grid") return gridLayout(items, W, sortBy);
   if (mode === "collage") return collageLayout(items, W, seed);
   // An unknown mode is a programming error, not a layout choice: say so instead of silently
   // showing a collage. ("free" never reaches here; Board handles it from the saved tree.)

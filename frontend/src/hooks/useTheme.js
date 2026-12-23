@@ -15,7 +15,8 @@ function applyThemeToDocument(pref, systemDark) {
   if (typeof document === "undefined") return;
   const resolved = resolveMode(pref?.mode, systemDark);
   const root = document.documentElement;
-  root.dataset.theme = pref?.theme ?? "atelier";
+  root.dataset.theme = pref?.theme ?? "paper";
+  root.dataset.accent = pref?.accent ?? "cobalt";
   root.dataset.mode = resolved;
   root.dataset.modeSetting = MODES.includes(pref?.mode) ? pref.mode : "auto";
   const meta = document.querySelector('meta[name="theme-color"]');
@@ -31,14 +32,6 @@ export function applyInitialTheme() {
   const pref = loadPref();
   applyThemeToDocument(pref, systemDarkNow());
   return pref;
-}
-
-// The active theme name as a primitive string snapshot, so icon renderers can subscribe
-// to theme changes alone without re-rendering on mode changes.
-const getThemeSnapshot = () => getSnapshot().theme;
-
-export function useActiveTheme() {
-  return useSyncExternalStore(subscribe, getThemeSnapshot, getThemeSnapshot);
 }
 
 export function useTheme() {
@@ -61,9 +54,11 @@ export function useTheme() {
 
   return {
     theme: pref.theme,
+    accent: pref.accent,
     modeSetting: pref.mode,
     resolvedMode: resolveMode(pref.mode, systemDark),
     setTheme: (theme) => setPref({ theme }),
+    setAccent: (accent) => setPref({ accent }),
     setModeSetting: (mode) => setPref({ mode }),
     cycleTheme: () => setPref({ theme: nextTheme(pref.theme) }),
     cycleMode: () => setPref({ mode: nextModeSetting(pref.mode) }),

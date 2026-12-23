@@ -118,7 +118,10 @@ test("a zoomed-in refresh only asks for the tiles that are near the screen", asy
     await page.mouse.wheel(0, -240);
     await page.waitForTimeout(40);
   }
-  await page.waitForTimeout(400);
+  // Let any in-flight loads from the zoom-in land before clearing the log:
+  // under parallel-worker load they can otherwise arrive after the clear and
+  // masquerade as zoom-out requests.
+  await page.waitForTimeout(2000);
   const onScreen = await visibleIds(page);
   expect(onScreen.length, "some arts are off screen now").toBeLessThan(FIXTURE.arts.length);
   expect(onScreen.length).toBeGreaterThan(0);
@@ -126,7 +129,7 @@ test("a zoomed-in refresh only asks for the tiles that are near the screen", asy
   // Zooming in shows no new tiles (nothing hidden was brought in), so the request log stays put.
   log.clear();
   await page.mouse.wheel(0, 240);            // a little back out: still no redraw
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(1000);
   expect(log.urls, "zooming does not re-request tiles").toEqual([]);
 
   // A refresh only asks for tiles that belong to an art the board is showing.

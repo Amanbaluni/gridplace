@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { FIXTURE, openBoard, openEmptyBoard, openToolsPanel, watchErrors } from "./helpers.js";
 import { PALETTE_VERSION } from "../src/board/model/wplacePalette.js";
@@ -43,20 +44,48 @@ function liveTile(transparentSquare = true) {
   });
 }
 
+const bundleEtag = (tiles) => {
+  const hash = createHash("sha256");
+  for (const t of tiles) hash.update(t.png);
+  return hash.digest("hex");
+};
+const tilesFor = (getTile, ox, oy, w, h) => {
+  const tx0 = Math.floor(ox / 1000), ty0 = Math.floor(oy / 1000);
+  const tx1 = Math.floor((ox + w - 1) / 1000), ty1 = Math.floor((oy + h - 1) / 1000);
+  const tiles = [];
+  for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) tiles.push({ tx, ty, png: getTile(tx, ty) });
+  return tiles;
+};
+// Full tile-bundle requests only (hash polls are HEAD-cheap checks, not fetches).
+const bundleRequests = (seen) => seen.filter((u) => new URL(u).pathname.startsWith("/art/"));
+
 async function stubStats(page, getTile, seen) {
   await page.route("https://stats.fixture/**", async (route) => {
     const url = new URL(route.request().url());
     seen.push(url.toString());
+    const cors = { "access-control-allow-origin": "*" };
+    if (url.pathname === "/health") {
+      await route.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify({ ok: true, version: 2 }) });
+      return;
+    }
+    if (url.pathname === "/hashes") {
+      const rects = (url.searchParams.get("r") ?? "").split(";").filter(Boolean).map((p) => p.split(",").map(Number));
+      const etags = rects.map(([ox, oy, w, h]) => bundleEtag(tilesFor(getTile, ox, oy, w, h)));
+      await route.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify({ etags }) });
+      return;
+    }
     const parts = url.pathname.split("/").filter(Boolean);
     const [ox, oy, w, h] = parts.slice(1).map(Number);
-    const tx0 = Math.floor(ox / 1000), ty0 = Math.floor(oy / 1000);
-    const tx1 = Math.floor((ox + w - 1) / 1000), ty1 = Math.floor((oy + h - 1) / 1000);
-    const tiles = [];
-    for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) tiles.push({ tx, ty, png: getTile(tx, ty) });
+    const tiles = tilesFor(getTile, ox, oy, w, h);
+    const etag = bundleEtag(tiles);
+    if (url.searchParams.get("since") === etag) {
+      await route.fulfill({ status: 304, headers: { ...cors, etag: `"${etag}"` } });
+      return;
+    }
     await route.fulfill({
       status: 200,
       contentType: "application/octet-stream",
-      headers: { "access-control-allow-origin": "*" },
+      headers: { ...cors, etag: `"${etag}"` },
       body: tileBundlePng(tiles),
     });
   });
@@ -66,8 +95,9 @@ test("importing a .wplace snaps its template into IndexedDB", async ({ page }) =
   const errors = watchErrors(page);
   const seen = [];
   let tile = liveTile();
-  await stubStats(page, () => tile, seen);
   await openEmptyBoard(page);
+  // Registered after openBoard so this stub wins over the helpers' fixture stub (routes are LIFO).
+  await stubStats(page, () => tile, seen);
 
   await page.getByRole("button", { name: "Add art" }).first().click();
   await page.locator('[role="dialog"] input[type="file"]').setInputFiles({
@@ -93,16 +123,17 @@ test("importing a .wplace snaps its template into IndexedDB", async ({ page }) =
   })), { timeout: 15_000 }).toBe(1);
 
   // A lone art already fills the board at zoom 1 — focusing it still works,
-  // and focusing alone fetches no stats.
+  // and focusing alone fetches nothing new (the summary is already current).
   await page.locator(".board").focus();
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("button", { name: "Art statistics" })).toBeVisible();
+  // Stats are simply there (prototype): the import-time snap queued a compute,
+  // so the inspector already carries the numbers with no extra click.
+  await expect(page.locator(".shell-inspector")).toContainText("46.7% complete");
   // Esc exits focus even though this lone art fills the board at zoom 1.
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("button", { name: "Art statistics" })).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => document.querySelector(".board")?.hasAttribute("data-focus"))).toBe(false);
-  expect(seen.length, "import + focus alone must not fetch stats").toBe(0);
+  expect(bundleRequests(seen).length, "only the import-time compute fetched stats").toBe(1);
   expect(errors).toEqual([]);
 });
 
@@ -113,10 +144,10 @@ test("focused fixture art counts exactly against its snapped template", async ({
   let cleared = false;
   // Live tile: all white (cleared=false) — white target half completes,
   // black target half is all incorrect. Cleared=true swaps to transparent.
+  await openBoard(page);
   await stubStats(page, () => (cleared
     ? rgbaPng(1000, 1000, () => [0, 0, 0, 0])
     : rgbaPng(1000, 1000, () => [255, 255, 255, 255])), seen);
-  await openBoard(page);
 
   // Seed the snapped record (left 200 cols white=4, rest black=0) + baseline.
   await page.evaluate(async (a) => {
@@ -147,33 +178,22 @@ test("focused fixture art counts exactly against its snapped template", async ({
       req.onerror = () => reject(req.error);
     });
   }, art);
-  // Focus this art via My Arts (pickFromList → zoomToArt).
+  // Focus this art via My Arts: picking closes the dialog and zooms (prototype);
+  // the inspector counts in the background with no further click.
   await openToolsPanel(page);
   await page.getByRole("button", { name: "My arts" }).click();
   await page.locator(`[data-testid="art-row-name"][title="${art.name}"]`).click();
-  // The drawer stays open after a pick and covers the corner button; close it.
-  await page.locator('[data-testid="my-arts-panel"]').getByRole("button", { name: "Close" }).click();
-  const statsBtn = page.getByRole("button", { name: "Art statistics" });
-  await expect(statsBtn).toBeVisible();
+  await expect(page.locator('[data-testid="my-arts-panel"]')).toHaveCount(0);
+  const panel = page.locator(".shell-inspector");
   await expect(page.locator(".board")).toHaveAttribute("data-focus", "");
-  expect(seen.length, "focusing/zooming alone must not fetch stats").toBe(0);
-
-  await statsBtn.click();
-  const panel = page.locator(".art-stats");
   await expect(panel).toBeVisible();
   await expect(panel).toContainText("40.2% complete");
-  // Fixed layout in every theme: counts, table cells and title line never wrap.
-  const noWrap = await panel.evaluate((el) => {
-    const cs = (sel) => getComputedStyle(el.querySelector(sel)).whiteSpace;
-    return { dd: cs("dl dd"), td: cs("table td"), small: cs("small") };
-  });
-  expect(noWrap).toEqual({ dd: "nowrap", td: "nowrap", small: "nowrap" });
-  await expect(panel.locator("dl dd")).toHaveText(["74,800", "111,452", "0"]);
+  await expect(panel.locator(".counts dd")).toHaveText(["74,800", "111,452", "0"]);
   await expect(panel).not.toContainText("Today:");
   const mapHref = await panel.getByRole("link", { name: /View on wplace/ }).getAttribute("href");
   expect(mapHref).toMatch(/^https:\/\/wplace\.live\/\?lat=-?[\d.]+&lng=-?[\d.]+$/);
   await expect(panel.locator("table tbody tr")).toHaveCount(2);
-  await expect(panel.locator("table thead th")).toHaveText(["Colour", "Hex", "Total", "Remaining"]);
+  await expect(panel.locator("table thead th")).toHaveText(["Colour", "Total", "Left"]);
   await expect(panel.locator("table tbody tr").first()).toContainText("Black");
   await expect(panel.locator("table tbody tr").first()).toContainText("#000000");
   await expect(panel.locator("table tbody tr").last()).toContainText("White");
@@ -181,26 +201,26 @@ test("focused fixture art counts exactly against its snapped template", async ({
   await expect(panel).toContainText(" pixels");
   await expect(panel).not.toContainText("target pixels");
   await expect(panel).not.toContainText("Colours remaining");
-  expect(seen.length).toBe(1);
+  expect(bundleRequests(seen).length, "one bundle fetch for the select-triggered count").toBe(1);
   expect(errors).toEqual([]);
 
-  // Manual refresh (icon button in the header) against a cleared tile.
+  // Manual refresh against a cleared tile.
   cleared = true;
   await panel.getByRole("button", { name: "Refresh statistics" }).click();
   await expect(panel).toContainText("0.0% complete");
-  await expect(panel.locator("dl dd")).toHaveText(["0", "0", "186,252"]);
-  expect(seen.length).toBe(2);
-  expect(seen[1]).toContain("?_=");
+  await expect(panel.locator(".counts dd")).toHaveText(["0", "0", "186,252"]);
+  expect(bundleRequests(seen).length).toBe(2);
+  expect(bundleRequests(seen)[1]).toContain("?_=");
 
   expect(errors).toEqual([]);
 });
 
-test("on a phone viewport the panel anchors to the top and hides the Stats button", async ({ page }) => {
+test("on a phone viewport the stats sheet anchors to the bottom and hides the Stats button", async ({ page }) => {
   const errors = watchErrors(page);
   const seen = [];
   await page.setViewportSize({ width: 390, height: 844 });
-  await stubStats(page, () => rgbaPng(1000, 1000, () => [255, 255, 255, 255]), seen);
   await openBoard(page);
+  await stubStats(page, () => rgbaPng(1000, 1000, () => [255, 255, 255, 255]), seen);
   const art = FIXTURE.arts[0];
 
   // Seed an all-white snapped record for the first fixture art.
@@ -232,23 +252,30 @@ test("on a phone viewport the panel anchors to the top and hides the Stats butto
   }, [art, PALETTE_VERSION]);
 
   await openToolsPanel(page);
+  await page.click("#mobileMenuBtn");
   await page.getByTestId("arts-btn").click();
   await page.locator(`[data-testid="art-row-name"][title="${art.name}"]`).click();
-  await page.locator('[data-testid="my-arts-panel"]').getByRole("button", { name: "Close" }).click();
-  await page.getByRole("button", { name: "Art statistics" }).click();
+  // Picking closed My Arts and zoomed; the stats sheet shows the counts with
+  // no further click (background ensure on select).
+  await page.click("#mobileMenuBtn");
+  await page.locator("#navStats").click();
 
-  const panel = page.locator(".art-stats");
+  const panel = page.locator(".stats-sheet");
   await expect(panel).toContainText("100.0% complete");
-  const box = await panel.boundingBox();
-  expect(box.y, "panel anchors below the app bar").toBeGreaterThanOrEqual(56);
-  expect(box.y, "panel anchors near the top").toBeLessThan(110);
-  await expect(page.getByRole("button", { name: "Art statistics" })).toHaveCount(0);
+  const box = await page.locator(".stats-sheet").boundingBox();
+  expect(box.y + box.height, "the bottom sheet ends at the bottom edge").toBeGreaterThan(844 - 60);
+  expect(box.y + box.height, "the sheet never runs past the viewport").toBeLessThanOrEqual(844 + 1);
+  expect(box.x, "the sheet spans the width").toBeGreaterThanOrEqual(0);
+  expect(box.width, "the sheet spans the width").toBeGreaterThanOrEqual(380);
+  await expect(page.getByRole("button", { name: /Open statistics/ })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
 test("exported board carries snapped templates into a fresh browser", async ({ page, browser }) => {
   const errors = watchErrors(page);
   const art = FIXTURE.arts[0];
+  // Page 1 needs no stats stub of its own: the helpers' fixture stub answers
+  // the scheduler's background hash polls there.
   await openBoard(page);
 
   // Seed an all-white snapped record for the first fixture art.
@@ -294,8 +321,8 @@ test("exported board carries snapped templates into a fresh browser", async ({ p
   const page2 = await ctx2.newPage();
   const errors2 = watchErrors(page2);
   const seen2 = [];
-  await stubStats(page2, () => rgbaPng(1000, 1000, () => [255, 255, 255, 255]), seen2);
   await openEmptyBoard(page2);
+  await stubStats(page2, () => rgbaPng(1000, 1000, () => [255, 255, 255, 255]), seen2);
   await openToolsPanel(page2);
   await page2.getByRole("button", { name: "Export or import board" }).click();
   await page2.locator('[role="dialog"] input[type="file"]').setInputFiles({
@@ -310,9 +337,9 @@ test("exported board carries snapped templates into a fresh browser", async ({ p
   await openToolsPanel(page2);
   await page2.getByRole("button", { name: "My arts" }).click();
   await page2.locator(`[data-testid="art-row-name"][title="${art.name}"]`).click();
-  await page2.locator('[data-testid="my-arts-panel"]').getByRole("button", { name: "Close" }).click();
-  await page2.getByRole("button", { name: "Art statistics" }).click();
-  const panel2 = page2.locator(".art-stats");
+  // Picking closed My Arts; the restored template was computed after import,
+  // so the inspector already carries the counts.
+  const panel2 = page2.locator(".shell-inspector");
   await expect(panel2).toContainText("100.0% complete");
   await expect(panel2).not.toContainText("Choose this art’s .wplace template");
   expect(errors).toEqual([]);
@@ -323,18 +350,17 @@ test("exported board carries snapped templates into a fresh browser", async ({ p
 test("an art with no captured template prompts for its .wplace file instead of fetching", async ({ page }) => {
   const errors = watchErrors(page);
   const seen = [];
-  await stubStats(page, () => liveTile(false), seen);
   await openBoard(page);
+  await stubStats(page, () => liveTile(false), seen);
 
   await page.locator(".board").focus();
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
-  const statsBtn = page.getByRole("button", { name: "Art statistics" });
-  await expect(statsBtn).toBeVisible();
-  await statsBtn.click();
 
-  const panel = page.locator(".art-stats");
+  // Selecting the art asks the scheduler, which finds no template and surfaces
+  // the prompt inline in the inspector — still no stats fetch.
+  const panel = page.locator(".shell-inspector");
   await expect(panel).toContainText("Choose this art’s .wplace template file once");
-  expect(seen.length, "no stats fetch before a template exists").toBe(0);
+  expect(bundleRequests(seen).length, "no stats fetch before a template exists").toBe(0);
   expect(errors).toEqual([]);
 });

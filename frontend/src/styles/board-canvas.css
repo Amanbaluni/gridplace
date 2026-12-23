@@ -1,17 +1,27 @@
 /* Board canvas layer (plan §7): the one hand-written sheet left. Everything
    the board paints per-frame lives here — tiles, transient marks, drag ghost,
-   loading sweep, zoom chip, stats button, CRT scanlines. Token-only values;
+   loading sweep, compare layer, stats button, CRT scanlines. Token-only values;
    hex stays in themes.css / the tokens.css fallback (tests/security.mjs).
    Class names are the contract with Board.jsx / ArtTile.jsx / DragSession.js,
    which toggle them imperatively per frame — do not rename casually. */
 
 /* ---------- board surface ---------- */
-.board-wrap { position: fixed; inset: 0; background: var(--bg); }
+.board-wrap {
+  /* In-flow (not absolute): the board area's padding is the board's margin
+     on every side — absolute inset:0 would anchor to the padding box and
+     ignore it, gluing the board to the toolbar/sidebar/inspector. */
+  position: relative; width: 100%; height: 100%; background: var(--board);
+  border-radius: 18px; border: 1px solid var(--line); box-shadow: var(--shadow-sm);
+  overflow: hidden;
+  animation: canvasIn var(--dur-4, 500ms) var(--ease-enter) both; animation-delay: 70ms;
+  transition: background-color 0.28s var(--ease), border-color 0.28s var(--ease), border-radius 0.45s var(--ease);
+}
+@keyframes canvasIn { from { opacity: 0; clip-path: inset(6% 3% 10% 3% round 18px); } }
 .board {
   position: relative; width: 100%; height: 100%; overflow: hidden; outline: none;
   background-color: var(--board);
-  background-image: linear-gradient(var(--board-line) 1px, transparent 1px), linear-gradient(90deg, var(--board-line) 1px, transparent 1px);
-  background-size: 22px 22px;
+  background-image: radial-gradient(var(--board-line) 1px, transparent 1.1px);
+  background-size: 20px 20px;
   touch-action: none; /* fingers pan and pinch the board, never the page */
   -webkit-touch-callout: none; user-select: none;
 }
@@ -41,9 +51,12 @@
 /* ---------- tiles (placed by Board.jsx; only transforms change per frame) ---------- */
 .art-tile {
   position: absolute; left: 0; top: 0;
-  /* Borderless guarantee: arts are flush pixel rects — no border, shadow or
-     radius at rest. The one exception is the transient dragged lift. */
-  border: 0; box-shadow: none; border-radius: 0;
+  /* Prototype frame: resting shadow + hairline, square corners (owner
+     decision — radius stays 0). Hover deepens the shadow only; the dragged
+     lift (.dragging below) replaces it transiently. */
+  border: 0; border-radius: 0;
+  box-shadow: var(--shadow-tile), inset 0 0 0 1px var(--tile-hairline);
+  transition: box-shadow 0.25s var(--ease);
   box-sizing: border-box;
   transform-origin: 0 0;
   overflow: hidden;
@@ -53,7 +66,50 @@
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
+.art-tile:hover { box-shadow: var(--shadow-tile-hover), inset 0 0 0 1px var(--tile-hairline); }
+/* Expanding ring flash when a list/activity/overview jump lands on this art. */
+@keyframes tileFlash {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent), var(--shadow-tile), inset 0 0 0 1px var(--tile-hairline); }
+  100% { box-shadow: 0 0 0 12px transparent, var(--shadow-tile), inset 0 0 0 1px var(--tile-hairline); }
+}
+.art-tile.flash { animation: tileFlash 0.75s var(--ease) both; }
 .art-tile[hidden] { display: none; }
+/* Transient zoom readout (restored): shows the level briefly on change,
+   click returns to the whole board. A button only while visible. */
+.zoom-reset {
+  position: absolute; right: 14px; bottom: 14px; z-index: 40;
+  padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--ink-2); box-shadow: var(--shadow-sm);
+  font-family: var(--font-mono); font-size: 11px; font-variant-numeric: tabular-nums;
+  opacity: 0; pointer-events: none; transform: scale(0.92);
+  transition: opacity 0.2s var(--ease), transform 0.2s var(--spring);
+}
+.zoom-reset.on { opacity: 1; pointer-events: auto; transform: scale(1); }
+.zoom-reset:hover { border-color: var(--line-strong); color: var(--ink); }
+.zoom-reset:active { transform: scale(0.94); }
+/* Entrance fade on mount only (opacity — never a transform/filter on the art). */
+.art-tile { animation: tileFadeIn 0.35s var(--ease) backwards; }
+.board-view > .art-tile:nth-of-type(2) { animation-delay: 40ms; }
+.board-view > .art-tile:nth-of-type(3) { animation-delay: 80ms; }
+.board-view > .art-tile:nth-of-type(4) { animation-delay: 120ms; }
+.board-view > .art-tile:nth-of-type(5) { animation-delay: 160ms; }
+.board-view > .art-tile:nth-of-type(6) { animation-delay: 200ms; }
+.board-view > .art-tile:nth-of-type(7) { animation-delay: 240ms; }
+.board-view > .art-tile:nth-of-type(8) { animation-delay: 280ms; }
+@keyframes tileFadeIn { from { opacity: 0; } }
+/* Compare layer: unchanged tiles dim; changed tiles get the amber outline
+   at full opacity. Stagger is a toggle-time transition-delay sweep written
+   by Board.jsx. Pixel-inversion change marks are unaffected. */
+.board.showing-changes .art-tile { transition: opacity 0.3s var(--ease); }
+.board.showing-changes .art-tile:not(.compare-on) { opacity: 0.42; }
+/* Changed tiles also carry the prototype's amber ring while Compare is on,
+   on top of the inverted-pixel marks (both layers together, per owner
+   parity): the ring is the tile-level highlight, the inverted pixels are
+   the exact change readout. Unchanged tiles dim and carry neither. */
+.board.showing-changes .art-tile.compare-on {
+  outline: max(1px, calc(2px / var(--z, 1))) solid var(--changed);
+  outline-offset: calc(3px / var(--z, 1));
+}
 .board.mode-free .art-tile, .board.pan-mode .art-tile, .board[data-zoomed] .art-tile { cursor: grab; }
 .board[data-panning] .art-tile, .board.mode-free .art-tile.dragging { cursor: grabbing; }
 .art-tile.dragging { opacity: 0.85; box-shadow: var(--shadow-drag); }
@@ -71,7 +127,11 @@
   position: absolute; inset: 0; width: 100%; height: 100%;
   image-rendering: pixelated; pointer-events: none;
   mix-blend-mode: difference;
+  /* Trackers always run (marks accumulate), but the layer only shows while
+     Compare is on — the toggle is display-only. */
+  visibility: hidden;
 }
+.board.showing-changes .change-layer { visibility: visible; }
 .art-tile.showing-changes { background: var(--bg); }
 
 /* ---------- drag ghost (snaps instantly; DragSession repaints per frame) ---------- */
@@ -94,7 +154,11 @@
 .outline.hover { box-shadow: var(--shadow-hover); transition: opacity var(--m-hover); }
 .outline.hover.on { opacity: 1; }
 .outline.hover.on.busy { opacity: 0; }
-.outline.select { box-shadow: inset 0 0 0 var(--outline-w) var(--accent); transition: opacity var(--m-slow) var(--ease) var(--m-dialog); }
+.outline.select {
+  outline: var(--outline-w) solid var(--accent);
+  outline-offset: 3px;
+  transition: opacity var(--m-slow) var(--ease) var(--m-dialog);
+}
 .outline.select.on { opacity: 1; transition: none; }
 .outline.select.gliding { visibility: hidden; }
 
@@ -131,31 +195,3 @@
 .board[data-focus] .focus-scrim { opacity: 1; }
 .art-tile.is-focus { z-index: 2; }
 
-/* ---------- board chrome buttons (below the app bar) ---------- */
-/* Zoom level: top-left under the app bar; text only says how far in you are. */
-.zoom-reset {
-  position: fixed; top: calc(64px + env(safe-area-inset-top)); left: max(14px, env(safe-area-inset-left)); z-index: 50;
-  height: 30px; padding: 0 10px; opacity: 0; pointer-events: none; cursor: pointer;
-  border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--surface);
-  font-size: 11.5px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums;
-  transition: opacity var(--m-hover), background var(--m-hover), color var(--m-hover);
-}
-.zoom-reset.on { opacity: 1; pointer-events: auto; }
-.zoom-reset:hover { background: var(--surface-2); color: var(--ink); border-color: var(--line-strong); }
-@media (pointer: coarse) { .zoom-reset { height: 44px; } }
-
-/* Stats corner button, focused view only, top-right under the app bar. */
-.art-stats-btn {
-  position: absolute;
-  right: max(10px, env(safe-area-inset-right));
-  top: calc(64px + env(safe-area-inset-top));
-  z-index: 6;
-  display: inline-flex; align-items: center; gap: 5px;
-  min-height: 38px; padding: 0 10px;
-  border: 1px solid var(--line-strong); border-radius: var(--r-pill);
-  background: var(--surface); color: var(--ink);
-  box-shadow: var(--shadow-sm);
-  cursor: pointer; font: inherit; font-size: 13px;
-}
-.art-stats-btn svg { width: 16px; height: 16px; }
-.art-stats-btn:hover { background: var(--surface-2); }

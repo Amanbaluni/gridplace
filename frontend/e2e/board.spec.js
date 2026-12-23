@@ -80,25 +80,20 @@ test("dragging an art changes the free layout and undo asks before leaving it", 
   await expect(page.locator(".board")).toHaveClass(/mode-grid/);
   await page.keyboard.press("Control+z");
 
-  const prompt = page.locator(".undo-prompt.open");
+  // The question arrives as the prototype sticky toast, action included.
+  const prompt = page.locator(".toast");
   await expect(prompt).toBeVisible();
-  await expect(prompt).toContainText("Go to free layout?");
+  await expect(prompt).toContainText("switch to free layout to undo it there");
 
   // The body names the change once, mute verb plus the art, with no arrangement prefix.
-  const detail = prompt.locator(".status-text span");
-  await expect(detail).toContainText("Moved");
-  await expect(detail).not.toContainText("free layout:");
+  await expect(prompt).toContainText("Moved");
+  await expect(prompt).not.toContainText("free layout:");
 
-  // The confirm step is its arrow alone: the name lives in the label and the hover title.
+  // The confirm step is the toast's labelled action button.
   const confirm = page.getByRole("button", { name: "Go to free layout" });
-  await expect(confirm).toHaveAttribute("title", "Go to free layout");
-  await expect(confirm.locator("svg")).toHaveCount(1);
-  expect((await confirm.innerText()).trim(), "the confirm button carries no text").toBe("");
-  const confirmBox = await confirm.boundingBox();
-  expect(confirmBox).not.toBeNull();
-  expect(Math.abs(confirmBox.width - confirmBox.height), "the icon-only button is square").toBeLessThanOrEqual(0.5);
+  await expect(confirm).toContainText("Go to free layout");
 
-  // Nothing inside the plate spills past its edge, however long the art's name is.
+  // Nothing inside the toast spills past its edge, however long the art's name is.
   const spills = await prompt.evaluate((el) => {
     const plate = el.getBoundingClientRect();
     return [...el.children]
@@ -108,13 +103,12 @@ test("dragging an art changes the free layout and undo asks before leaving it", 
   });
   expect(spills, "every part of the prompt sits inside its box").toEqual([]);
 
-  // The plate itself stays inside the rail, not just its children inside the plate.
+  // The toast itself stays inside the window, centred at the bottom.
   const widths = await page.evaluate(() => {
-    const plate = document.querySelector(".undo-prompt").getBoundingClientRect();
-    const rail = document.querySelector(".status-rail").getBoundingClientRect();
-    return { plate: plate.width, rail: rail.width, left: plate.left, right: plate.right, window: window.innerWidth };
+    const plate = document.querySelector(".toast").getBoundingClientRect();
+    return { plate: plate.width, left: plate.left, right: plate.right, window: window.innerWidth };
   });
-  expect(widths.plate, "the prompt fits the rail").toBeLessThanOrEqual(widths.rail + 0.5);
+  expect(widths.plate, "the prompt fits the window").toBeLessThanOrEqual(widths.window + 0.5);
   expect(widths.left).toBeGreaterThanOrEqual(0);
   expect(widths.right).toBeLessThanOrEqual(widths.window);
 
@@ -126,7 +120,7 @@ test("dragging an art changes the free layout and undo asks before leaving it", 
   await expect(page).toHaveURL(/\/$/);
 
   // Back in the free layout the same undo can run, and it puts the art back.
-  await page.keyboard.press("4");
+  await page.keyboard.press("1");
   await expect(page.locator(".board")).toHaveClass(/mode-free/);
   await page.keyboard.press("Control+z");
   await expect(page.locator(".toast")).toContainText("Undid: Move / resize");
@@ -147,8 +141,9 @@ test("the drag ghost snaps to its landing spot with a translucent fill", async (
     const cs = getComputedStyle(ghost);
     const parts = getComputedStyle(view).transform === "none"
       ? [1, 0, 0, 1, 0, 0]
-      : getComputedStyle(view).transform.match(/[\d.-]+/g).map(Number);
-    const [, x, y] = /translate\(([\d.-]+)px,\s*([\d.-]+)px\)/.exec(ghost.style.transform) || [];
+      : getComputedStyle(view).transform.match(/-?[\d.]+(?:e[+-]?\d+)?/g).map(Number);
+    const br = document.querySelector(".board").getBoundingClientRect();
+    const [, x, y] = /translate\((-?[\d.]+(?:e[+-]?\d+)?)px,\s*(-?[\d.]+(?:e[+-]?\d+)?)px\)/.exec(ghost.style.transform) || [];
     const rect = ghost.getBoundingClientRect();
     return {
       hidden: ghost.hidden,
@@ -158,8 +153,8 @@ test("the drag ghost snaps to its landing spot with a translucent fill", async (
       borderStyle: cs.borderTopStyle,
       rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
       expected: {
-        left: parts[4] + Number(x) * parts[0],
-        top: parts[5] + Number(y) * parts[3],
+        left: br.left + parts[4] + Number(x) * parts[0],
+        top: br.top + parts[5] + Number(y) * parts[3],
         width: parseFloat(ghost.style.width) * parts[0],
         height: parseFloat(ghost.style.height) * parts[3],
       },
@@ -175,8 +170,15 @@ test("the drag ghost snaps to its landing spot with a translucent fill", async (
 
   // Drag the other way: the landing cell (and so the ghost's inline rect) must change.
   await page.mouse.move(spot.x - 120, spot.y - 80);
-  await expect.poll(async () => (await ghostState()).transform, { timeout: 5_000 }).not.toBe(first.transform);
-  const state = await ghostState();
+  // Poll until the repaint has landed a complete inline rect (a repaint frame
+  // can momentarily clear the ghost's inline transform/width).
+  let state;
+  await expect.poll(async () => {
+    state = await ghostState();
+    return state.transform !== first.transform
+      && Number.isFinite(state.expected.left) && Number.isFinite(state.expected.top)
+      && Number.isFinite(state.expected.width) && Number.isFinite(state.expected.height);
+  }, { timeout: 5_000 }).toBe(true);
   await page.mouse.up();
 
   expect(state.durations, "the ghost never transitions its geometry").toEqual(["0s"]);
@@ -294,9 +296,7 @@ test("adding an art with no free space on the board is refused in the dialog", a
 test("resizing from a corner updates the saved layout", async ({ page }) => {
   const errors = watchErrors(page);
   await openBoard(page, sparseBoard());
-  // the first-run panel starts open over the board's bottom centre — over this art's br grip
-  await page.keyboard.press("p");
-  await expect(page.locator('[data-testid="dock"]')).toBeHidden();
+  // The toolbar now sits above the board (never over a grip); nothing to put away.
 
   const spot = await findGrabbableTile(page);
   await page.mouse.move(spot.x, spot.y);   // hovering shows the corner grips
@@ -322,9 +322,6 @@ for (const [corner, dx, dy] of [["br", 70, 60], ["bl", -70, 60], ["tr", 70, -60]
   test(`resizing from the ${corner} corner makes the art bigger`, async ({ page }) => {
     const errors = watchErrors(page);
     await openBoard(page, sparseBoard());
-    // the first-run panel starts open over the board's bottom centre — over this art's br grip
-    await page.keyboard.press("p");
-    await expect(page.locator('[data-testid="dock"]')).toBeHidden();
 
     const spot = await findGrabbableTile(page);
     await page.mouse.move(spot.x, spot.y);
@@ -515,10 +512,7 @@ test("a finger drags an art too", async ({ page, browserName }) => {
   await page.setViewportSize({ width: 844, height: 390 });
   await openBoard(page);
 
-  // At this height the first-run panel covers most of the board, so put it away first
-  // (one handle click); a touch that lands on the panel never reaches the art under it.
-  await page.keyboard.press("p");
-  await expect(page.locator('[data-testid="dock"]')).toBeHidden();
+  // The bottom dock is a one-row bar at the very bottom; tiles above it stay touchable.
 
   const spot = await findGrabbableTile(page);
   const before = await tileStyle(page, spot.id);
@@ -541,17 +535,19 @@ test("keyboard zoom goes in with Enter and out with Esc", async ({ page }) => {
 
   await page.locator(".board").focus();
   await page.keyboard.press("Tab");     // first art in reading order
+  // A refit toast at this size may show for a few seconds; let it clear first.
+  await expect(page.locator(".toast")).toHaveCount(0, { timeout: 15_000 });
   await page.keyboard.press("Enter");   // zoom to it
 
-  // The name flashes for 1.5 s from the moment Enter is pressed, so check it before the slower
-  // zoom assertions (the badge only shows the final percentage once the glide has started).
-  await expect(page.locator(".name-flash")).toHaveCount(1);
-  await expect(page.locator(".name-flash")).toHaveText(/\S/);
-  await expect(page.locator(".zoom-reset")).toHaveText(/%$/);
+  // Selection is announced through the SR live region (no visual name plate any
+  // more), and the restored zoom badge shows the level while zoomed in.
+  await expect.poll(() => page.evaluate(() =>
+    [...document.querySelectorAll('[role="status"]')].some((el) => /\S/.test(el.textContent ?? "")),
+  )).toBe(true);
+  await expect(page.locator(".zoom-reset.on")).toBeVisible();
   await expect(page.locator(".board")).toHaveAttribute("data-focus", "");
 
   await page.keyboard.press("Escape");
-  await expect(page.locator(".zoom-reset")).toHaveText("");
   await expect.poll(() => page.evaluate(() => document.querySelector(".board").hasAttribute("data-focus"))).toBe(false);
   await expect(page).toHaveURL(/\/$/);
   expect(errors).toEqual([]);
@@ -660,19 +656,26 @@ test("Shift+arrows resize a grabbed art, and Esc cancels the whole grab", async 
   expect(errors).toEqual([]);
 });
 
-test("Compare mounts an overlay per art and takes them away again", async ({ page }) => {
+test("Compare shows the always-accumulating change overlays only while on", async ({ page }) => {
   const errors = watchErrors(page);
   await openBoard(page);
+
+  // Trackers run always for tracked arts: overlays are mounted (but hidden)
+  // even with Compare off — the toggle is display-only.
+  await expect(page.locator(".change-layer")).toHaveCount(COUNT);
+  await expect(page.locator(".change-layer").first()).toBeHidden();
 
   await page.locator(".board").focus();
   await page.keyboard.press("c");
   await expect(page.locator('[data-testid="compare-btn"]')).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".change-layer")).toHaveCount(COUNT);
-  await expect(page.locator(".toast")).toContainText("Shows pixels that changed since you turned Compare on");
+  await expect(page.locator(".change-layer").first()).toBeVisible();
+  await expect(page.locator(".toast")).toContainText("no changes found");
 
   await page.keyboard.press("c");
   await expect(page.locator('[data-testid="compare-btn"]')).toHaveAttribute("aria-pressed", "false");
-  await expect(page.locator(".change-layer")).toHaveCount(0);
+  await expect(page.locator(".change-layer")).toHaveCount(COUNT);
+  await expect(page.locator(".change-layer").first()).toBeHidden();
   expect(errors).toEqual([]);
 });
 

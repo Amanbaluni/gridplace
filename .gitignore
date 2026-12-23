@@ -3,4 +3,6 @@ dist
 .wrangler
 .DS_Store
 
-.env.example
+# Env files hold secrets (the .example template is tracked on purpose)
+.env*
+!.env.example

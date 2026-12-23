@@ -2,9 +2,10 @@
 // Pure helpers (parsePref/resolveMode) are Node-testable like board/model/memory.js;
 // the storage + subscription core mirrors the save-state store in services/persistence.js.
 
-export const THEMES = ["retro"];
+export const THEMES = ["paper"];
 export const MODES = ["auto", "light", "dark"];
-export const DEFAULT_PREF = { theme: "retro", mode: "auto" };
+export const ACCENTS = ["cobalt", "ember", "moss", "plum"];
+export const DEFAULT_PREF = { theme: "paper", mode: "auto", accent: "cobalt" };
 const THEME_STORAGE_KEY = "gridplace-theme";
 
 // Validates a stored preference field by field: an unknown theme falls back to the default
@@ -19,6 +20,7 @@ export function parsePref(raw) {
   return {
     theme: THEMES.includes(value.theme) ? value.theme : DEFAULT_PREF.theme,
     mode: MODES.includes(value.mode) ? value.mode : DEFAULT_PREF.mode,
+    accent: ACCENTS.includes(value.accent) ? value.accent : DEFAULT_PREF.accent,
   };
 }
 
@@ -35,7 +37,7 @@ export function nextModeSetting(mode) {
 
 export function serializePref(pref) {
   const valid = parsePref(pref && typeof pref === "object" ? pref : null);
-  return JSON.stringify({ v: 1, theme: valid.theme, mode: valid.mode });
+  return JSON.stringify({ v: 2, theme: valid.theme, mode: valid.mode, accent: valid.accent });
 }
 
 // The only place "auto" means anything: resolve a setting against the device's scheme.
@@ -84,7 +86,7 @@ export function subscribe(listener) {
 export function setPref(partial) {
   const current = ensureSnapshot();
   const next = parsePref({ ...current, ...(partial ?? {}) });
-  if (next.theme === current.theme && next.mode === current.mode) return current;
+  if (next.theme === current.theme && next.mode === current.mode && next.accent === current.accent) return current;
   snapshot = next;
   savePref(next);
   for (const listener of [...listeners]) {

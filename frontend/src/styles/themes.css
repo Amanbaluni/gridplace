@@ -1,90 +1,106 @@
-/* ---------- themes: the only place theme hexes live (plus the retro-light fallback in tokens.css) ---------- */
-/* Retro CRT only (UI overhaul): two token blocks (light/dark) defining the
-   IDENTICAL variable set — tests/themes.mjs fails until a future skin block
-   matches it. Components use semantic tokens only (Tailwind utilities mapped
-   in src/index.css). Add-a-theme checklist: .agents/features/themes.md §5.3
-   of .agents/plan.md. Scanline painting lives in board-canvas.css (.crt-lines
-   / .crt-sheet); --crt-op/--crt-line here drive it. */
+/* ---------- themes: the only place theme hexes live (plus the paper-light fallback in tokens.css) ---------- */
+/* Paper only (prototype rebuild): two base blocks (light/dark) defining the IDENTICAL variable
+   set — tests/themes.mjs fails until a future skin block matches it — plus accent override
+   blocks ([data-accent]) that swap only the accent variables. Components use semantic tokens
+   only (Tailwind utilities mapped in src/index.css). Scanlines are disabled in Paper
+   (--crt-op: 0 + transparent line); the CRT sheets in board-canvas.css become paint no-ops,
+   and the interior-clip gate in e2e/paper.spec.js still proves nothing paints over an art. */
 
-html[data-theme="retro"][data-mode="light"] {
+html[data-theme="paper"][data-mode="light"] {
   color-scheme: light;
-  --bg: #fffcf0; --board: #efe9ff; --surface: #ffffff; --surface-2: #f3efff;
-  --surface-3: color-mix(in srgb, var(--surface-2) 78%, var(--ink) 22%);
-  --ink: #1e0f38; --muted: #5a4480; --faint: #6d579c;
-  --line: #d9c8f2; --line-strong: #c2185b;
-  --accent: #c2185b; --accent-hi: #d81b60; --accent-ink: #ffffff; --accent-soft: #fde3ee;
-  --accent-on-soft: #c2185b; --accent-on-soft-hi: #9c1248;
-  --changed: #007a85; --changed-soft: #d6fbff;
-  --danger: #c62828; --danger-soft: #fde7e7;
-  --warn: #755c00; --warn-soft: #fff3c4;
-  --ok: #006e3a; --ok-soft: #dcf7e9;
-  --focus: #d81b60; --changed-on-soft: #007a85; --danger-on-soft: #c62828;
-  --warn-on-soft: #755c00; --ok-on-soft: #006e3a;
-  --r-card: 0px; --r-sheet: 0px; --r-ctl: 0px; --r-pill: 0px; --r-chip: 0;
-  --shadow: 4px 4px 0 rgba(194, 24, 91, .35), 0 0 18px rgba(194, 24, 91, .14); --shadow-sm: 3px 3px 0 rgba(194, 24, 91, .28);
+  --bg: #f2f1ec; --board: #fdfcf9; --surface: #fdfcf9; --surface-2: #f4f3ee;
+  --surface-3: #e9e7df;
+  --ink: #17181c; --ink-2: #3f4247; --muted: #606267; --faint: #a3a49c;
+  --backdrop: rgba(20, 20, 24, .38);
+  --line: #e3e1d8; --line-strong: #cdc9bc;
+  --accent: #2a56c6; --accent-hi: #1e43a8; --accent-ink: #ffffff; --accent-soft: #e5ebfb;
+  --accent-on-soft: #1e43a8; --accent-on-soft-hi: #2a56c6;
+  --accent-cobalt: #2a56c6; --accent-ember: #cf3d1e; --accent-moss: #3c7a3a; --accent-plum: #7b3fa6;
+  --changed: #9a5a06; --changed-soft: #f7ecd7;
+  --danger: #bf2b23; --danger-soft: #f9e3e0;
+  --warn: #8a5a08; --warn-soft: #f7ecd2;
+  --ok: #0e7c57; --ok-soft: #e0f1e8;
+  --focus: #1e43a8; --changed-on-soft: #9a5a06; --danger-on-soft: #bf2b23;
+  --warn-on-soft: #8a5a08; --ok-on-soft: #0a6547;
+  --r-card: 14px; --r-sheet: 18px; --r-ctl: 9px; --r-pill: 999px; --r-chip: 7px;
+  --shadow: 0 6px 16px rgba(24, 22, 18, .08), 0 32px 64px -24px rgba(24, 22, 18, .32);
+  --shadow-sm: 0 1px 2px rgba(24, 22, 18, .05), 0 4px 12px -6px rgba(24, 22, 18, .12);
   --shadow-hover: inset 0 0 0 1px color-mix(in srgb, var(--ink) 55%, transparent);
-  --shadow-drag: 4px 4px 0 var(--line-strong);
-  --bevel: none;
-  --font: "VT323", monospace;
-  --font-display: "Press Start 2P", monospace;
-  --font-mono: "VT323", monospace;
-  --board-line: rgba(30, 15, 56, .08); --crt-line: rgba(30, 15, 56, .10); --crt-op: 1; --ruler-op: 0; --outline-w: 2px;
-  --m-press: 60ms; --m-hover: 100ms; --m-dock: 160ms; --m-panel: 180ms; --m-dialog: 160ms;
-  --m-pause: 300ms; --m-slow: 700ms; --dur: var(--m-hover);
-  --ease: steps(3, end);
+  --shadow-drag: 0 14px 28px -14px rgba(24, 22, 18, .35);
+  --shadow-tile: 0 1px 2px rgba(24, 22, 18, .10), 0 8px 18px -12px rgba(24, 22, 18, .26);
+  --shadow-tile-hover: 0 2px 6px rgba(24, 22, 18, .12), 0 18px 32px -16px rgba(24, 22, 18, .36);
+  --toast-bg: #1b1c20; --toast-fg: #f7f6f1; --toast-accent: #ffb59e;
+  --tile-hairline: rgba(24, 22, 18, .13);
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --board-line: rgba(23, 24, 28, .10); --crt-line: transparent; --crt-op: 0; --outline-w: 2px;
+  --m-press: 120ms; --m-hover: 180ms; --m-panel: 280ms; --m-dialog: 300ms;
+  --m-pause: 2600ms; --m-slow: 700ms;   --ease: cubic-bezier(0.22, 1, 0.36, 1); --ease-enter: cubic-bezier(0.16, 1, 0.3, 1); --spring: cubic-bezier(0.34, 1.35, 0.64, 1);
+  --dur-1: 120ms; --dur-2: 200ms; --dur-3: 320ms; --dur-4: 500ms;
 }
 
-html[data-theme="retro"][data-mode="dark"] {
+html[data-theme="paper"][data-mode="dark"] {
   color-scheme: dark;
-  --bg: #060412; --board: #0e0820; --surface: #110d22; --surface-2: #1a1233;
-  --surface-3: color-mix(in srgb, var(--surface-2) 78%, var(--ink) 22%);
-  --ink: #e8d8ff; --muted: #a68fd0; --faint: #8f76b8;
-  --line: #3d2358; --line-strong: #ff2d78;
-  --accent: #ff2d78; --accent-hi: #ff5c96; --accent-ink: #0a0618; --accent-soft: rgba(255, 45, 120, .16);
-  --accent-on-soft: #ff8ab4; --accent-on-soft-hi: #ffb3cc;
-  --changed: #00f5ff; --changed-soft: rgba(0, 245, 255, .12);
-  --danger: #ff4444; --danger-soft: rgba(255, 68, 68, .14);
-  --warn: #ffe100; --warn-soft: rgba(255, 225, 0, .12);
-  --ok: #00ff88; --ok-soft: rgba(0, 255, 136, .12);
-  --focus: #ff5c96; --changed-on-soft: #00f5ff; --danger-on-soft: #ff4444;
-  --warn-on-soft: #ffe100; --ok-on-soft: #00ff88;
-  --r-card: 0px; --r-sheet: 0px; --r-ctl: 0px; --r-pill: 0px; --r-chip: 0;
-  --shadow: 4px 4px 0 rgba(255, 45, 120, .45), 0 0 24px rgba(255, 45, 120, .22); --shadow-sm: 3px 3px 0 rgba(255, 45, 120, .3);
+  --bg: #121215; --board: #1a1a1e; --surface: #1a1a1e; --surface-2: #212125;
+  --surface-3: #2a2a30;
+  --ink: #f2f2ee; --ink-2: #c6c7c2; --muted: #8f918c; --faint: #5c5e5a;
+  --backdrop: rgba(6, 6, 9, .66);
+  --line: #2b2b31; --line-strong: #3d3d45;
+  --accent: #8aa8ff; --accent-hi: #aac1ff; --accent-ink: #07102a; --accent-soft: rgba(112, 148, 255, .16);
+  --accent-on-soft: #aac1ff; --accent-on-soft-hi: #c3d2ff;
+  --accent-cobalt: #8aa8ff; --accent-ember: #f26643; --accent-moss: #7fc879; --accent-plum: #c58cf0;
+  --changed: #e8a63d; --changed-soft: rgba(232, 166, 61, .13);
+  --danger: #ff6a5e; --danger-soft: rgba(255, 106, 94, .13);
+  --warn: #e8a63d; --warn-soft: rgba(232, 166, 61, .13);
+  --ok: #35c48d; --ok-soft: rgba(53, 196, 141, .13);
+  --focus: #aac1ff; --changed-on-soft: #e8a63d; --danger-on-soft: #ff6a5e;
+  --warn-on-soft: #e8a63d; --ok-on-soft: #35c48d;
+  --r-card: 14px; --r-sheet: 18px; --r-ctl: 9px; --r-pill: 999px; --r-chip: 7px;
+  --shadow: 0 6px 16px rgba(0, 0, 0, .45), 0 32px 70px -26px rgba(0, 0, 0, .8);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, .4), 0 6px 14px -8px rgba(0, 0, 0, .55);
   --shadow-hover: inset 0 0 0 1px color-mix(in srgb, var(--ink) 55%, transparent);
-  --shadow-drag: 4px 4px 0 var(--line-strong);
-  --bevel: none;
-  --font: "VT323", monospace;
-  --font-display: "Press Start 2P", monospace;
-  --font-mono: "VT323", monospace;
-  --board-line: rgba(0, 245, 255, .07); --crt-line: rgba(0, 0, 0, .18); --crt-op: 1; --ruler-op: 0; --outline-w: 2px;
-  --m-press: 60ms; --m-hover: 100ms; --m-dock: 160ms; --m-panel: 180ms; --m-dialog: 160ms;
-  --m-pause: 300ms; --m-slow: 700ms; --dur: var(--m-hover);
-  --ease: steps(3, end);
+  --shadow-drag: 0 14px 28px -14px rgba(0, 0, 0, .65);
+  --shadow-tile: 0 1px 2px rgba(0, 0, 0, .5), 0 10px 22px -14px rgba(0, 0, 0, .7);
+  --shadow-tile-hover: 0 2px 6px rgba(0, 0, 0, .55), 0 22px 36px -16px rgba(0, 0, 0, .85);
+  --toast-bg: #f2f2ee; --toast-fg: #17181c; --toast-accent: #2a56c6;
+  --tile-hairline: rgba(255, 255, 255, .11);
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --board-line: rgba(242, 242, 238, .12); --crt-line: transparent; --crt-op: 0; --outline-w: 2px;
+  --m-press: 120ms; --m-hover: 180ms; --m-panel: 280ms; --m-dialog: 300ms;
+  --m-pause: 2600ms; --m-slow: 700ms;   --ease: cubic-bezier(0.22, 1, 0.36, 1); --ease-enter: cubic-bezier(0.16, 1, 0.3, 1); --spring: cubic-bezier(0.34, 1.35, 0.64, 1);
+  --dur-1: 120ms; --dur-2: 200ms; --dur-3: 320ms; --dur-4: 500ms;
 }
 
-/* Retro chrome details that belong to the skin, not the components. */
-html[data-theme="retro"] .modal-title { font-family: var(--font-display); font-size: 11px; letter-spacing: .5px; line-height: 1.5; text-transform: uppercase; color: var(--accent); text-shadow: 0 0 8px color-mix(in srgb, var(--accent) 40%, transparent); }
-html[data-theme="retro"] kbd { border-radius: 0; box-shadow: 0 2px 0 var(--line-strong); font-family: var(--font-mono); }
-
-/* ---------- board & status (retro laws; geometry in board-canvas.css) ---------- */
-html[data-theme="retro"] .art-tile.loading { background: var(--accent-soft); }
-html[data-theme="retro"] .art-tile.loading::after { display: none; }
-html[data-theme="retro"] .resize-handle[data-corner] { background: var(--accent); border: 3px solid var(--line-strong); border-radius: 0; }
-html[data-theme="retro"] .resize-handle.touch[data-corner] { border-width: 4px; }
-html[data-theme="retro"] .name-tag { border: 2px solid var(--line-strong); border-radius: 0; box-shadow: var(--shadow-sm); font-family: var(--font-mono); }
-html[data-theme="retro"] .board-empty-title {
-  text-shadow: 2px 0 var(--changed), -2px 0 var(--accent);
+/* Accent colourways: swap only the accent variables (+ focus ring follows accent-hi).
+   Cobalt is the base value in both blocks above; these blocks cover the other three. */
+html[data-theme="paper"][data-mode="light"][data-accent="ember"] {
+  --accent: #cf3d1e; --accent-hi: #b53317; --accent-ink: #ffffff; --accent-soft: #fae7e0;
+  --accent-on-soft: #a82c14; --accent-on-soft-hi: #8f2410; --focus: #b53317;
 }
-html[data-theme="retro"] .board-empty-title::after { content: "_"; color: var(--ok-on-soft); animation: crt-blink 1s step-end infinite; }
-@keyframes crt-blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
-html[data-theme="retro"] .status-plate { border: 2px solid var(--line-strong); border-radius: 0; box-shadow: var(--shadow-sm); }
-html[data-theme="retro"] .status-icon { border: 2px solid var(--line-strong); border-radius: 0; }
-html[data-theme="retro"] .zoom-reset { border: 2px solid var(--line-strong); border-radius: 0; box-shadow: var(--shadow-sm); color: var(--muted); }
-html[data-theme="retro"] .zoom-reset:hover { border-color: var(--changed); color: var(--ink); }
+html[data-theme="paper"][data-mode="light"][data-accent="moss"] {
+  --accent: #3c7a3a; --accent-hi: #2e5f2d; --accent-ink: #ffffff; --accent-soft: #e5f0e2;
+  --accent-on-soft: #2e5f2d; --accent-on-soft-hi: #1f4d1e; --focus: #2e5f2d;
+}
+html[data-theme="paper"][data-mode="light"][data-accent="plum"] {
+  --accent: #7b3fa6; --accent-hi: #632f8a; --accent-ink: #ffffff; --accent-soft: #f0e5f8;
+  --accent-on-soft: #632f8a; --accent-on-soft-hi: #7b3fa6; --focus: #632f8a;
+}
+html[data-theme="paper"][data-mode="dark"][data-accent="ember"] {
+  --accent: #f26643; --accent-hi: #ff8a6b; --accent-ink: #1c0d08; --accent-soft: rgba(242, 102, 67, .15);
+  --accent-on-soft: #ff8a6b; --accent-on-soft-hi: #ffa68f; --focus: #ff8a6b;
+}
+html[data-theme="paper"][data-mode="dark"][data-accent="moss"] {
+  --accent: #7fc879; --accent-hi: #9bd996; --accent-ink: #0a1a08; --accent-soft: rgba(127, 200, 121, .15);
+  --accent-on-soft: #9bd996; --accent-on-soft-hi: #b5e6b0; --focus: #9bd996;
+}
+html[data-theme="paper"][data-mode="dark"][data-accent="plum"] {
+  --accent: #c58cf0; --accent-hi: #d6a8f7; --accent-ink: #170826; --accent-soft: rgba(198, 140, 240, .15);
+  --accent-on-soft: #d6a8f7; --accent-on-soft-hi: #e4c2fa; --focus: #d6a8f7;
+}
 
-/* Retro typography floor for live hooks (VT323 renders small: keep these legible). */
-html[data-theme="retro"] .status-text strong { font-size: 16px; }
-html[data-theme="retro"] .status-text span { font-size: 14px; }
-html[data-theme="retro"] .status-text.is-single { font-size: 16px; }
-html[data-theme="retro"] .name-tag { font-size: 14px; }
-html[data-theme="retro"] .zoom-reset { font-family: var(--font); font-size: 16px; }
+/* Paper chrome details that belong to the skin, not the components. */
+html[data-theme="paper"] .modal-title { font-family: var(--font-display); font-weight: 650; letter-spacing: -0.018em; }
+html[data-theme="paper"] kbd { font-family: var(--font-mono); }

@@ -51,8 +51,10 @@ test("drawer sort cycles A–Z → Newest → Largest without touching the board
     new Intl.Collator(undefined, { numeric: true, sensitivity: "base" }).compare(p.name, q.name)).map((a) => a.name);
   expect(await rowNames(page)).toEqual(byName);
 
-  // Memory meter: a real progressbar, no pixel blocks (pixel theme is gone).
-  await expect(page.locator('[data-testid="my-arts-panel"] [role="progressbar"]')).toBeVisible();
+  // Storage moved to the sidebar card (prototype): a real progressbar there,
+  // and the My arts panel itself no longer repeats it.
+  await expect(page.locator('[data-testid="my-arts-panel"] .memory')).toHaveCount(0);
+  await expect(page.locator('#sidebar [role="progressbar"]')).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/drawer-retro-light.png` });
 
   await toggle.click();
@@ -74,16 +76,17 @@ test("drawer sort cycles A–Z → Newest → Largest without touching the board
   expect(errors).toEqual([]);
 });
 
-test("drawer in retro dark shows the sort toggle and a mono memory value", async ({ page }) => {
+test("drawer in paper dark shows the sort toggle and a mono memory value", async ({ page }) => {
   const errors = watchErrors(page);
   await openBoard(page);
   await setMode(page, "dark", FIXTURE.arts.length);
   await openPanel(page);
   await expect(page.getByTestId("drawer-sort")).toBeVisible();
-  await expect(page.locator('[data-testid="my-arts-panel"] [role="progressbar"]')).toBeVisible();
-  const mono = await page.locator('[data-testid="my-arts-panel"] .memory-value').evaluate((el) => getComputedStyle(el).fontFamily);
-  expect(mono.toLowerCase()).toMatch(/vt323|mono|consolas|cascadia/);
-  await page.screenshot({ path: `${SHOTS}/drawer-retro-dark.png` });
+  await expect(page.locator('#sidebar [role="progressbar"]')).toBeVisible();
+  const mono = await page.locator('#sidebar #sideMem').evaluate((el) => getComputedStyle(el).fontFamily);
+  expect(mono.toLowerCase()).toMatch(/jetbrains|mono|consolas|cascadia/);
+  expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe("paper");
+  await page.screenshot({ path: `${SHOTS}/drawer-paper-dark.png` });
   expect(errors).toEqual([]);
 });
 

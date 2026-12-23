@@ -8,8 +8,8 @@ import { useLatest } from "./useLatest.js";
 // uses it to hide the arts that are far off screen.
 //
 // Mouse wheel zooms towards the pointer, dragging empty space pans, two fingers pinch and pan.
-export function useCanvasView({ boardRef, viewRef, sizeRef, onChange, onPinchStart }) {
-  const callbacks = useLatest({ onChange, onPinchStart });   // always the latest ones
+export function useCanvasView({ boardRef, viewRef, sizeRef, onChange, onPinchStart, onFocusWheelOut }) {
+  const callbacks = useLatest({ onChange, onPinchStart, onFocusWheelOut });   // always the latest ones
 
   // the view only reads these refs later, from events and animation frames, never while rendering
   const [refs] = useState(() => ({ boardRef, viewRef, sizeRef, callbacks }));
@@ -50,7 +50,13 @@ function createView({ boardRef, viewRef, sizeRef, callbacks }) {
   function write() {
     frame = 0;
     const el = getView();
-    if (el) el.style.transform = `translate(${view.tx}px, ${view.ty}px) scale(${view.z})`;
+    if (el) {
+      el.style.transform = `translate(${view.tx}px, ${view.ty}px) scale(${view.z})`;
+      el.style.setProperty("--z", view.z);   // zoom-compensated outline widths inside the board
+    }
+    // Dot-grid parallax: the board's dot background follows the pan (mod one cell).
+    const board = getBoard();
+    if (board) board.style.backgroundPosition = `${((view.tx % 20) + 20) % 20}px ${((view.ty % 20) + 20) % 20}px`;
     getCallbacks().onChange(view);
   }
   const schedule = () => { if (!frame) frame = requestAnimationFrame(write); };
@@ -112,6 +118,8 @@ function createView({ boardRef, viewRef, sizeRef, callbacks }) {
     const { w, h } = size();
     let delta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
     if (e.ctrlKey) delta *= 4;        // a trackpad pinch arrives as small Ctrl + wheel steps
+    // Window focus: wheeling out at fit exits focus mode instead of zooming past it.
+    if (delta > 0 && view.z <= 1.001 && getCallbacks().onFocusWheelOut?.()) return;
     view = zoomAt(view, e.clientX - box.left, e.clientY - box.top, view.z * Math.exp(-delta * 0.0015), w, h);
     schedule();
   }

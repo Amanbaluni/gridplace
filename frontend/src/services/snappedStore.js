@@ -5,14 +5,12 @@
 // and Stats simply re-prompts for the .wplace file next reload.
 
 import { PALETTE_VERSION } from "../board/model/wplacePalette.js";
-import { SNAP_ALGORITHMS, DEFAULT_SNAP_ALGORITHM } from "./snapAlgorithms.js";
+import { DEFAULT_SNAP_ALGORITHM } from "./snapAlgorithms.js";
+import { subscribeWipe, wasBoardWipedAtStart } from "./persistence.js";
 
-export const ALLOWED_SNAP_ALGORITHMS = Object.values(SNAP_ALGORITHMS);
-import { subscribeWipe } from "./persistence.js";
-
-export const SNAPPED_DB = "gridplace-art-stats";
-export const SNAPPED_STORE = "snapped";
-export const SNAPPED_CAP_BYTES = 64 * 1024 * 1024;
+const SNAPPED_DB = "gridplace-art-stats";
+const SNAPPED_STORE = "snapped";
+const SNAPPED_CAP_BYTES = 64 * 1024 * 1024;
 
 export const geometryKeyOf = (a) =>
   a ? `${a.tx},${a.ty},${a.px},${a.py},${a.width},${a.height}` : null;
@@ -131,7 +129,7 @@ export async function putSnapped(art, snapped) {
   return record;
 }
 
-export async function clearSnapped() {
+async function clearSnapped() {
   memory.clear();
   await safe(() => idbClear(), false);
 }
@@ -185,4 +183,7 @@ export function hookSnappedWipe() {
   if (wipeHooked) return;
   wipeHooked = true;
   subscribeWipe(() => { void clearSnapped(); });
+  // The startup expiry wipe already fired before this lazy module loaded (and
+  // subscribeWipe only notifies future wipes): clear now if it did.
+  if (wasBoardWipedAtStart()) void clearSnapped();
 }

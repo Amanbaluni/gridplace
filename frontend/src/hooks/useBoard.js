@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+﻿import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createBoardFile } from "../services/boardFile.js";
 import {
   adoptRevision,
@@ -39,7 +39,7 @@ export function useBoard(viewportRatio, onSaveFailed) {
   // see: a fast second add or another tab's write can land between two clicks (R4, R6).
   const boardRef = useRef(board);
   const [adoption, setAdoption] = useState(null);   // { label, rev } of a board another tab replaced
-  useEffect(() => { boardRef.current = board; }, [board]);
+  useLayoutEffect(() => { boardRef.current = board; }, [board]);
 
   // the layout that is shown: the saved one, fitted to the current window
   const tree = useMemo(
@@ -168,6 +168,7 @@ export function useBoard(viewportRatio, onSaveFailed) {
   const exportBoard = useCallback(async () => {
     const latest = boardRef.current;
     const base = { arts: latest.arts, layout: latest.home, ratio: latest.homeRatio };
+    let collectFailed = false;
     try {
       const { collectStatsTemplates } = await import("../services/statsTransfer.js");
       const statsTemplates = await collectStatsTemplates(latest.arts);
@@ -178,8 +179,10 @@ export function useBoard(viewportRatio, onSaveFailed) {
       }
     } catch (err) {
       console.error("Template export failed, exporting board only:", err);
+      collectFailed = true;
     }
-    return { text: createBoardFile(base), templatesOmitted: false };
+    // A failed collection may have omitted templates that exist: don't claim a complete export.
+    return { text: createBoardFile(base), templatesOmitted: collectFailed && latest.arts.length > 0 };
   }, []);
 
   const undoStep = past.length ? past[past.length - 1].step : null;   // what Undo would undo, or null

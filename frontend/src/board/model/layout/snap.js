@@ -18,23 +18,6 @@ export function targetsOf(others, axis, W) {
   return out;
 }
 
-// Moves `pos` (the start of something `size` long) so its start, middle or end lands on the closest
-// target line within `thr`. Returns the new position and the target lines it now sits on.
-export function snapAxis(pos, size, targets, thr) {
-  const offsets = [0, size / 2, size];
-  let delta = null;
-  for (const off of offsets) {
-    for (const t of targets) {
-      const d = t.p - (pos + off);
-      if (Math.abs(d) <= thr && (delta === null || Math.abs(d) < Math.abs(delta))) delta = d;
-    }
-  }
-  if (delta === null) return { pos, hits: [] };
-  const next = pos + delta;
-  const hits = targets.filter((t) => offsets.some((off) => Math.abs(t.p - (next + off)) < 1e-6));
-  return { pos: next, hits };
-}
-
 // Turns the lines an art snapped to into guide lines to draw: { o: "v" | "h", p, a, b } in W x H units.
 // A vertical guide runs from the highest to the lowest of the arts it lines up (and the dragged one).
 export function guidesFor(box, xHits, yHits) {

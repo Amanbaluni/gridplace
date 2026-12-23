@@ -2,94 +2,94 @@
    instead of in a <style> block, which the policy would drop. Kept tiny: it is the only page that
    may be all a user sees.
 
-   Theme token subset: keep in sync with src/styles/themes.css. The 10 blocks below are copied
-   hex-exact (one per theme/mode combo) from the matching block there -- offline.html is static
-   and cannot load the app bundle, so this duplication is deliberate; tests/themes.mjs parity-
-   checks every value against themes.css. theme-init.js sets the same data-theme/data-mode
-   from the saved preference (Auto resolved against the device). The display faces below are
-   copied from tokens.css for the same reason: without them the pixel/retro skins silently fall
-   back to system fonts (the font files themselves are in the SW precache). */
+   Theme token subset: keep in sync with src/styles/themes.css. The 2 blocks below are copied
+   hex-exact from the matching paper blocks there (cobalt accent values; the offline page does not
+   carry accent overrides) -- offline.html is static and cannot load the app bundle, so this
+   duplication is deliberate; tests/themes.mjs parity-checks every value against themes.css.
+   theme-init.js sets the same data-theme/data-mode/data-accent from the saved preference
+   (Auto resolved against the device). The display faces below are copied from tokens.css for
+   the same reason (the font files themselves are in the SW precache). */
 @font-face {
-  font-family: "Pixelify Sans";
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/fonts/inter-var.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/jetbrains-mono-400.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/jetbrains-mono-500.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono";
   font-style: normal;
   font-weight: 600;
   font-display: swap;
-  src: url("/fonts/pixelify-sans-600.woff2") format("woff2");
-}
-@font-face {
-  font-family: "Press Start 2P";
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url("/fonts/press-start-2p-400.woff2") format("woff2");
-}
-@font-face {
-  font-family: "VT323";
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url("/fonts/vt323-400.woff2") format("woff2");
+  src: url("/fonts/jetbrains-mono-600.woff2") format("woff2");
 }
 
-
-
-
-
-
-
-
-html[data-theme="retro"][data-mode="light"] {
+html[data-theme="paper"][data-mode="light"] {
   color-scheme: light;
-  --bg: #fffcf0;
-  --board: #efe9ff;
-  --surface: #ffffff;
-  --surface-2: #f3efff;
-  --ink: #1e0f38;
-  --muted: #5a4480;
-  --line: #d9c8f2;
-  --line-strong: #c2185b;
-  --accent: #c2185b;
+  --bg: #f2f1ec;
+  --board: #fdfcf9;
+  --surface: #fdfcf9;
+  --surface-2: #f4f3ee;
+  --ink: #17181c;
+  --muted: #606267;
+  --line: #e3e1d8;
+  --line-strong: #cdc9bc;
+  --accent: #2a56c6;
   --accent-ink: #ffffff;
-  --accent-soft: #fde3ee;
-  --changed: #007a85;
-  --danger: #c62828;
-  --warn: #755c00;
-  --ok: #006e3a;
-  --r-card: 0px;
-  --r-sheet: 0px;
-  --r-ctl: 0px;
-  --r-pill: 0px;
-  --crt-line: rgba(30, 15, 56, .10);
-  --crt-op: 1;
-  --font: "VT323", monospace;
-  --font-display: "Press Start 2P", monospace;
+  --accent-soft: #e5ebfb;
+  --changed: #9a5a06;
+  --danger: #bf2b23;
+  --warn: #8a5a08;
+  --ok: #0e7c57;
+  --r-card: 14px;
+  --r-sheet: 18px;
+  --r-ctl: 9px;
+  --r-pill: 999px;
+  --crt-line: transparent;
+  --crt-op: 0;
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
-html[data-theme="retro"][data-mode="dark"] {
+html[data-theme="paper"][data-mode="dark"] {
   color-scheme: dark;
-  --bg: #060412;
-  --board: #0e0820;
-  --surface: #110d22;
-  --surface-2: #1a1233;
-  --ink: #e8d8ff;
-  --muted: #a68fd0;
-  --line: #3d2358;
-  --line-strong: #ff2d78;
-  --accent: #ff2d78;
-  --accent-ink: #0a0618;
-  --accent-soft: rgba(255, 45, 120, .16);
-  --changed: #00f5ff;
-  --danger: #ff4444;
-  --warn: #ffe100;
-  --ok: #00ff88;
-  --r-card: 0px;
-  --r-sheet: 0px;
-  --r-ctl: 0px;
-  --r-pill: 0px;
-  --crt-line: rgba(0, 0, 0, .18);
-  --crt-op: 1;
-  --font: "VT323", monospace;
-  --font-display: "Press Start 2P", monospace;
+  --bg: #121215;
+  --board: #1a1a1e;
+  --surface: #1a1a1e;
+  --surface-2: #212125;
+  --ink: #f2f2ee;
+  --muted: #8f918c;
+  --line: #2b2b31;
+  --line-strong: #3d3d45;
+  --accent: #8aa8ff;
+  --accent-ink: #07102a;
+  --accent-soft: rgba(112, 148, 255, .16);
+  --changed: #e8a63d;
+  --danger: #ff6a5e;
+  --warn: #e8a63d;
+  --ok: #35c48d;
+  --r-card: 14px;
+  --r-sheet: 18px;
+  --r-ctl: 9px;
+  --r-pill: 999px;
+  --crt-line: transparent;
+  --crt-op: 0;
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
 body {
@@ -101,8 +101,8 @@ body {
 }
 main {
   max-width: 40ch; background: var(--surface); border: 1px solid var(--line);
-  border-top: 4px solid var(--accent); padding: 24px 28px;
+  border-top: 4px solid var(--accent); border-radius: var(--r-card); padding: 24px 28px;
 }
 .offline-logo { width: 72px; height: 72px; image-rendering: pixelated; }
-h1 { font-family: var(--font-display); color: var(--ink); }
+h1 { font-family: var(--font-display); font-weight: 650; letter-spacing: -0.02em; color: var(--ink); }
 p { color: var(--muted); }

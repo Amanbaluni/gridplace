@@ -2,11 +2,15 @@
 
 Pin your wplace arts to one board and watch them live.
 
-The board fills the window. The app bar (top) holds Add art, My arts, Files,
-Undo, Compare and Appearance; the floating dock (bottom centre) picks the
-arrangement — Free, Grid, Sorted or Collage — and each arrangement's
-setting. Drop or paste `.wplace` files anywhere in the window to add them.
-Right-click (or long-press) an art for Zoom / Statistics / Delete.
+The window is a docked shell: a sidebar (search, My arts, Changed,
+Appearance, Restore/backup, activity and storage), a toolbar above the
+board (arrangement — Free, Grid or Collage — and each
+arrangement's setting, plus Undo, Expand and Add art), and an inspector
+(right) with the selected art's completion and a board overview. On a
+phone the sidebar becomes a drawer opened from the logo, and the toolbar
+is a one-row bottom dock. Drop or paste `.wplace` files anywhere in the
+window to add them. Right-click (or long-press) an art for Zoom /
+Statistics / Delete.
 
 ## Using it
 
@@ -15,25 +19,27 @@ Right-click (or long-press) an art for Zoom / Statistics / Delete.
 | `Ctrl/Cmd+K` | command palette (every action, searchable) |
 | `?` | keyboard shortcuts list |
 | `N` | add art (`.wplace` files) |
-| `M` / `1`–`4` | next arrangement / pick one: grid, sorted, collage, free |
+| `M` / `1`–`3` | next arrangement / pick one: free, grid, collage (Grid's strip sorts A–Z / newest / largest) |
 | `T` | tidy the free layout (closes gaps) |
 | `C` | invert pixels that changed since you turned Compare on |
 | `L` | list of arts (delete there; `Ctrl+Z` or the list's undo brings it back) |
 | arrows / `WASD` / `Tab` | select an art; `Enter` or a click zooms in |
-| `P` | show/hide the layout dock |
+| `P` | show/hide the board toolbar |
+| `F` | expand the board to the full window (chrome collapses; `Esc` exits) |
 | `Space` (art selected) | grab / drop the art for keyboard moving |
 | `Alt+L` | cycle light·dark·auto (no menu opens) |
 | Stats button (zoomed-in art) | completion %, per-colour remaining |
 | `Esc` / double-click empty space | zoom out |
 
 Free arrangement: drag an art to move it, drag any corner to resize. Export and import live under
-**Files** in the app bar (top right); backups are JSON (`gridplace-board` v1).
+**Restore/backup** in the sidebar; backups are JSON (`gridplace-board` v1).
 
 ## Themes
 
-One theme: **Retro CRT**, in light and dark versions. Switch light/dark/auto
-from **Appearance** in the app bar (top right), or press `Alt+L` to cycle
-instantly. An older saved theme choice simply becomes Retro CRT.
+One theme: **Paper**, in light and dark versions with four accent colours
+(cobalt, ember, moss, plum). Switch light/dark/auto and accent from
+**Appearance** in the sidebar, or press `Alt+L` to cycle the mode
+instantly. An older saved theme choice simply becomes Paper.
 
 ## Limits and saved data
 

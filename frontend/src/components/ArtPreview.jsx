@@ -23,6 +23,9 @@ export default function ArtPreview({ art }) {
       // after the dialog closed, or let an older draw win over a newer one.
       if (cancelled || result.cancelled || id !== drawToken.current) return;
       setDrawn(art);
+    }).catch(() => {
+      // A rejected draw must not leave the spinner turning forever.
+      if (!cancelled && id === drawToken.current) setDrawn(art);
     });
     return () => { cancelled = true; };
   }, [art]);

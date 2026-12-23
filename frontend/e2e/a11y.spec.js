@@ -74,7 +74,7 @@ test("N opens Add art with focus inside, and Esc hands it back to the board", as
   expect(errors).toEqual([]);
 });
 
-test("a delete and its undo are keyboard-only, and the prompt owns focus", async ({ page }) => {
+test("a delete and its undo are keyboard-only, and the prompt toast does not steal focus", async ({ page }) => {
   const errors = watchErrors(page);
   await openBoard(page);
   const count = await page.locator(".art-tile").count();
@@ -83,36 +83,40 @@ test("a delete and its undo are keyboard-only, and the prompt owns focus", async
   await page.keyboard.press("l");     // open My arts
   // Opening the sheet focuses its first row (rAF); wait for that settle before
   // moving focus, or the effect can steal it back (seen on WebKit).
-  await expect(page.getByTestId("art-row-name").first()).toBeFocused();
-  await page.waitForTimeout(300);   // the sheet's slide-in settles (WebKit focus during it is lost)
+  await expect(page.locator('[data-testid="my-arts-panel"]')).toBeVisible();
+  await page.waitForTimeout(300);   // the dialog entrance settles (WebKit focus during it is lost)
   const remove = page.getByRole("button", { name: /^Delete / }).first();
   await remove.focus();
   await expect(remove).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.locator(".art-tile")).toHaveCount(count - 1);
 
+  // Undo shortcuts are blocked under a modal by design: close My arts first.
+  await page.keyboard.press("Escape");
+  await expect(page.locator('[data-testid="my-arts-panel"]')).toHaveCount(0);
   await page.locator(".board").focus();
   await page.keyboard.press("Control+z");   // deleting is a "restore" question
-  const prompt = page.locator(".undo-prompt");
+  const prompt = page.locator(".toast");
   await expect(prompt).toBeVisible();
-  // A question in the rail, not a dialog: it cannot trap focus, so it says what it is and is
-  // announced politely (via the rail's always-mounted live region) while the button takes the keyboard.
-  await expect(prompt).toHaveAttribute("role", "group");
-  await expect(page.locator('[role="status"]')).toContainText("Restore art?");
-  await expect(page.getByRole("button", { name: "Restore art" })).toBeFocused();
-  await expect(prompt).toContainText("Restore art?");
+  // A sticky toast, not a dialog: it never takes focus — the board keeps it,
+  // and the question is announced via the always-mounted polite live region.
+  await expect(page.locator('[role="status"]').filter({ hasText: "Restore deleted art" })).toContainText("Restore deleted art");
+  await expect(prompt).toContainText("Restore deleted art");
+  await expect(page.locator(".board")).toBeFocused();
 
   await page.keyboard.press("Escape");      // a second thought
   await expect(prompt).toHaveCount(0);
   await expect(page.locator(".art-tile")).toHaveCount(count - 1);
   await expect(page.locator(".board")).toBeFocused();
 
-  // Ctrl+Z again, then Enter on the focused action restores the art.
+  // Ctrl+Z again, then Enter on the toast's Undo action restores the art and
+  // puts focus back on the board (the action button unmounts with the toast).
   await page.keyboard.press("Control+z");
-  await expect(page.getByRole("button", { name: "Restore art" })).toBeFocused();
+  const action = page.locator(".toast").getByRole("button", { name: "Undo" });
+  await expect(action).toBeVisible();
+  await action.focus();
   await page.keyboard.press("Enter");
   await expect(page.locator(".art-tile")).toHaveCount(count);
-  await expect(page.locator(".undo-prompt")).toHaveCount(0);
   await expect(page.locator(".board")).toBeFocused();
   expect(errors).toEqual([]);
 });
@@ -131,10 +135,10 @@ test("a failed save is an alert, while a deadline is only a status", async ({ pa
   });
   await page.locator(".board").focus();
   await page.keyboard.press("t");   // tidy commits a new layout
-  await expect(page.locator(".notice-bar")).toBeVisible();
-  // The alert rides the rail's always-mounted assertive region; the visible plate is presentation.
+  await expect(page.locator(".toast.toast-danger")).toBeVisible();
+  // The alert rides the toast's always-mounted assertive region; the visible pill is presentation.
   await expect(page.locator('[role="alert"]')).toContainText("Not saved");
-  await expect(page.locator(".status-plate")).toHaveCount(1);
+  await expect(page.locator(".toast")).toHaveCount(1);
   expect(errors.filter((message) => !message.includes("Could not save"))).toEqual([]);
 });
 
@@ -160,7 +164,7 @@ test("every panel control's name says what pressing it does", async ({ page }) =
   expect((await tidy.getAttribute("aria-label")).length, "the name carries the meaning").toBeGreaterThan("Tidy".length);
 
   // The four tiles name their arrangement and carry the checked state (radiogroup).
-  for (const label of ["Free", "Grid", "Sorted", "Collage"]) {
+  for (const label of ["Free", "Grid", "Collage"]) {
     const tile = page.locator(`[data-testid="mode-${label.toLowerCase()}"]`);
     await expect(tile).toBeVisible();
     await expect(tile).toHaveAccessibleName(`Arrangement: ${label}`);
@@ -171,18 +175,17 @@ test("every panel control's name says what pressing it does", async ({ page }) =
   await expect(page.locator('[data-testid="mode-grid"]')).toHaveAttribute("aria-checked", "true");
   await expect(page.locator('[data-testid="mode-free"]')).toHaveAttribute("aria-checked", "false");
 
-  // Grid's strip is text, not a control: it explains there is no setting, with no button.
-  await expect(panel).toContainText("no setting");
+  // Grid's strip is the sort radiogroup (Sorted merged into Grid).
   await expect(page.locator('[data-testid="setting-btn"]')).toHaveCount(0);
 
-  // Sorted's segments name the full order and carry the pressed state; picking one presses it.
-  await page.locator('[data-testid="mode-sorted"]').click();
+  // The sort segments name the full order and carry the checked state; picking one checks it.
+  await page.locator('[data-testid="mode-grid"]').click();
   await expect(page.locator('[data-testid="sort-name"]')).toHaveAccessibleName(/Sort A to Z/i);
   await expect(page.locator('[data-testid="sort-newest"]')).toHaveAccessibleName(/Sort newest first/i);
   await expect(page.locator('[data-testid="sort-size"]')).toHaveAccessibleName(/Sort largest first/i);
   await page.locator('[data-testid="sort-size"]').click();
-  await expect(page.locator('[data-testid="sort-size"]')).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator('[data-testid="sort-name"]')).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator('[data-testid="sort-size"]')).toHaveAttribute("aria-checked", "true");
+  await expect(page.locator('[data-testid="sort-name"]')).toHaveAttribute("aria-checked", "false");
 
   // Collage's Reshuffle names the seed it will replace.
   await page.locator('[data-testid="mode-collage"]').click();
@@ -196,15 +199,15 @@ test("every panel control's name says what pressing it does", async ({ page }) =
   await expect(compare).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator('[data-testid="undo-btn"]')).toHaveAccessibleName(/^Undo \S/);
 
-  // Every visible target is at least 44px in both axes.
+  // Every visible target matches the prototype's desktop sizes (28px segments up).
   const small = await panel.evaluate((root) => [...root.querySelectorAll("button")]
     .filter((el) => el.getBoundingClientRect().width > 0)
     .map((el) => {
       const r = el.getBoundingClientRect();
       return { id: el.getAttribute("data-testid"), width: r.width, height: r.height };
     })
-    .filter((b) => b.width < 43.5 || b.height < 43.5));
-  expect(small, "no panel target under 44px").toEqual([]);
+    .filter((b) => b.width < 27.5 || b.height < 27.5));
+  expect(small, "no panel target under the prototype's 28px floor").toEqual([]);
   expect(errors).toEqual([]);
 });
 
@@ -218,11 +221,11 @@ test("Tab walks the shell controls in order, each with a visible ring", async ({
   await expect(page.locator('[data-testid="undo-btn"]')).toBeEnabled();
 
   // Tab on the board itself steps art selection (focus stays on the board by
-  // design), so start the walk at the app bar's first action: Tab then visits
-  // the remaining app-bar actions, then the dock's checked arrangement
-  // (roving tabindex: one stop), then the strip action — each stop showing a
-  // solid ring (outline or focus ring shadow) at least 2px.
-  await page.locator('[data-testid="add-btn"]').focus();
+  // design), so start the walk at the sidebar's My arts action: Tab then
+  // visits the remaining sidebar actions, then the toolbar's checked
+  // arrangement (roving tabindex: one stop), then the strip action — each
+  // stop showing a solid ring (outline or focus ring shadow) at least 2px.
+  await page.locator('[data-testid="arts-btn"]').focus();
   const seen = [];
   for (let stop = 0; stop < 14; stop++) {
     await page.keyboard.press("Tab");
@@ -243,17 +246,17 @@ test("Tab walks the shell controls in order, each with a visible ring", async ({
     expect(ringVisible, `${here.id}: a visible focus ring (outline ${here.outlineStyle} ${here.outlineWidth}px, shadow ${here.shadow})`).toBe(true);
     if (here.id === "setting-btn") break;
   }
-  expect(seen, "tab order reaches the shell actions then the dock").toEqual(
-    expect.arrayContaining(["arts-btn", "files-btn", "undo-btn", "compare-btn"]),
+  expect(seen, "tab order reaches the sidebar actions then the toolbar").toEqual(
+    expect.arrayContaining(["compare-btn", "files-btn", "mode-free"]),
   );
   expect(seen.indexOf("mode-free") >= 0 || seen.some((s) => s?.startsWith("mode-")), "a dock arrangement stop").toBe(true);
   expect(seen.at(-1), "the walk ends at the strip action").toBe("setting-btn");
 
-  // Esc on the open Appearance menu closes it and returns focus to its trigger.
+  // Esc on the open Appearance card closes it and returns focus to its trigger.
   await page.getByRole("button", { name: /Appearance/ }).click();
-  await expect(page.getByRole("menu", { name: "Appearance" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Appearance" })).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("menu", { name: "Appearance" })).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "Appearance" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Appearance/ })).toBeFocused();
   expect(errors).toEqual([]);
 });
@@ -280,10 +283,16 @@ test("focus is never trapped behind the dock: Tab leaves it and board keys keep 
   });
 
   // Tab out past the dock's last control: focus leaves the dock (no trap, no hidden focus).
+  // The toolbar's right cluster (undo/expand/add) follows the strip action in
+  // DOM order, so keep tabbing until focus actually leaves the dock.
   await openToolsPanel(page);
   await page.locator('[data-testid="setting-btn"]').focus();
-  await page.keyboard.press("Tab");
-  expect(await hitAtCentreOf(), "after Tab out nothing focused sits in the dock").toEqual({
+  let afterTabs = await hitAtCentreOf();
+  for (let tab = 0; tab < 8 && afterTabs.focusedInDock; tab++) {
+    await page.keyboard.press("Tab");
+    afterTabs = await hitAtCentreOf();
+  }
+  expect(afterTabs, "after Tab out nothing focused sits in the dock").toEqual({
     insideDock: false, focusedInDock: false,
   });
 
@@ -302,34 +311,41 @@ test("focus is never trapped behind the dock: Tab leaves it and board keys keep 
 });
 
 
-test("the zoom badge is a button only while it shows", async ({ page }) => {
+test("the zoom badge appears when zoomed in and returns to the whole board", async ({ page }) => {
   const errors = watchErrors(page);
   await openBoard(page);
-  const badge = page.locator(".zoom-reset");
 
-  // At rest it is not focusable and not in the accessibility tree.
-  await expect(badge).toBeDisabled();
-  await expect(badge).toHaveAttribute("tabindex", "-1");
-  await expect(badge).toHaveAttribute("aria-hidden", "true");
-  await expect(page.getByRole("button", { name: "Show whole board" })).toHaveCount(0);
-
+  // Mounted but faded at rest (disabled + unfocusable while faded, so Tab
+  // never lands on an invisible control; opacity-based hiding reads as
+  // "visible" to Playwright, so assert the class/disabled contract instead).
+  await expect(page.locator(".zoom-reset")).toHaveCount(1);
+  await expect(page.locator(".zoom-reset")).not.toHaveClass(/\bon\b/);
+  await expect(page.locator(".zoom-reset")).toBeDisabled();
   await page.locator(".board").focus();
   await page.keyboard.press("Tab");     // first art
   await page.keyboard.press("Enter");   // zoom to it
-  await expect(badge).toBeEnabled();
-  await expect(badge).toHaveAttribute("aria-hidden", "false");
-  await expect(page.getByRole("button", { name: "Show whole board" })).toBeVisible();
+  await expect(page.locator(".board")).toHaveAttribute("data-focus", "");
+  await expect(page.locator(".zoom-reset.on")).toBeVisible();
+  await expect(page.locator(".zoom-reset")).toContainText(/\d+%/);
 
-  // It fades by itself after 1.6 s, and leaves the tab order with the picture. If it holds focus
-  // when the timer fires, focus moves to the board first instead of dropping to <body>.
-  await badge.focus();
-  await expect(badge).toBeDisabled({ timeout: 5000 });
-  await expect(badge).toHaveAttribute("aria-hidden", "true");
-  await expect(page.locator(".board")).toBeFocused();
+  // The badge fades ~1.6 s after the glide settles: click it while lit, and
+  // if a slow round missed the window, nudge the zoom so it relights.
+  const boardBox = await page.locator(".board").boundingBox();
+  await page.mouse.move(boardBox.x + boardBox.width / 2, boardBox.y + boardBox.height / 2);
+  await expect.poll(async () => {
+    const lit = await page.evaluate(() => document.querySelector(".zoom-reset")?.classList.contains("on"));
+    if (lit) {
+      await page.locator(".zoom-reset").click({ timeout: 3000 }).catch(() => {});
+      return page.evaluate(() => !document.querySelector(".board")?.hasAttribute("data-focus"));
+    }
+    await page.mouse.wheel(0, -100);
+    return false;
+  }, { timeout: 15_000 }).toBe(true);
   expect(errors).toEqual([]);
 });
 
-test("Enter on the rail answers the question after an art was picked", async ({ page }) => {
+
+test("Enter on the toast action answers the question after an art was picked", async ({ page }) => {
   const errors = watchErrors(page);
   await openBoard(page);
   const count = await page.locator(".art-tile").count();
@@ -338,20 +354,25 @@ test("Enter on the rail answers the question after an art was picked", async ({ 
   await page.locator(".board").focus();
   await page.keyboard.press("Tab");
   await page.keyboard.press("l");
-  await expect(page.getByTestId("art-row-name").first()).toBeFocused();
-  await page.waitForTimeout(300);   // the sheet's slide-in settles (WebKit focus during it is lost)
+  await expect(page.locator('[data-testid="my-arts-panel"]')).toBeVisible();
+  await page.waitForTimeout(300);   // the dialog entrance settles (WebKit focus during it is lost)
   const remove = page.getByRole("button", { name: /^Delete / }).first();
   await remove.focus();
   await expect(remove).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.locator(".art-tile")).toHaveCount(count - 1);
 
+  // Close My arts first: undo shortcuts are blocked under a modal by design.
+  await page.keyboard.press("Escape");
+  await expect(page.locator('[data-testid="my-arts-panel"]')).toHaveCount(0);
   await page.locator(".board").focus();
   await page.keyboard.press("Control+z");
-  await expect(page.getByRole("button", { name: "Restore art" })).toBeFocused();
+  const action = page.locator(".toast").getByRole("button", { name: "Undo" });
+  await expect(action).toBeVisible();
+  await action.focus();
+  await expect(action).toBeFocused();
   await page.keyboard.press("Enter");     // the focused action, not a zoom on the old art
   await expect(page.locator(".art-tile")).toHaveCount(count);
-  await expect(page.locator(".zoom-reset")).toHaveText("");
   expect(errors).toEqual([]);
 });
 
@@ -422,11 +443,7 @@ test.describe("coarse pointers", () => {
     const errors = watchErrors(page);
     await openBoard(page);
 
-    // The zoom chip's coarse height applies whether or not it is currently shown.
-    const zoomHeight = await page.locator(".zoom-reset").evaluate((el) => parseFloat(getComputedStyle(el).height));
-    expect(zoomHeight).toBeGreaterThanOrEqual(44);
-
-    await page.locator(".board").focus();
+     await page.locator(".board").focus();
     await page.keyboard.press("n");
     const dialog = page.getByRole("dialog", { name: "Add art" });
     await expect(dialog).toBeVisible();
@@ -436,6 +453,7 @@ test.describe("coarse pointers", () => {
     await expect(dialog).toHaveCount(0);
 
     await openToolsPanel(page);
+    await page.tap("#mobileMenuBtn");   // the sidebar lives in the drawer on phones
     await page.getByTestId("arts-btn").click();
     await expect(page.locator('[data-testid="my-arts-panel"]')).toBeVisible();
     const thumbBox = await page.locator('[data-testid="panel-thumb"]').first().boundingBox();

@@ -11,6 +11,7 @@ export default function ArtContextMenu({ x, y, artName, canStats, onZoom, onStat
   useBackLayer(true, onClose);
 
   useEffect(() => {
+    const opener = document.activeElement;   // focus returns here on close (the ⋯ button, or the board)
     const raf = requestAnimationFrame(() => itemRefs.current[0]?.focus({ preventScroll: true }));
     const onPointerDown = (e) => {
       if (rootRef.current && !rootRef.current.contains(e.target)) onClose();
@@ -19,6 +20,9 @@ export default function ArtContextMenu({ x, y, artName, canStats, onZoom, onStat
     return () => {
       cancelAnimationFrame(raf);
       document.removeEventListener("pointerdown", onPointerDown);
+      if (opener instanceof HTMLElement && opener !== document.body && document.contains(opener)) {
+        opener.focus({ preventScroll: true });
+      }
     };
   }, [onClose]);
 
@@ -49,7 +53,7 @@ export default function ArtContextMenu({ x, y, artName, canStats, onZoom, onStat
       role="menu"
       aria-label={`Actions for ${artName}`}
       onKeyDown={onKeyDown}
-      className="crt-sheet fixed z-[95] w-56 rounded-card border border-line bg-surface p-1.5 text-ink shadow-panel"
+      className="crt-sheet ctx-in fixed z-[95] w-56 rounded-[12px] border border-line bg-surface p-1.5 text-ink shadow-panel"
     >
       <p className="truncate px-2.5 pt-1 pb-1.5 text-[11px] font-bold tracking-wide text-muted uppercase">{artName}</p>
       {items.map((item, i) => {

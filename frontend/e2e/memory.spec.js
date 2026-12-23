@@ -23,17 +23,18 @@ async function openPanel(page) {
   await expect(page.locator('[data-testid="my-arts-panel"]')).toBeVisible();
 }
 
-test("the meter shows used-of-limit and state in My arts, and drops when an art is deleted", async ({ page }) => {
+test("the sidebar storage shows used-of-cap and state, and drops when an art is deleted", async ({ page }) => {
   const errors = watchErrors(page);
   await openBoard(page);
 
   await openPanel(page);
-  const meter = page.locator('[data-testid="my-arts-panel"] .memory');
-  await expect(meter).toBeVisible();
-  const beforeText = await meter.locator(".memory-value").innerText();
-  expect(beforeText, "used of limit is written out").toMatch(/^\S+ (MB|GB) of \S+ (MB|GB)$/);
-  await expect(meter.locator(".memory-state")).toHaveText(/Comfortable|Getting full|Almost full/);
-  await expect(meter.locator("[role=\"progressbar\"]")).toHaveAttribute("aria-valuetext", /Comfortable|Getting full|Almost full/);
+  // Storage lives in the sidebar card (prototype); My arts no longer repeats it.
+  await expect(page.locator('[data-testid="my-arts-panel"] .memory')).toHaveCount(0);
+  const meter = page.locator("#sidebar");
+  await expect(meter.locator(".side-bar")).toBeVisible();
+  const beforeText = await meter.locator("#sideMem").innerText();
+  expect(beforeText, "used of cap is written out").toMatch(/^\S+ (MB|GB) \/ \S+ (MB|GB)$/);
+  await expect(meter.locator("#storageNote")).toContainText(/free|Comfortable|Getting full|Almost full|Over|At limit/);
   const before = usedMB(beforeText);
 
   // The drawer defaults to A–Z, whose first row is a tiny art whose removal would not move the
@@ -41,7 +42,7 @@ test("the meter shows used-of-limit and state in My arts, and drops when an art 
   const largest = FIXTURE.arts.reduce((big, art) =>
     (art.width * art.height > big.width * big.height ? art : big), FIXTURE.arts[0]);
   await page.getByRole("button", { name: `Delete ${largest.name}` }).click();
-  await expect.poll(async () => usedMB(await meter.locator(".memory-value").innerText())).toBeLessThan(before);
+  await expect.poll(async () => usedMB(await meter.locator("#sideMem").innerText())).toBeLessThan(before);
   await expect(page.locator('[data-testid="my-arts-panel"] li')).toHaveCount(FIXTURE.arts.length - 1);
   expect(errors).toEqual([]);
 });
@@ -54,8 +55,8 @@ test("a max-size board loads within committed pricing and keeps every art", asyn
   await openPanel(page);
   // Committed (display-only) pricing fits the 40M-px cap on every tier (H-04): the state is a
   // fullness word, never "Over limit", and nothing is trimmed for a smaller device's sake.
-  await expect(page.locator('[data-testid="my-arts-panel"] .memory-state')).toHaveText(/Comfortable|Getting full|Almost full/);
-  await expect(page.locator('[data-testid="my-arts-panel"] .memory-free')).toContainText(/free$/);
+  await expect(page.locator("#sidebar #storageNote")).toContainText(/free|Comfortable|Getting full|Almost full/);
+  await expect(page.locator("#sidebar #sideMem")).toBeVisible();
   await expect(page.locator('[data-testid="my-arts-panel"] li')).toHaveCount(10, "no art is deleted for exceeding a smaller device's limit");
   expect(errors).toEqual([]);
 });
@@ -88,13 +89,13 @@ test("a max-size import fits committed pricing, shows no warning, and imports", 
 test.describe("phone panel", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
-  test("the meter is visible in the phone panel too", async ({ page }) => {
+  test("storage is visible in the phone drawer too", async ({ page }) => {
     const errors = watchErrors(page);
     await openBoard(page);
-    await page.getByTestId("arts-btn").tap();
-    await expect(page.locator('[data-testid="my-arts-panel"]')).toBeVisible();
-    await expect(page.locator('[data-testid="my-arts-panel"] .memory')).toBeVisible();
-    await expect(page.locator('[data-testid="my-arts-panel"] .memory-value')).toContainText("of");
+    await page.tap("#mobileMenuBtn");
+    await expect(page.locator("#sidebar")).toBeVisible();
+    await expect(page.locator("#sidebar .side-bar")).toBeVisible();
+    await expect(page.locator("#sidebar #sideMem")).toContainText("/");
     expect(errors).toEqual([]);
   });
 });

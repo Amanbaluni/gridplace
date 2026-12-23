@@ -27,6 +27,16 @@ export function fitRect(r, aspect, ratio = DEFAULT_BOARD_RATIO) {
   return { x: r.x + (r.w - w) / 2, y: r.y + (r.h - h) / 2, w, h };
 }
 
+// The one cell-fraction -> board-pixel mapping every tile surface uses (settled
+// targets, drag tile-targets, and the drop ghost): fit the art into the cell at the
+// board's current pixel shape, then scale fractions to pixels. Keeping this in one
+// place is what keeps the ghost pixel-identical to the landed tile.
+export function fitCellPx(cell, aspect, size) {
+  const shape = size.w / size.h;
+  const r = fitRect(cell, aspect, shape);
+  return { x: r.x * size.w, y: r.y * size.h, w: r.w * size.w, h: r.h * size.h };
+}
+
 // ---------- the saved "tree" is just a chain of leaves ----------
 export function leaves(tree) {
   const out = [], stack = tree ? [tree] : [];

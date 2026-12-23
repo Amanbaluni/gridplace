@@ -61,10 +61,10 @@ const html = read("index.html");
 ok(!/fonts\.(googleapis|gstatic)\.com/.test(html), "index.html makes no Google Fonts request");
 ok(html.includes("/src/main.jsx"), "the app still boots from its own module");
 
-const font = join(root, "public", "fonts", "pixelify-sans-600.woff2");
-ok(statSync(font).size > 1024, "the Pixelify woff2 is committed");
+const font = join(root, "public", "fonts", "inter-var.woff2");
+ok(statSync(font).size > 1024, "the Inter woff2 is committed");
 const tokens = read("src/styles/tokens.css");
-ok(/@font-face[\s\S]*font-family:\s*"Pixelify Sans"[\s\S]*font-display:\s*swap/.test(tokens), "tokens.css defines the self-hosted face with font-display: swap");
+ok(/@font-face[\s\S]*font-family:\s*"Inter"[\s\S]*font-display:\s*swap/.test(tokens), "tokens.css defines the self-hosted face with font-display: swap");
 ok(!/local\(/.test(tokens), "the face does not trust a local font");
 
 // Touch and motion are browser settings, not app decoration: the board alone claims `touch-action`
@@ -153,7 +153,7 @@ const offline = read("public/offline.html");
 ok(/<link rel="stylesheet" href="\/offline\.css"/.test(offline), "the offline page loads /offline.css");
 ok(!/<style[\s>]/i.test(offline), "the offline page carries no inline styles under the CSP");
 ok(!/<style[\s>]/i.test(sw), "the offline fallback carries no inline styles either");
-ok(sw.includes("/fonts/pixelify-sans-600.woff2"), "the service worker caches the font");
+ok(sw.includes("/fonts/inter-var.woff2"), "the service worker caches the font");
 ok(/url\.origin !== self\.location\.origin/.test(sw), "the service worker leaves other origins (wplace tiles) alone");
 ok(/Promise\.allSettled/.test(sw), "install tolerates an unreachable file");
 ok(sw.includes("offlineResponse()"), "offline navigation always has a response");

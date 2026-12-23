@@ -64,7 +64,7 @@ console.log("== arrangements ==");
 for (const ratio of [16/9, 9/19.5, 1, 4/3]) {
   for (const n of [1,2,3,7,25,100,300]) {
     const arts=mkArts(n,n);
-    for (const mode of ["grid","sorted","collage"]) {
+    for (const mode of ["grid","collage"]) {
       const t0=performance.now();
       const r=A.arrange(mode,arts,ratio,3,"name");
       const dt=performance.now()-t0;
@@ -83,8 +83,9 @@ console.log("== arrangements: balanced row heights (no sliver rows) ==");
   const r=rng(258);
   const arts=Array.from({length:31},(_,i)=>({_id:"a"+i,name:"Art "+i,width:Math.round((0.2+r()*4.8)*100),height:100}));
   const W=16/9;
-  for(const mode of ["grid","sorted"]){
-    const rects=A.arrange(mode,arts,W,3,"name");
+  for(const sortBy of ["name","newest","size"]){
+    const mode=`grid/${sortBy}`;
+    const rects=A.arrange("grid",arts,W,3,sortBy);
     const byY=new Map();
     for(const b of rects.values()) if(!byY.has(b.y)) byY.set(b.y,b.h);
     const heights=[...byY.values()];

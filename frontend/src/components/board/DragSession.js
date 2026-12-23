@@ -7,7 +7,7 @@
 //
 // Everything is imperative, so this file has no hooks: Board owns the elements and passes them in.
 
-import { computeRects, fitRect } from "../../board/model/layout/trees.js";
+import { computeRects, fitCellPx, saneRatio } from "../../board/model/layout/trees.js";
 
 export const DRAG_MS = 190;   // how long a committed layout glides when a gesture commits mid-render
 
@@ -19,12 +19,10 @@ function tileTargets(tree, arts, size) {
   const out = new Map();
   if (!tree) return out;
   const cells = computeRects(tree);
-  const shape = size.w / size.h;
   for (const art of arts) {
     const cell = cells.get(art._id);
     if (!cell) continue;
-    const r = fitRect(cell, art.width / art.height, shape);
-    out.set(art._id, { x: r.x * size.w, y: r.y * size.h, w: r.w * size.w, h: r.h * size.h });
+    out.set(art._id, fitCellPx(cell, art.width / art.height, size));
   }
   return out;
 }
@@ -44,15 +42,16 @@ function placeGhost(element, rect, view, invalid = false) {
 
 // The ghost rect for a landing cell: the same aspect-fit the tiles get, so the box shows the
 // art exactly as it would sit there (including a shrunk-to-fit landing). The model hands over
-// W-unit boxes (x/w in board widths), while fitRect — like tileTargets above — works in
-// fractions, so convert first; feeding W-units straight in floated the ghost ~a board-ratio
-// too far right.
-function ghostRectPx(rect, art, size) {
+// W-unit boxes (x/w in board widths, where the board width is the logical `ratio`), while
+// fitRect — like tileTargets above — works in fractions, so convert first (dividing by the
+// ratio, exactly as toLeaf stores the dropped leaf); feeding W-units straight in floated the
+// ghost ~a board-ratio too far right, and dividing by the pixel shape instead made the ghost
+// drift from the tile whenever the board element's own shape differed from its old size.
+function ghostRectPx(rect, art, size, ratio) {
   if (!rect || !art) return null;
-  const shape = size.w / size.h;
-  const cell = { x: rect.x / shape, y: rect.y, w: rect.w / shape, h: rect.h };
-  const r = fitRect(cell, art.width / art.height, shape);
-  return { x: r.x * size.w, y: r.y * size.h, w: r.w * size.w, h: r.h * size.h };
+  const W = saneRatio(ratio);
+  const cell = { x: rect.x / W, y: rect.y, w: rect.w / W, h: rect.h };
+  return fitCellPx(cell, art.width / art.height, size);
 }
 
 // Snap guides are drawn on the screen, not in the zoomed board, so they stay one pixel wide at any
@@ -107,7 +106,7 @@ export function createDragSession({ els, geom, anims, liveRef, targets, view, si
     targets.current = next;
     latestDeps().applyGeometry?.(!reducedRef?.current, DRAG_MS, { targets: next, live: liveRef.current });
     const v = view.get();
-    const ghostPx = rect ? ghostRectPx(rect, a.art, sizeRef.current) : next.get(id);
+    const ghostPx = rect ? ghostRectPx(rect, a.art, sizeRef.current, ratio) : next.get(id);
     placeGhost(ghost.current, ghostPx, v, !valid);
     placeGuides(guides.current, bands, v, sizeRef.current, ratio);
     latestDeps().syncOverlays?.();
@@ -125,7 +124,7 @@ export function createDragSession({ els, geom, anims, liveRef, targets, view, si
       guides: bands,
       valid,
     };
-    const ghostPx = rect ? ghostRectPx(rect, a.art, sizeRef.current) : null;
+    const ghostPx = rect ? ghostRectPx(rect, a.art, sizeRef.current, ratio) : null;
     placeGhost(ghost.current, ghostPx, v, !valid);
     placeGuides(guides.current, bands, v, sizeRef.current, ratio);
     latestDeps().syncOverlays?.();
@@ -144,7 +143,7 @@ export function createDragSession({ els, geom, anims, liveRef, targets, view, si
       guides: bands,
       valid,
     };
-    const px = rect ? ghostRectPx(rect, a.art, size) : null;
+    const px = rect ? ghostRectPx(rect, a.art, size, ratio) : null;
     const el = els.current.get(id);
     if (el && px) {
       const prev = geom?.current.get(id);

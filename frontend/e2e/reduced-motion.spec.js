@@ -19,11 +19,11 @@ test("the zoom arrives at once and no tile animation runs", async ({ page }) => 
   await page.locator(".board").focus();
   await page.keyboard.press("Tab");     // first art
   await page.keyboard.press("Enter");   // zoom to it
-  await expect(page.locator(".zoom-reset")).toHaveText(/%$/);
+  // The badge exists (restored) but arrives without any animation (asserted below via __animateCalls).
+  await expect(page.locator(".zoom-reset")).toHaveCount(1);
   await expect(page.locator(".board")).toHaveAttribute("data-focus", "");
 
   await page.keyboard.press("Escape");  // back to the whole board
-  await expect(page.locator(".zoom-reset")).toHaveText("");
   await expect.poll(() => page.evaluate(() => document.querySelector(".board").hasAttribute("data-focus"))).toBe(false);
 
   expect(await page.evaluate(() => window.__animateCalls), "no Web Animation runs").toBe(0);

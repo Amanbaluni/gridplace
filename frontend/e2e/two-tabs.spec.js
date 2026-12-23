@@ -20,17 +20,18 @@ test("a newer board from another tab is adopted with the tab's name and can be u
   await expect(tab2.locator(".art-tile")).toHaveCount(0);
 
   await expect(page.locator(".art-tile")).toHaveCount(0);
-  // A notice in the rail, not a dialog (5.4): it announces the replacement politely and offers the
+  // A sticky prompt toast, not a dialog (5.4): it announces the replacement politely and offers the
   // undo without claiming focus it does not keep.
-  const notice = page.getByRole("group", { name: "Board replaced by Tab 2" });
+  const notice = page.locator(".toast");
   await expect(notice).toBeVisible();
+  await expect(notice).toContainText("Board replaced by Tab 2");
   await expect(notice).toContainText("Undo brings back this tab's version");
-  // The announcement rides the rail's always-mounted live region, and focus stays where it was.
-  await expect(page.locator('[role="status"]')).toContainText("Board replaced by Tab 2");
+  // The announcement rides the toast's always-mounted live region, and focus stays where it was.
+  await expect(page.locator('[role="status"]').filter({ hasText: "Board replaced by Tab 2" })).toContainText("Board replaced by Tab 2");
   await expect(page.locator(".board")).toBeFocused();
 
   // Undo is memory only and re-saves this tab's version, so the board comes back and stays saved.
-  await page.getByRole("button", { name: "Undo board replacement" }).click();
+  await notice.getByRole("button", { name: "Undo" }).click();
   await expect(page.locator(".art-tile")).toHaveCount(FIXTURE.arts.length);
   await expect(notice).toBeHidden();
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("gridplace-board")).arts.length))
@@ -53,7 +54,7 @@ test("a second tab that only opens the same board is adopted silently", async ({
   await expect.poll(() => tab2.evaluate(() => JSON.parse(localStorage.getItem("gridplace-board")).rev))
     .toBeGreaterThanOrEqual(2);
 
-  await expect(page.locator(".undo-prompt.open")).toHaveCount(0);
+  await expect(page.locator(".toast").filter({ hasText: "Board replaced" })).toHaveCount(0);
   await expect(page.locator(".art-tile")).toHaveCount(FIXTURE.arts.length);
   // both tabs agree on one revision
   const revs = await Promise.all([page, tab2].map((p) => p.evaluate(() => JSON.parse(localStorage.getItem("gridplace-board")).rev)));

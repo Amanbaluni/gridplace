@@ -11,6 +11,7 @@ import { Button } from "./ui/button.jsx";
 import { ErrorText } from "./ui/modal.jsx";
 import { cn } from "../lib/utils.js";
 import { artSteadyBytes, formatMemory, projectMemory } from "../board/model/memory.js";
+import { pickTracked } from "../utils/changeTracker.js";
 import { computeRects, saneRatio } from "../board/model/layout/trees.js";
 import { insertAll } from "../board/model/layout/packing.js";
 import MemoryMeter from "./MemoryMeter.jsx";
@@ -119,7 +120,9 @@ export default function FileUpload({ existing, home, homeRatio, imported, onPrev
     const unnamed = toAdd.some((item) => !item.name.trim());
     // The projected whole-app memory if exactly the arts that would be added went in. Derived from
     // the current list every render, so removing a row recomputes (and can unlock Add) at once.
-    const projected = projectMemory(existing, toAdd.map((item) => item.art));
+    const projectedAddArts = toAdd.map((item) => item.art);
+    const projectedTracked = pickTracked([...existing, ...projectedAddArts]).ids;
+    const projected = projectMemory(existing, projectedAddArts, undefined, projectedTracked);
     const memoryOver = projected.usedBytes > projected.limit;
     const toAddKeys = new Set(toAdd.map((item) => item.key));
 
@@ -210,7 +213,7 @@ export default function FileUpload({ existing, home, homeRatio, imported, onPrev
                 {reading ? <LoaderCircle className="size-6 shrink-0 animate-spin" aria-hidden="true" /> : <Upload className="size-6 shrink-0" />}
                 <span className="grid min-w-0 gap-px leading-tight">
                     <strong className="text-[13px] font-semibold text-ink">{reading ? "Reading…" : items.length ? "Add more" : "Drop .wplace files"}</strong>
-                    <small className="text-[11px] text-faint">.wplace files</small>
+                    <small className="text-[11px] text-muted">.wplace files</small>
                 </span>
             </div>
 
@@ -244,7 +247,7 @@ export default function FileUpload({ existing, home, homeRatio, imported, onPrev
                                     ) : (
                                         <strong className="truncate text-xs font-semibold">{item.fileName}</strong>
                                     )}
-                                    <small id={`upload-note-${item.key}`} className={cn("truncate text-[11px] text-faint", skipped && "text-danger-on-soft")}>
+                                    <small id={`upload-note-${item.key}`} className={cn("truncate text-[11px] text-muted", skipped && "text-danger-on-soft")}>
                                         {!item.name.trim() && item.art && !duplicate && !item.error
                                             ? "A name is required"
                                             : item.error

@@ -8,6 +8,7 @@ import "./index.css"; // Tailwind v4 entry (preflight + @theme token mapping) โ€
 import "./styles/tokens.css";
 import "./styles/themes.css";
 import "./styles/board-canvas.css"; // the one hand-written sheet: board/tiles/marks (plan ยง7)
+import "./styles/shell.css"; // shell chrome: sidebar, toolbar, inspector column, drawer, dock
 
 // Before anything reads the saved board: wipe it if nobody came back for 30 days, otherwise renew the deadline.
 startSession();

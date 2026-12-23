@@ -38,6 +38,21 @@ export function parseTileBundle(buffer) {
   return tiles;
 }
 
+// The fingerprint embedded in a bundle's manifest (see worker bundle.js), or
+// null for bundles minted before manifests carried one.
+function bundleEtagOf(buffer) {
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  if (bytes.length < 4) return null;
+  const manifestLen = new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0);
+  if (4 + manifestLen > bytes.length) return null;
+  try {
+    const manifest = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + manifestLen)));
+    return typeof manifest?.etag === "string" ? manifest.etag : null;
+  } catch {
+    return null;
+  }
+}
+
 // --- aggregation core (pure; Node tests drive addCrop with synthetic RGBA) ---
 
 export function createAggregator({ width, height, indices, palette, needed, rgbLookup = buildRgbLookup() }) {
@@ -113,12 +128,26 @@ function timeoutSignal(signal, ms) {
   return { signal: controller.signal, cleanup };
 }
 
-export async function fetchArtTiles(art, { signal, manual = false } = {}) {
+const unquoteEtag = (value) => (value ? value.replace(/^W\//, "").replaceAll('"', "") : null);
+
+// Fetches one art's tile bundle, optionally conditioned on the fingerprint
+// stored with its last summary: a 304 answer proves the tiles are unchanged
+// since that summary, so no bundle body moves (see worker handleArt).
+// Returns { tiles, etag } on 200, or { notModified: true, etag } on 304.
+export async function fetchArtBundle(art, { signal, manual = false, etag = null } = {}) {
   if (STATS_ORIGIN === null) throw new Error("Stats tile service is not configured in this build.");
   const ox = art.tx * TILE_SIZE + art.px;
   const oy = art.ty * TILE_SIZE + art.py;
   const path = `/art/${ox}/${oy}/${art.width}/${art.height}`;
-  const url = `${STATS_ORIGIN}${path}${manual ? `?_=${Date.now()}` : ""}`;
+  // Conditionality rides the query string (?since=<etag>): a custom
+  // If-None-Match request header would preflight, and the response ETag
+  // header is not readable cross-origin without an expose grant. The
+  // fingerprint itself travels inside the bundle manifest (bundleEtagOf).
+  const query = new URLSearchParams();
+  if (manual) query.set("_", String(Date.now()));
+  if (etag) query.set("since", etag);
+  const qs = query.toString();
+  const url = `${STATS_ORIGIN}${path}${qs ? `?${qs}` : ""}`;
   const { signal: merged, cleanup } = timeoutSignal(signal, FETCH_TIMEOUT_MS);
   try {
     const res = await fetch(url, {
@@ -126,8 +155,10 @@ export async function fetchArtTiles(art, { signal, manual = false } = {}) {
       credentials: "omit",
       cache: manual ? "no-store" : "default",
     });
+    if (res.status === 304) return { notModified: true, etag: etag ?? null };
     if (!res.ok) throw new Error(`Stats tile request failed (${res.status}).`);
-    return parseTileBundle(await res.arrayBuffer());
+    const buffer = await res.arrayBuffer();
+    return { tiles: parseTileBundle(buffer), etag: bundleEtagOf(buffer) ?? unquoteEtag(res.headers.get("etag")) };
   } finally {
     cleanup();
   }
@@ -136,8 +167,9 @@ export async function fetchArtTiles(art, { signal, manual = false } = {}) {
 // Full check for one art against its snapped record. Tile crops are decoded
 // and released one at a time, so peak transient memory is one tile
 // intersection (~4 MB), never the whole art as live pixels.
-export async function computeArtStats(art, record, { signal, manual = false, onProgress } = {}) {
-  const tiles = await fetchArtTiles(art, { signal, manual });
+export async function computeArtStats(art, record, { signal, manual = false, onProgress, tiles: prefetchedTiles, etag: prefetchedEtag } = {}) {
+  const bundle = prefetchedTiles ? { tiles: prefetchedTiles, etag: prefetchedEtag ?? null } : await fetchArtBundle(art, { signal, manual });
+  const tiles = bundle.tiles;
   if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
   const aggregator = createAggregator({
     width: art.width,
@@ -179,5 +211,8 @@ export async function computeArtStats(art, record, { signal, manual = false, onP
   if (expectedTarget > 0 && stats.targetPixels !== expectedTarget) {
     throw new Error("Incomplete tile bundle for this art.");
   }
+  // The fingerprint of the exact tile versions counted — persisted with the
+  // summary so later polls can prove "unchanged" with a conditional request.
+  stats.bundleEtag = bundle.etag ?? null;
   return stats;
 }

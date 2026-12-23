@@ -27,7 +27,7 @@ export default function MemoryMeter({ memory, label = "App memory" }) {
     <div className="memory grid gap-1.5 border-b border-line/65 pb-2.5" role="group" aria-label={label}>
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-[12px] font-bold text-ink">{label}</span>
-        <span className="memory-value text-[11px] font-semibold whitespace-nowrap text-muted tabular-nums">{usedText}</span>
+        <span className="memory-value font-mono text-[11px] font-semibold whitespace-nowrap text-muted tabular-nums">{usedText}</span>
       </div>
       <div
         role="progressbar"
@@ -44,7 +44,7 @@ export default function MemoryMeter({ memory, label = "App memory" }) {
         />
       </div>
       <div className="flex min-h-[18px] items-center justify-between gap-2">
-        <span className="memory-free text-[10px] text-faint tabular-nums">{freeText}</span>
+        <span className="memory-free text-[10px] text-muted tabular-nums">{freeText}</span>
         <span className={cn("memory-state rounded-chip px-1.5 py-0.5 text-[10px] leading-tight font-bold whitespace-nowrap", TONE_CHIP[memory.tone] ?? TONE_CHIP.ok)}>
           {memory.state}
         </span>

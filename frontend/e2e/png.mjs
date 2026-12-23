@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { deflateSync } from "node:zlib";
 
 // A tiny PNG writer for the tests: the app paints 1000 x 1000 wplace tiles with drawImage, so the
@@ -92,10 +93,15 @@ export function rgbaPng(width, height, colorAt) {
 }
 
 // The stats Worker bundle wire format (see worker/src/bundle.js): 4-byte BE
-// manifest length + JSON {v, tiles:[{tx,ty,bytes}]} + concatenated PNGs.
+// manifest length + JSON {v, etag, tiles:[{tx,ty,bytes}]} + concatenated PNGs.
+// The manifest etag is the sha256 of the concatenated tile PNGs (test-local
+// stand-in for the Worker's composite tile-ETag fingerprint).
 export function tileBundlePng(tiles) {
+  const hash = createHash("sha256");
+  for (const t of tiles) hash.update(t.png);
   const manifest = Buffer.from(JSON.stringify({
     v: 1,
+    etag: hash.digest("hex"),
     tiles: tiles.map((t) => ({ tx: t.tx, ty: t.ty, bytes: t.png.length })),
   }));
   const head = Buffer.alloc(4);
