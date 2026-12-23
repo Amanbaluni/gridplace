@@ -64,7 +64,9 @@ function upstreamFetch(fetchImpl, url, init = {}) {
   return fetchImpl(url, {
     ...init,
     headers: { Accept: "image/png", "User-Agent": "GridplaceStatsProxy/1.0", ...(init.headers ?? {}) },
-    redirect: "error",
+    // "manual", not "error": workerd throws on redirect:"error". A manual 3xx lands
+    // outside res.ok in both callers and becomes an UpstreamError (502) there.
+    redirect: "manual",
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });
 }
