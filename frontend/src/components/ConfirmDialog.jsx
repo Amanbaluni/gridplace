@@ -17,7 +17,7 @@ export default function ConfirmDialog({ title, detail, danger = false, confirmLa
         aria-labelledby="confirm-dialog-title"
         aria-describedby="confirm-dialog-detail"
         className={cn(
-          "crt-sheet flex max-h-[min(90dvh,calc(100dvh-24px))] w-[min(100%,380px)] flex-col overflow-y-auto rounded-card border bg-surface p-4 text-ink shadow-panel outline-none focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2",
+          "flex max-h-[min(90dvh,calc(100dvh-24px))] w-[min(100%,380px)] flex-col overflow-y-auto rounded-card border bg-surface p-4 text-ink shadow-panel outline-none focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2",
           danger ? "border-danger/55" : "border-line",
         )}
       >

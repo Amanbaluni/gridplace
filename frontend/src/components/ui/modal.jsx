@@ -37,7 +37,7 @@ export function ModalCard({ dialogRef, className, children, ...props }) {
       ref={dialogRef}
       tabIndex={-1}
       className={cn(
-        "crt-sheet modal-card-in relative flex max-h-[min(88dvh,760px)] w-[min(100%,560px)] flex-col overflow-hidden rounded-sheet border border-line bg-surface p-5 text-ink shadow-panel outline-2 outline-transparent focus:outline-focus focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2",
+        "modal-card-in relative flex max-h-[min(88dvh,760px)] w-[min(100%,560px)] flex-col overflow-hidden rounded-sheet border border-line bg-surface p-5 text-ink shadow-panel outline-2 outline-transparent focus:outline-focus focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2",
         className,
       )}
       {...props}

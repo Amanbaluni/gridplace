@@ -833,7 +833,6 @@ function Board({ arts, tracked, changedIds, flash, tree, mode, ratio, homeRatio,
         aria-label="Board"
         aria-activedescendant={selectedId ? `art-${selectedId}` : undefined}
       >
-        <div className="crt-lines" aria-hidden="true" />
         <div className="board-view" ref={viewRef}>
           <TileLayer
             arts={arts}

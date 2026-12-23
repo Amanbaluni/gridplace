@@ -5,14 +5,14 @@ import { KEEP_MS } from "../src/services/persistence.js";
 
 // The My arts sheet (its own local list-sort toggle, unrelated to the board's arrangement),
 // the memory meter, and the pinned-header/footer scroll structure of the dialogs.
-// Retro CRT is the only theme now; mode seeding uses retro light/dark.
+// Paper is the only theme now; mode seeding uses paper light/dark.
 
 const SHOTS = "test-results/p5";
 mkdirSync(SHOTS, { recursive: true });
 
 async function setMode(page, mode, tileCount) {
   await page.evaluate(({ m }) => {
-    localStorage.setItem("gridplace-theme", JSON.stringify({ v: 1, theme: "retro", mode: m }));
+    localStorage.setItem("gridplace-theme", JSON.stringify({ v: 2, theme: "paper", mode: m, accent: "cobalt" }));
   }, { m: mode });
   await page.reload();
   await expect(page.locator(".art-tile")).toHaveCount(tileCount);

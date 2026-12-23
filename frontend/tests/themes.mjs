@@ -94,14 +94,11 @@ for (const [key, vars] of accentBlocks) {
   eq(Object.keys(vars).sort(), ["--accent", "--accent-hi", "--accent-ink", "--accent-on-soft", "--accent-on-soft-hi", "--accent-soft", "--focus"].sort(), `accent block ${key} swaps only the accent variables`);
 }
 
-// ---- CRT scanlines: Paper never paints them. Every block defines --crt-line and --crt-op
-// (the identical-set check above); paper sets opacity 0 with a transparent line in both modes,
-// so the shared sheets are a paint no-op (the interior-clip gate still guards art interiors).
+// ---- CRT scanlines were removed with the retro skin: no --crt-* tokens anywhere
+// (the e2e paper spec asserts the DOM absence of any scanline layer).
 for (const mode of ["light", "dark"]) {
   const paper = blocks.get(`paper/${mode}`);
-  ok(paper?.["--crt-op"] === "0", `paper/${mode} sets --crt-op: 0 (got ${paper?.["--crt-op"]})`);
-  ok(paper?.["--crt-line"] === "transparent", `paper/${mode} sets --crt-line: transparent (got ${paper?.["--crt-line"]})`);
-  ok(Object.keys(paper ?? {}).includes("--crt-line") && Object.keys(paper ?? {}).includes("--crt-op"), `paper/${mode} defines the full var set including --crt-*`);
+  ok(!("--crt-op" in (paper ?? {})) && !("--crt-line" in (paper ?? {})), `paper/${mode} defines no --crt-* tokens`);
 }
 
 // --changed is the Compare *control* accent (pressed button, picker dot); it never feeds the
@@ -123,8 +120,7 @@ eq([...offlineBlocks.keys()].sort(), [...blocks.keys()].sort(), `offline.css def
 for (const mode of ["light", "dark"]) {
   const offlinePaper = offlineBlocks.get(`paper/${mode}`);
   ok(Boolean(offlinePaper), `offline paper/${mode} block exists`);
-  ok(offlinePaper?.["--crt-op"] === "0" && offlinePaper["--crt-op"] === blocks.get(`paper/${mode}`)?.["--crt-op"], `offline paper/${mode} --crt-op matches themes.css (got ${offlinePaper?.["--crt-op"]})`);
-  ok(offlinePaper?.["--crt-line"] === blocks.get(`paper/${mode}`)?.["--crt-line"], `offline paper/${mode} --crt-line matches themes.css (got ${offlinePaper?.["--crt-line"]})`);
+  ok(!("--crt-op" in (offlinePaper ?? {})) && !("--crt-line" in (offlinePaper ?? {})), `offline paper/${mode} defines no --crt-* tokens`);
 }
 for (const [key, vars] of offlineBlocks) {
   ok(Object.keys(vars).length > 0, `offline ${key} defines a token subset`);

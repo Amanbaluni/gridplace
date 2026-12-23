@@ -56,7 +56,7 @@ export default function CommandPalette({ commands, onClose }) {
         role="dialog"
         aria-modal="true"
         aria-label="Commands"
-        className="crt-sheet palette-in w-[min(100%,560px)] max-h-[min(72dvh,640px)] overflow-hidden rounded-2xl border border-line bg-surface text-ink shadow-panel outline-none"
+        className="palette-in w-[min(100%,560px)] max-h-[min(72dvh,640px)] overflow-hidden rounded-2xl border border-line bg-surface text-ink shadow-panel outline-none"
       >
         <div className="flex items-center gap-2.5 border-b border-line px-4">
           <Search className="size-4 shrink-0 text-muted" aria-hidden="true" />

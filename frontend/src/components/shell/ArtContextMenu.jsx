@@ -53,7 +53,7 @@ export default function ArtContextMenu({ x, y, artName, canStats, onZoom, onStat
       role="menu"
       aria-label={`Actions for ${artName}`}
       onKeyDown={onKeyDown}
-      className="crt-sheet ctx-in fixed z-[95] w-56 rounded-[12px] border border-line bg-surface p-1.5 text-ink shadow-panel"
+      className="ctx-in fixed z-[95] w-56 rounded-[12px] border border-line bg-surface p-1.5 text-ink shadow-panel"
     >
       <p className="truncate px-2.5 pt-1 pb-1.5 text-[11px] font-bold tracking-wide text-muted uppercase">{artName}</p>
       {items.map((item, i) => {

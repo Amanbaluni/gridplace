@@ -62,7 +62,7 @@
   --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-display: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  --board-line: rgba(23, 24, 28, .10); --crt-line: transparent; --crt-op: 0; --outline-w: 2px;
+  --board-line: rgba(23, 24, 28, .10); --outline-w: 2px;
   --m-press: 120ms; --m-hover: 180ms; --m-panel: 280ms; --m-dialog: 300ms;
   --m-pause: 2600ms; --m-slow: 700ms;   --ease: cubic-bezier(0.22, 1, 0.36, 1); --ease-enter: cubic-bezier(0.16, 1, 0.3, 1); --spring: cubic-bezier(0.34, 1.35, 0.64, 1);
   --dur-1: 120ms; --dur-2: 200ms; --dur-3: 320ms; --dur-4: 500ms;

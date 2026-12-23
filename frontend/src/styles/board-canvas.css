@@ -1,6 +1,6 @@
 /* Board canvas layer (plan §7): the one hand-written sheet left. Everything
    the board paints per-frame lives here — tiles, transient marks, drag ghost,
-   loading sweep, compare layer, stats button, CRT scanlines. Token-only values;
+   loading sweep, compare layer, stats button. Token-only values;
    hex stays in themes.css / the tokens.css fallback (tests/security.mjs).
    Class names are the contract with Board.jsx / ArtTile.jsx / DragSession.js,
    which toggle them imperatively per frame — do not rename casually. */
@@ -29,24 +29,6 @@
 .board[data-zoomed], .board.pan-mode { cursor: grab; }
 .board[data-panning] { cursor: grabbing; }
 .board-view { position: absolute; inset: 0; transform-origin: 0 0; z-index: 1; }
-
-/* Retro CRT scanlines: chrome only (.crt-sheet containers) plus the board's
-   own z0 layer under .board-view — never over arts, tiles or canvases.
-   --crt-op is 1 only in retro skins, 0 (with transparent line) elsewhere. */
-.crt-lines {
-  position: absolute; inset: 0; z-index: 0; pointer-events: none; opacity: var(--crt-op);
-  background-image: linear-gradient(var(--crt-line) 1px, transparent 1px);
-  background-size: 100% 3px;
-}
-/* No position here: consumers are positioned by Tailwind utilities (fixed/
-   absolute/relative), which unlayered CSS would otherwise override. */
-.crt-sheet::after {
-  content: ""; position: absolute; inset: 0; z-index: 60; pointer-events: none; opacity: var(--crt-op);
-  background-image: linear-gradient(var(--crt-line) 1px, transparent 1px);
-  background-size: 100% 3px;
-}
-/* The upload preview canvas is the art under inspection: no sheet over it. */
-.crt-sheet:has(.preview-canvas)::after { content: none; }
 
 /* ---------- tiles (placed by Board.jsx; only transforms change per frame) ---------- */
 .art-tile {

@@ -2,9 +2,9 @@ import { expect, test } from "@playwright/test";
 import { FIXTURE, findGrabbableTile, openBoard, openEmptyBoard, openToolsPanel, watchErrors } from "./helpers.js";
 
 // Paper (the sole theme): the Appearance card lists Paper + accents and a
-// picked mode/accent persists; the CRT scanline layer is disabled
-// (--crt-op: 0) and never touches an art pixel (the byte-identical interior
-// clip below is the hard gate); the panel geometry and the >=44px targets
+// picked mode/accent persists; no scanline/CRT layer exists anywhere (asserted
+// below, with the byte-identical interior clip as the hard gate that nothing
+// paints over an art pixel); the panel geometry and the >=44px targets
 // hold at small windows; pressed controls keep >=4.5:1 text in both modes.
 // Like changes/tiles specs: block the service worker so WebKit route stubs see tile requests.
 test.use({ serviceWorkers: "block" });
@@ -56,22 +56,12 @@ test("no scanline overlay ever touches an art pixel (byte-identical clip)", asyn
   await openBoard(page);
   await setMode(page, "dark");
 
-  const layer = await page.evaluate(() => {
-    const el = document.querySelector(".crt-lines");
-    const view = document.querySelector(".board-view");
-    return {
-      exists: Boolean(el),
-      ariaHidden: el?.getAttribute("aria-hidden"),
-      pointerEvents: el && getComputedStyle(el).pointerEvents,
-      zIndex: el && getComputedStyle(el).zIndex,
-      opacity: el && getComputedStyle(el).opacity,
-      viewZIndex: view && getComputedStyle(view).zIndex,
-      crtOp: getComputedStyle(document.documentElement).getPropertyValue("--crt-op").trim(),
-    };
-  });
-  expect(layer, "in Paper the scanline layer stays a disabled underlay").toMatchObject({
-    exists: true, ariaHidden: "true", pointerEvents: "none", zIndex: "0", opacity: "0", viewZIndex: "1", crtOp: "0",
-  });
+  const layer = await page.evaluate(() => ({
+    crtLines: Boolean(document.querySelector(".crt-lines")),
+    crtSheets: document.querySelectorAll(".crt-sheet").length,
+    crtOp: getComputedStyle(document.documentElement).getPropertyValue("--crt-op").trim(),
+  }));
+  expect(layer, "no scanline layer or CRT tokens exist in Paper").toEqual({ crtLines: false, crtSheets: 0, crtOp: "" });
 
   const spot = await findGrabbableTile(page);
   const hit = await page.evaluate(({ x, y }) => {
@@ -82,8 +72,8 @@ test("no scanline overlay ever touches an art pixel (byte-identical clip)", asyn
   expect(hit.isCrtLines).toBe(false);
 
   // HARD gate: an interior clip of the art must be byte-identical with the
-  // scanline layer forced on (1) and off (0) — proving the layer can never
-  // paint over art pixels even if a future skin re-enables it.
+  // (removed) CRT toggle forced on (1) and off (0) — proving nothing can
+  // paint over art pixels through that custom property anymore.
   const candidates = await page.evaluate(() => {
     const w = window.innerWidth, h = window.innerHeight;
     return [...document.querySelectorAll(".art-tile")]
@@ -122,9 +112,10 @@ test("no scanline overlay ever touches an art pixel (byte-identical clip)", asyn
   const offOpacity = await page.evaluate(async () => {
     document.documentElement.style.setProperty("--crt-op", "0");
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    return getComputedStyle(document.querySelector(".crt-lines")).opacity;
+    const el = document.querySelector(".crt-lines");
+    return el ? getComputedStyle(el).opacity : "0";
   });
-  expect(offOpacity, "the --crt-op toggle really paints nothing now").toBe("0");
+  expect(offOpacity, "no scanline layer exists to paint (toggle is inert)").toBe("0");
   const off = await page.screenshot({ clip });
   await page.evaluate(() => document.documentElement.style.removeProperty("--crt-op"));
   if (literal) {
@@ -158,7 +149,7 @@ test("no scanline overlay ever touches an art pixel (byte-identical clip)", asyn
   expect(errors).toEqual([]);
 });
 
-test("a modal showing the art preview drops its scanline sheet (S-01)", async ({ page }) => {
+test("a modal showing the art preview has no scanline sheet (S-01)", async ({ page }) => {
   const errors = watchErrors(page);
   await openBoard(page);
   await setMode(page, "dark");
@@ -167,7 +158,7 @@ test("a modal showing the art preview drops its scanline sheet (S-01)", async ({
   const dialog = page.locator('[role="dialog"]');
   await expect(dialog).toBeVisible();
   const sheetBefore = await dialog.evaluate((el) => getComputedStyle(el, "::after").content);
-  expect(sheetBefore).not.toBe("none");
+  expect(sheetBefore, "no scanline sheet exists on the dialog at all").toBe("none");
 
   const one = { ...FIXTURE, arts: [FIXTURE.arts[0]], layout: null };
   await page.locator('[role="dialog"] input[type="file"]').setInputFiles({
