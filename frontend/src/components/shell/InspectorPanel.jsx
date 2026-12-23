@@ -95,8 +95,8 @@ export default function InspectorPanel({
                   update it, or keep using the previous capture.
                 </p>
                 <div className="insp-foot">
-                  <Button type="button" variant="outline" onClick={pickFile}>Choose updated template</Button>
-                  <Button type="button" variant="ghost" onClick={() => onUseStaleStats?.(selectedArt)}>
+                  <Button type="button" variant="outline" size="xs" className="text-[11px]" onClick={pickFile}>Choose updated template</Button>
+                  <Button type="button" variant="ghost" size="xs" className="text-[11px]" onClick={() => onUseStaleStats?.(selectedArt)}>
                     Use previous anyway
                   </Button>
                 </div>
@@ -108,7 +108,7 @@ export default function InspectorPanel({
                   remembered on this device for every future check.
                 </p>
                 <div className="insp-foot">
-                  <Button type="button" variant="outline" onClick={pickFile}>Choose template file</Button>
+                  <Button type="button" variant="outline" size="sm" onClick={pickFile}>Choose template file</Button>
                 </div>
               </>
             )}
