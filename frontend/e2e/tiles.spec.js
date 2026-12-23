@@ -181,6 +181,9 @@ test("a superseded draw paints nothing late and does not retry", async ({ page }
   const urls = [];
   let releaseFirst;
   const firstAnswered = new Promise((resolve) => { releaseFirst = resolve; });
+  // The scheduler's contract handshake must not hit real DNS in this custom-seeded test.
+  await page.route("https://stats.fixture/**", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, version: 2 }) }));
   await page.route("**/files/s0/tiles/**", async (route) => {
     urls.push(route.request().url());
     if (urls.length === 1) {

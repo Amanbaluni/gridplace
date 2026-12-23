@@ -101,8 +101,11 @@ function ArtTile({ art, tracked, changed = false, flashKey = 0, showChanges, sel
           return;
         }
         if (!complete && attempt < MAX_RETRIES) {
+          // Record only complete pictures (or the final partial once retries exhaust): a complete
+          // redraw repaints every area from the same tiles, so the endpoint diff vs the baseline is
+          // identical without flatten-copying + comparing every partial attempt during load.
           timer = setTimeout(run, RETRY_MS[Math.min(attempt++, RETRY_MS.length - 1)]);
-          if (attempt === 1) return;   // give a missing tile one retry before treating it as blank
+          return;
         }
         const token = ++drawToken.current;   // a successful retry is a new picture, even at the same version
         lastDraw.current = { version, token, loaded, missing };

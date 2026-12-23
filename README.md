@@ -51,5 +51,5 @@ instantly. An older saved theme choice simply becomes Paper.
 
 ## Gridplace
 
-Deployed on Cloudflare Pages (free tier) with a small Cloudflare Worker for
-art stats. See `.agents/features/art-stats.md` for the stats design.
+Deployed 
+

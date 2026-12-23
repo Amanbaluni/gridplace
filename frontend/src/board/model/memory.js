@@ -84,6 +84,14 @@ export function tileCacheReserveBytes(deviceClass) {
   return resolveClass(deviceClass).formFactor === "pc" ? TILE_CACHE_RESERVE_BYTES_PC : TILE_CACHE_RESERVE_BYTES;
 }
 
+// Tile fetch concurrency by the same device class: the upper tier (deviceMemory >= 8)
+// preloads at 8 in flight, base tier stays at 4. The retained cache budget above is
+// unchanged — this only widens the transient in-flight window on well-resourced devices
+// (the upstream serves HTTP/2 to browsers, so 4 strands parallel streams).
+export function tileConcurrency(deviceClass) {
+  return resolveClass(deviceClass).tier === "upper" ? 8 : 4;
+}
+
 export function fixedMemoryBytes(deviceClass) {
   return SHELL_RESERVE_BYTES + tileCacheReserveBytes(deviceClass);
 }

@@ -16,7 +16,7 @@
 //     The app's refresh path cancels by version + isCurrent in ArtTile today; these remain the
 //     service-level guarantees the suite pins.
 
-import { tileCacheReserveBytes } from "../board/model/memory.js";
+import { tileCacheReserveBytes, tileConcurrency } from "../board/model/memory.js";
 
 export const TILE_SIZE = 1000;
 export const TILE_HOST = "https://backend.wplace.live";
@@ -37,7 +37,10 @@ const LOAD_TIMEOUT_MS = 15_000;
 const bytesOf = (img) => (img.naturalWidth || img.width || 0) * (img.naturalHeight || img.height || 0) * 4;
 
 // The real loader: an Image without crossOrigin (that is what lets wplace answer). A timed-out request
-// is abandoned: `src = ""` releases it, and the queue gets its slot back.
+// is abandoned: `src = ""` releases it, and the queue gets its slot back. On load the image is
+// decode()d before settling, so the decode cost lands here (async) instead of synchronously inside
+// drawImage at paint time; a decode rejection falls back to the loaded image (the draw deadline and
+// covers() check still guard the paint), and the load timer stays armed across the decode.
 function browserLoad(url, timeoutMs = LOAD_TIMEOUT_MS) {
   return new Promise((resolve) => {
     const img = new Image();
@@ -47,7 +50,7 @@ function browserLoad(url, timeoutMs = LOAD_TIMEOUT_MS) {
       img.onload = img.onerror = null;
       resolve(value);
     };
-    img.onload = () => finish(img);
+    img.onload = () => { img.decode().then(() => finish(img)).catch(() => finish(img)); };
     img.onerror = () => finish(null);
     timer = setTimeout(() => { img.src = ""; finish(null); }, timeoutMs);
     img.src = url;
@@ -228,7 +231,8 @@ export function createTileService({
 
 // The board's own service. Built here so every art, preview and list shares one queue; the browser
 // listeners are attached below and left off under Node, where the tests build their own service.
-export const tileService = createTileService();
+// Concurrency follows the device tier (8 upper / 4 base) — see tileConcurrency in memory.js.
+export const tileService = createTileService({ concurrency: tileConcurrency() });
 
 if (typeof document !== "undefined" && typeof window !== "undefined") {
   const sync = () => {
