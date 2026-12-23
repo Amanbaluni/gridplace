@@ -6,7 +6,7 @@ import ArtTile from "../ArtTile.jsx";
 //
 // The ghost is always mounted and hidden while idle, because DragSession moves it imperatively: a
 // drag must not re-render React to show its landing spot.
-export default function TileLayer({ arts, tracked, changedIds, flash, showChanges, selectedId, register, ghost }) {
+export default function TileLayer({ arts, tracked, changedIds, flash, showChanges, selectedId, register, ghost, view }) {
   return (
     <>
       {arts.map((art) => (
@@ -19,6 +19,7 @@ export default function TileLayer({ arts, tracked, changedIds, flash, showChange
           showChanges={showChanges}
           selected={selectedId === art._id}
           register={register}
+          view={view}
         />
       ))}
       <div className="focus-scrim" />

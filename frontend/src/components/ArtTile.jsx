@@ -20,9 +20,9 @@ const MAX_RETRIES = 8;   // a permanently missing tile goes quiet after this man
 // fresh one for the second mount instead of reusing a disposed tracker. The overlay is visual
 // only: tainted canvases cannot be read back, so the numeric changed state comes from Worker
 // ETag polls (services/statsScheduler.js), never from this tracker.
-function ChangeWatcher({ canvasRef, tileRef, lastDraw, trackerRef }) {
+function ChangeWatcher({ canvasRef, tileRef, lastDraw, trackerRef, view }) {
   useEffect(() => {
-    const tracker = createChangeTracker();
+    const tracker = createChangeTracker({ isGliding: () => !!view?.isAnimating() });
     trackerRef.current = tracker;
     const drawn = lastDraw.current;
     // Seeding is a full-size copy per art; the queue spreads those copies over several frames instead
@@ -44,7 +44,7 @@ function ChangeWatcher({ canvasRef, tileRef, lastDraw, trackerRef }) {
 // art itself changes, not when the board moves, zooms or is rearranged. Until its first picture
 // has been drawn the tile carries the "loading" class (a shimmer); like the other classes the Board
 // and this component toggle, it is changed on the element, never through `className`.
-function ArtTile({ art, tracked, changed = false, flashKey = 0, showChanges, selected, register }) {
+function ArtTile({ art, tracked, changed = false, flashKey = 0, showChanges, selected, register, view }) {
   const canvasRef = useRef(null);
   const tileRef = useRef(null);
   const trackerRef = useRef(null);
@@ -173,7 +173,7 @@ function ArtTile({ art, tracked, changed = false, flashKey = 0, showChanges, sel
       <canvas ref={canvasRef} className="art-canvas" aria-hidden="true" />
       <span className="loading-label" aria-hidden="true">Loading</span>
       {tracked && (
-        <ChangeWatcher canvasRef={canvasRef} tileRef={tileRef} lastDraw={lastDraw} trackerRef={trackerRef} />
+        <ChangeWatcher canvasRef={canvasRef} tileRef={tileRef} lastDraw={lastDraw} trackerRef={trackerRef} view={view} />
       )}
     </div>
   );

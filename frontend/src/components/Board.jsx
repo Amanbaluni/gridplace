@@ -847,6 +847,7 @@ function Board({ arts, tracked, changedIds, flash, tree, mode, ratio, homeRatio,
             selectedId={selectedId}
             register={register}
             ghost={ghostRef}
+            view={view}
           />
         </div>
 

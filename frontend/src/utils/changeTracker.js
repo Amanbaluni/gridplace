@@ -317,7 +317,7 @@ function addToOverlay(overlay, mask) {
 
 // Keeps one art's recent changes. Call `dispose()` when the overlay is no longer wanted; it frees
 // the pixel memory straight away, even on browsers that are slow to collect canvases.
-export function createChangeTracker() {
+export function createChangeTracker({ isGliding } = {}) {
   const overlay = createCanvas(1, 1);
   overlay.className = "change-layer";
   let previousFrame = null;   // the picture as it was after the last finished comparison
@@ -329,6 +329,7 @@ export function createChangeTracker() {
   let generation = 0;         // bumped by resetBaseline: in-flight steps from an older
                               // generation must not add marks measured vs the old baseline
   let scheduled = false;      // ...and its first step is already queued
+  let deferQueued = false;    // a glide-deferred compare retry is already on rAF
   const seenAreas = new Set();   // tile areas that have been in a recorded picture at least once
   const pending = createPendingFrames({ release: releaseCanvas });
 
@@ -354,6 +355,17 @@ export function createChangeTracker() {
   function compare() {
     scheduled = false;
     if (disposed) { pending.drop(); return; }
+    // While the view is gliding (focus zoom), don't start a comparison: its full-frame
+    // steps would land on animation frames. The pending frame is kept (not taken) and
+    // the compare retries on the next animation frame, proceeding untouched at settle —
+    // endpoint marks are identical, just not computed mid-flight.
+    if (isGliding?.() && typeof requestAnimationFrame === "function") {
+      if (!deferQueued) {
+        deferQueued = true;
+        requestAnimationFrame(() => { deferQueued = false; if (!disposed) compare(); });
+      }
+      return;
+    }
     const slot = pending.take();
     if (!slot) return;
     const { frame, loaded, missing } = slot;
