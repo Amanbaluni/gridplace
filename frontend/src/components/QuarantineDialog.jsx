@@ -1,8 +1,10 @@
 import { useState } from "react";
+import { Download, Trash2, Undo2 } from "lucide-react";
 import { useDialog } from "../hooks/useBackLayer.js";
 import { downloadJson } from "../services/boardFile.js";
 import ConfirmDialog from "./ConfirmDialog.jsx";
-import { DownloadIcon, UndoIcon, TrashIcon } from "./Icons.jsx";
+import { ModalBackdrop, ModalCard, ModalNote, ModalScroll, ModalTitle, ErrorText } from "./ui/modal.jsx";
+import { Button } from "./ui/button.jsx";
 
 const today = () => {
   const now = new Date();
@@ -24,25 +26,34 @@ export default function QuarantineDialog({ quarantine, error, onRestore, onDisca
 
   return (
     <>
-      <div className="modal-backdrop">
-        <div ref={dialogRef} tabIndex={-1} className="modal" role="alertdialog" aria-modal="true" aria-labelledby="quarantine-dialog-title" aria-describedby="quarantine-dialog-detail">
-          <h2 className="modal-title" id="quarantine-dialog-title">Saved board needs attention</h2>
-          <div className="modal-scroll">
-          <p className="modal-note" id="quarantine-dialog-detail">
-            The text gridplace saved in this browser can't be read. Nothing was overwritten. Export a copy, or
-            restore it once the text has been fixed. Choose Export, Restore or Discard to continue
-            (Esc won't dismiss this).
-          </p>
-          {quarantine.errors?.length > 0 && <p className="error" role="alert">{quarantine.errors[0].message}</p>}
-          {error && <p className="error" role="alert">{error}</p>}
+      <ModalBackdrop>
+        <ModalCard dialogRef={dialogRef} role="alertdialog" aria-modal="true" aria-labelledby="quarantine-dialog-title" aria-describedby="quarantine-dialog-detail">
+          <ModalTitle id="quarantine-dialog-title">Saved board needs attention</ModalTitle>
+          <ModalScroll>
+            <ModalNote id="quarantine-dialog-detail" className="mb-0">
+              The text gridplace saved in this browser can't be read. Nothing was overwritten. Export a copy, or
+              restore it once the text has been fixed. Choose Export, Restore or Discard to continue
+              (Esc won't dismiss this).
+            </ModalNote>
+            {quarantine.errors?.length > 0 && <ErrorText>{quarantine.errors[0].message}</ErrorText>}
+            {error && <ErrorText>{error}</ErrorText>}
+          </ModalScroll>
+          <div className="mt-3.5 flex flex-wrap gap-2 [&>button]:flex-1 [&>button]:basis-28">
+            <Button type="button" variant="default" onClick={download}>
+              <Download data-icon="inline-start" />
+              Export
+            </Button>
+            <Button type="button" variant="outline" onClick={onRestore}>
+              <Undo2 data-icon="inline-start" />
+              Restore
+            </Button>
+            <Button type="button" variant="destructive" onClick={() => setIsConfirming(true)}>
+              <Trash2 data-icon="inline-start" />
+              Discard
+            </Button>
           </div>
-          <div className="recovery-actions">
-            <button className="btn primary" onClick={download}><DownloadIcon /><span>Export</span></button>
-            <button className="btn" onClick={onRestore}><UndoIcon /><span>Restore</span></button>
-            <button className="btn danger" onClick={() => setIsConfirming(true)}><TrashIcon /><span>Discard</span></button>
-          </div>
-        </div>
-      </div>
+        </ModalCard>
+      </ModalBackdrop>
       {isConfirming && (
         <ConfirmDialog
           danger

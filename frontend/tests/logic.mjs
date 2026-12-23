@@ -13,7 +13,6 @@ import { findShrunkSpot, insert } from "../src/board/model/layout/packing.js";
 import { pickTracked } from "../src/utils/changeTracker.js";
 import { planAdditions } from "../src/utils/artDuplicates.js";
 import { parseBoardFile, createBoardFile } from "../src/services/boardFile.js";
-import { PANEL_GAP, PANEL_SIZE, fitPanelScale } from "../src/utils/panelFit.js";
 
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  FAIL:", m); } };
@@ -61,25 +60,11 @@ function tightProblems(rects, W, mode){
   return problems;
 }
 
-console.log("== panel fit (tools panel scaling) ==");
-{
-  const near=(a,b)=>Math.abs(a-b)<=1e-9;
-  ok(PANEL_SIZE===340&&PANEL_GAP===12,"panel design size and breathing gap");
-  ok(fitPanelScale(1280,760)===1,"full-size window keeps the panel unscaled");
-  ok(near(fitPanelScale(364,760),1),"exactly 340+2 gaps wide still fits unscaled");
-  ok(near(fitPanelScale(320,760),(320-24)/340),"narrow window scales by width");
-  ok(near(fitPanelScale(1280,352),(352-12)/340),"short window scales by available height");
-  ok(near(fitPanelScale(320,352),Math.min((320-24)/340,(352-12)/340)),"both axes tight: the smaller wins");
-  ok(fitPanelScale(20,760)===0&&fitPanelScale(1280,10)===0,"a window with no room scales to nothing, never negative");
-  ok(fitPanelScale(0,0)===0&&fitPanelScale(NaN,760)===0,"degenerate sizes scale to nothing");
-  ok(near(fitPanelScale(680,760,340),1)&&near(fitPanelScale(340,760,680),(340-24)/680),"custom panel size is honoured");
-}
-
 console.log("== arrangements ==");
 for (const ratio of [16/9, 9/19.5, 1, 4/3]) {
   for (const n of [1,2,3,7,25,100,300]) {
     const arts=mkArts(n,n);
-    for (const mode of ["grid","sorted","collage"]) {
+    for (const mode of ["grid","collage"]) {
       const t0=performance.now();
       const r=A.arrange(mode,arts,ratio,3,"name");
       const dt=performance.now()-t0;
@@ -98,8 +83,9 @@ console.log("== arrangements: balanced row heights (no sliver rows) ==");
   const r=rng(258);
   const arts=Array.from({length:31},(_,i)=>({_id:"a"+i,name:"Art "+i,width:Math.round((0.2+r()*4.8)*100),height:100}));
   const W=16/9;
-  for(const mode of ["grid","sorted"]){
-    const rects=A.arrange(mode,arts,W,3,"name");
+  for(const sortBy of ["name","newest","size"]){
+    const mode=`grid/${sortBy}`;
+    const rects=A.arrange("grid",arts,W,3,sortBy);
     const byY=new Map();
     for(const b of rects.values()) if(!byY.has(b.y)) byY.set(b.y,b.h);
     const heights=[...byY.values()];

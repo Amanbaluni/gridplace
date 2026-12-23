@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+﻿import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createBoardFile } from "../services/boardFile.js";
 import {
   adoptRevision,
@@ -24,6 +24,7 @@ import {
 } from "../board/state/boardReducer.js";
 import { useLatest } from "./useLatest.js";
 import { refitTree, unrefitTree } from "../board/model/layout/refit.js";
+import { MAX_FILE_BYTES } from "../board/model/limits.js";
 
 // Owns the arts and the layout, keeps both saved, remembers earlier states for undo, and adopts a
 // newer board written by another tab. `viewportRatio` is the window's width / height; the board
@@ -38,7 +39,7 @@ export function useBoard(viewportRatio, onSaveFailed) {
   // see: a fast second add or another tab's write can land between two clicks (R4, R6).
   const boardRef = useRef(board);
   const [adoption, setAdoption] = useState(null);   // { label, rev } of a board another tab replaced
-  useEffect(() => { boardRef.current = board; }, [board]);
+  useLayoutEffect(() => { boardRef.current = board; }, [board]);
 
   // the layout that is shown: the saved one, fitted to the current window
   const tree = useMemo(
@@ -161,10 +162,27 @@ export function useBoard(viewportRatio, onSaveFailed) {
 
   const dismissAdoption = useCallback(() => setAdoption(null), []);
 
-  // The whole board as JSON text, ready to be saved as a file.
-  const exportBoard = useCallback(() => {
+  // The whole board as JSON text, ready to be saved as a file. Snapped
+  // templates (for art stats) ride along compressed when they fit the file
+  // cap; if they don't, the board still exports without them (flagged).
+  const exportBoard = useCallback(async () => {
     const latest = boardRef.current;
-    return createBoardFile({ arts: latest.arts, layout: latest.home, ratio: latest.homeRatio });
+    const base = { arts: latest.arts, layout: latest.home, ratio: latest.homeRatio };
+    let collectFailed = false;
+    try {
+      const { collectStatsTemplates } = await import("../services/statsTransfer.js");
+      const statsTemplates = await collectStatsTemplates(latest.arts);
+      if (statsTemplates.length) {
+        const text = createBoardFile({ ...base, statsTemplates });
+        if (new TextEncoder().encode(text).length <= MAX_FILE_BYTES) return { text, templatesOmitted: false };
+        return { text: createBoardFile(base), templatesOmitted: true };
+      }
+    } catch (err) {
+      console.error("Template export failed, exporting board only:", err);
+      collectFailed = true;
+    }
+    // A failed collection may have omitted templates that exist: don't claim a complete export.
+    return { text: createBoardFile(base), templatesOmitted: collectFailed && latest.arts.length > 0 };
   }, []);
 
   const undoStep = past.length ? past[past.length - 1].step : null;   // what Undo would undo, or null

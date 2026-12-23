@@ -1,39 +1,41 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
+import { Move, Trash2, Undo2 } from "lucide-react";
 import { useBackLayer } from "./useBackLayer.js";
 
-const UNDO_NOTE_MS = 6000;   // how long "deleted · undo" stays in the list
-
 // The undo question and the deleted-art note (extracted from BoardPage): owns the asked undo
-// step, the note timer, and the notice derivation for the status rail. Two kinds of change are
-// asked about first: bringing back a deleted art, and a drag/resize/tidy while another
-// arrangement is showing (it could not be seen there). A board replaced by another tab is
-// asked about the same way, with its own kind.
+// step and derives the sticky prompt toast. Two kinds of change are asked about first:
+// bringing back a deleted art, and a drag/resize/tidy while another arrangement is showing
+// (it could not be seen there). A board replaced by another tab is asked about the same way,
+// with its own kind. Deletions themselves are plain toasts with an Undo action (prototype);
+// only the questions above need the persistent prompt form.
 export function useUndoPrompt({ undo, undoStep, mode, adoption, dismissAdoption, firstToolUse, showToast, hideToast, chooseMode, arts }) {
   const [asked, setAsked] = useState(null);              // the change Undo is asking about
-  const [undoNote, setUndoNote] = useState(null);        // the name of the art just deleted, while it can still be brought back
-  const undoTimer = useRef(0);
-  useEffect(() => () => clearTimeout(undoTimer.current), []);
+  const applyUndoRef = useRef(null);
 
   const noteDeleted = useCallback((name) => {
-    setUndoNote(name);
-    clearTimeout(undoTimer.current);
-    undoTimer.current = setTimeout(() => setUndoNote(null), UNDO_NOTE_MS);
-  }, []);
+    showToast(`${name} deleted`, {
+      icon: Trash2,
+      actionLabel: "Undo",
+      onAction: () => applyUndoRef.current?.(),
+    });
+  }, [showToast]);
 
   const applyUndo = useCallback(() => {
     firstToolUse();
     setAsked(null);
-    setUndoNote(null);
-    clearTimeout(undoTimer.current);
     undo();
     showToast(`Undid: ${undoStep.label}`);
+    // The prompt toast's action button unmounts with its message: put the
+    // keyboard back on the board (the old prompt's focus-return behaviour).
+    requestAnimationFrame(() => document.querySelector(".board")?.focus({ preventScroll: true }));
   }, [firstToolUse, undo, undoStep, showToast]);
+  applyUndoRef.current = applyUndo;
 
   // Undo from the tray or Ctrl+Z.
   function undoLast() {
     if (!undoStep) return;
     if (undoStep.restores || (undoStep.freeOnly && mode !== "free")) {
-      hideToast();   // it would sit under the question on a narrow screen
+      hideToast();   // it would sit under the prompt on a narrow screen
       setAsked(undoStep);
     }
     else applyUndo();
@@ -43,15 +45,27 @@ export function useUndoPrompt({ undo, undoStep, mode, adoption, dismissAdoption,
   const prompt = asked && asked === undoStep && !(asked.freeOnly && mode === "free") ? asked : null;
   const closePrompt = () => { setAsked(null); if (adoption) dismissAdoption(); };
   useBackLayer(!!prompt || !!adoption, closePrompt);
-  let notice = null;
+
+  // The prompt as a sticky toast (BoardPage syncs it into useToast's sticky slot).
+  let promptToast = null;
   if (adoption) {
-    notice = { kind: "replaced", title: `Board replaced by ${adoption.label}`, detail: "Undo brings back this tab's version.", bold: "" };
-  } else if (prompt?.restores) notice = { kind: "restore", title: "Restore art?", detail: "Deleted", bold: `“${prompt.name}”` };
-  else if (prompt) {
+    promptToast = {
+      text: `Board replaced by ${adoption.label}. Undo brings back this tab's version.`,
+      icon: Undo2, actionLabel: "Undo", onAction: confirmPrompt, onDismiss: closePrompt,
+    };
+  } else if (prompt?.restores) {
+    promptToast = {
+      text: `Restore deleted art “${prompt.name}”?`,
+      icon: Undo2, actionLabel: "Undo", onAction: confirmPrompt, onDismiss: closePrompt,
+    };
+  } else if (prompt) {
     const name = arts.find((a) => a._id === prompt.id)?.name;
-    notice = name
-      ? { kind: "layout", title: "Go to free layout?", detail: prompt.type === "resize" ? "Resized" : "Moved", bold: `“${name}”` }
-      : { kind: "layout", title: "Go to free layout?", detail: "Tidied the layout", bold: "" };
+    promptToast = {
+      text: name
+        ? `${prompt.type === "resize" ? "Resized" : "Moved"} “${name}” — switch to free layout to undo it there.`
+        : "Tidied the layout — switch to free layout to undo it there.",
+      icon: Move, actionLabel: "Go to free layout", onAction: confirmPrompt, onDismiss: closePrompt,
+    };
   }
 
   // The arrow only switches the view to free; pressing Undo there is what undoes. On the other
@@ -66,5 +80,5 @@ export function useUndoPrompt({ undo, undoStep, mode, adoption, dismissAdoption,
   // Clearing the question without the adoption dismissal closePrompt also does (mode changes).
   const clearAsked = () => setAsked(null);
 
-  return { notice, undoNote, undoHidden, asked, applyUndo, undoLast, closePrompt, confirmPrompt, noteDeleted, clearAsked };
+  return { promptToast, undoHidden, asked, applyUndo, undoLast, closePrompt, confirmPrompt, noteDeleted, clearAsked };
 }

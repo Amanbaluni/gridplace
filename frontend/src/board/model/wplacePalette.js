@@ -84,7 +84,7 @@ export const PALETTE_CURRENT = [
 ];
 // wplace's own names for bundle indices 1..63 (master index = bundle - 1),
 // from the bundle's locale name map. Display only.
-export const PALETTE_NAMES = [
+const PALETTE_NAMES = [
   "Black", "Dark Gray", "Gray", "Light Gray", "White", "Deep Red", "Red",
   "Orange", "Gold", "Yellow", "Light Yellow", "Dark Green", "Green",
   "Light Green", "Dark Teal", "Teal", "Light Teal", "Dark Blue", "Blue",
@@ -105,7 +105,7 @@ export const paletteName = (i) => PALETTE_NAMES[i] ?? null;
 export const PALETTE_ALL = PALETTE_CURRENT;
 
 export const rgbKey = (r, g, b) => (r << 16) | (g << 8) | b;
-export const rgbHex = (r, g, b) =>
+const rgbHex = (r, g, b) =>
   `#${[r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
 export const paletteHex = (i) => {
   const c = PALETTE_ALL[i];

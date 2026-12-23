@@ -214,6 +214,7 @@ function adoptOldSession() {
 // A notice about the deadline waiting to be shown by the page: { kind: "cleared" } or
 // { kind: "expiring", days, hours }. The user should never lose a board without being told why.
 let sessionNotice = null;
+let startWiped = false; // the startup expiry wipe fired (for late wipe-hook registrants)
 let loadReport = { excluded: [], quarantine: null };   // excluded arts and a corrupt board's raw text
 let quarantineActive = false;
 
@@ -359,7 +360,17 @@ export function startSession(now = Date.now()) {
     const days = Math.max(1, Math.ceil(remaining / DAY_MS));
     sessionNotice = { kind: "expiring", days, hours: Math.max(1, Math.ceil(remaining / 3_600_000)) };
   } else sessionNotice = null;
+  // Recorded separately from the (consumable) notice: late registrants (the snapped-store
+  // wipe hook, imported lazily after mount) still need to know the startup wipe happened,
+  // because subscribeWipe listeners only hear about wipes from now on.
+  startWiped = sessionNotice?.kind === "cleared";
   return sessionNotice;
+}
+
+// Whether startSession wiped an expired board. The notice below is consumed once by the page,
+// but lazy registrants (snapped-store wipe hook) can only check this afterwards.
+export function wasBoardWipedAtStart() {
+  return startWiped;
 }
 
 // Returns the notice once, so a re-render (or React's development double-mount) can't show it twice.
@@ -515,16 +526,25 @@ function installFlushHooks() {
 }
 
 // Discards the quarantined copy *and* the unreadable board. This is the only path that deletes them.
+// Guard: another tab may already have discarded this quarantine and written a newer board — a stale
+// dialog here must not delete that board (or broadcast a wipe that drops it in the other tab).
 export function discardQuarantine() {
+  const quarantined = read(QUARANTINE_KEY);
+  const stored = read(BOARD_KEY);
+  // "Replaced" = storage now holds a valid board that isn't the quarantined text. The corrupt
+  // original itself (unparseable, or byte-identical) is still this tab's to discard.
+  const replaced = stored !== null && stored !== quarantined
+    && parseBoardDocument(stored, { mode: "stored" }).document !== null;
+  const isQuarantinedBoard = !replaced;
   remove(QUARANTINE_KEY);
-  remove(BOARD_KEY);
+  if (isQuarantinedBoard) remove(BOARD_KEY);
   quarantineActive = false;
   lastRev = 0;
   pending = null;
   loadReport = { excluded: [], quarantine: null };
   armExcludedHold(loadReport.excluded);
   setSaveState({ ok: true, pending: false, blocked: false, rev: 0, reason: null, savedAt: null });
-  notifyWiped();
+  if (isQuarantinedBoard) notifyWiped();
 }
 
 // Restores the quarantined text after it has been fixed. Validating happens first, so a still-broken
@@ -532,6 +552,15 @@ export function discardQuarantine() {
 export function restoreSavedBoard() {
   const raw = read(QUARANTINE_KEY);
   if (raw === null) return { ok: false, message: "There is no quarantined board to restore." };
+  // Another tab already replaced the unreadable board with a valid one: restoring over it from
+  // a stale dialog would lose their newer board. (The stored text merely differing from the
+  // quarantine copy is normal when the copy was edited to fix it — the stored original is
+  // still unparseable then, so only a *valid* different board counts as a replacement.)
+  const stored = read(BOARD_KEY);
+  if (stored !== null && stored !== raw
+    && parseBoardDocument(stored, { mode: "stored" }).document !== null) {
+    return { ok: false, message: "Another tab has already replaced this board." };
+  }
   const result = parseBoardDocument(raw, { mode: "stored" });
   if (!result.document) {
     return { ok: false, message: result.errors[0]?.message ?? "The saved board still has a problem." };
@@ -557,6 +586,7 @@ export function restoreSavedBoard() {
 // ---- the chosen arrangement and sort order
 export function loadMode() {
   const mode = read(MODE_KEY);
+  if (mode === "sorted") return "grid";   // Sorted merged into Grid (prototype parity)
   return MODE_IDS.includes(mode) ? mode : "free";
 }
 export function saveMode(mode) {

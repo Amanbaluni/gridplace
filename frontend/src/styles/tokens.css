@@ -1,72 +1,91 @@
-/* Pixelify is self-hosted: no third-party font request, and `font-src 'self'` works. */
+/* Inter (variable) and JetBrains Mono are self-hosted (SIL OFL): no third-party font request,
+   and `font-src 'self'` works. Files live in public/fonts and are pinned in the SW shell. */
 @font-face {
-  font-family: "Pixelify Sans";
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/fonts/inter-var.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/jetbrains-mono-400.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/jetbrains-mono-500.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono";
   font-style: normal;
   font-weight: 600;
   font-display: swap;
-  src: url("/fonts/pixelify-sans-600.woff2") format("woff2");
-}
-/* Retro CRT faces (Press Start 2P / VT323, SIL OFL) are self-hosted the same way. */
-@font-face {
-  font-family: "Press Start 2P";
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url("/fonts/press-start-2p-400.woff2") format("woff2");
-}
-@font-face {
-  font-family: "VT323";
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url("/fonts/vt323-400.woff2") format("woff2");
+  src: url("/fonts/jetbrains-mono-600.woff2") format("woff2");
 }
 
 /* ---------- design tokens: the semantic contract ---------- */
 /* This file holds the contract names, base element rules and the :root fallback. The fallback is the
-   atelier-light block, duplicated hex-for-hex from themes.css so the board paints correctly before
+   paper-light block, duplicated hex-for-hex from themes.css so the board paints correctly before
    (and without) any [data-theme] block — the one allowed second home for theme hexes. tests/security.mjs
    allows hex only here and in themes.css. Component stylesheets use these tokens and nothing else. */
 :root {
   color-scheme: light;
-  --bg: #faf6ef; --board: #f3ede0; --surface: #fffdf8; --surface-2: #f6efe2;
-  --surface-3: color-mix(in srgb, var(--surface-2) 78%, var(--ink) 22%);
-  --ink: #1e2420; --muted: #4f5a52; --faint: #68736a;
-  --line: #d3c4a6; --line-strong: #a8946f;
-  --accent: #14634d; --accent-hi: #0d4a39; --accent-ink: #fffdf8; --accent-soft: #ddefe4;
-  --accent-on-soft: #14634d; --accent-on-soft-hi: #0d4a39;
-  --changed: #b80f66; --changed-soft: #fbe0ee;
-  --danger: #a62b1f; --danger-soft: #f8e4de;
-  --warn: #9a6200; --warn-soft: #fbeecd;
-  --ok: #14634d; --ok-soft: #ddefe4;
-  --focus: #0d4a39; --changed-on-soft: #b80f66; --danger-on-soft: #a62b1f;
-  --warn-on-soft: #945e00; --ok-on-soft: #14634d;
-  --r-card: 14px; --r-sheet: 12px; --r-ctl: 10px; --r-pill: 999px; --r-chip: min(var(--r-ctl), 4px);
-  --shadow: 0 18px 40px rgba(54, 44, 24, .18); --shadow-sm: 0 6px 18px rgba(54, 44, 24, .12);
+  --bg: #f2f1ec; --board: #fdfcf9; --surface: #fdfcf9; --surface-2: #f4f3ee;
+  --surface-3: #e9e7df;
+  --ink: #17181c; --ink-2: #3f4247; --muted: #606267; --faint: #a3a49c;
+  --backdrop: rgba(20, 20, 24, .38);
+  --line: #e3e1d8; --line-strong: #cdc9bc;
+  --accent: #2a56c6; --accent-hi: #1e43a8; --accent-ink: #ffffff; --accent-soft: #e5ebfb;
+  --accent-on-soft: #1e43a8; --accent-on-soft-hi: #2a56c6;
+  --accent-cobalt: #2a56c6; --accent-ember: #cf3d1e; --accent-moss: #3c7a3a; --accent-plum: #7b3fa6;
+  --changed: #9a5a06; --changed-soft: #f7ecd7;
+  --danger: #bf2b23; --danger-soft: #f9e3e0;
+  --warn: #8a5a08; --warn-soft: #f7ecd2;
+  --ok: #0e7c57; --ok-soft: #e0f1e8;
+  --focus: #1e43a8; --changed-on-soft: #9a5a06; --danger-on-soft: #bf2b23;
+  --warn-on-soft: #8a5a08; --ok-on-soft: #0a6547;
+  --r-card: 14px; --r-sheet: 18px; --r-ctl: 9px; --r-pill: 999px; --r-chip: 7px;
+  --shadow: 0 6px 16px rgba(24, 22, 18, .08), 0 32px 64px -24px rgba(24, 22, 18, .32);
+  --shadow-sm: 0 1px 2px rgba(24, 22, 18, .05), 0 4px 12px -6px rgba(24, 22, 18, .12);
   --shadow-hover: inset 0 0 0 1px color-mix(in srgb, var(--ink) 55%, transparent);
-  --shadow-drag: 0 calc(8px / var(--z, 1)) calc(24px / var(--z, 1)) rgba(54, 44, 24, .35);
-  --bevel: inset 0 -2px 0 rgba(0, 0, 0, 0.16);
-  --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-display: Georgia, "Iowan Old Style", "Times New Roman", serif;
-  --font-mono: ui-monospace, Consolas, monospace;
-  --board-line: #e9dfcd; --crt-line: transparent; --crt-op: 0; --ruler-op: 0; --outline-w: 2px;
-  --m-press: 80ms; --m-hover: 120ms; --m-dock: 180ms; --m-panel: 200ms; --m-dialog: 160ms;
-  --m-pause: 300ms; --m-slow: 700ms; --dur: var(--m-hover);
-  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --shadow-drag: 0 14px 28px -14px rgba(24, 22, 18, .35);
+  --shadow-tile: 0 1px 2px rgba(24, 22, 18, .10), 0 8px 18px -12px rgba(24, 22, 18, .26);
+  --shadow-tile-hover: 0 2px 6px rgba(24, 22, 18, .12), 0 18px 32px -16px rgba(24, 22, 18, .36);
+  --toast-bg: #1b1c20; --toast-fg: #f7f6f1; --toast-accent: #ffb59e;
+  --tile-hairline: rgba(24, 22, 18, .13);
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --board-line: rgba(23, 24, 28, .10); --outline-w: 2px;
+  --m-press: 120ms; --m-hover: 180ms; --m-panel: 280ms; --m-dialog: 300ms;
+  --m-pause: 2600ms; --m-slow: 700ms;   --ease: cubic-bezier(0.22, 1, 0.36, 1); --ease-enter: cubic-bezier(0.16, 1, 0.3, 1); --spring: cubic-bezier(0.34, 1.35, 0.64, 1);
+  --dur-1: 120ms; --dur-2: 200ms; --dur-3: 320ms; --dur-4: 500ms;
 }
 
+/* Base rules live in @layer base so Tailwind utilities (utilities layer) win
+   over them — unlayered CSS would beat every utility regardless of specificity. */
+@layer base {
 html, body {
   margin: 0; overscroll-behavior: none; -webkit-text-size-adjust: 100%;
   background: var(--bg); color: var(--ink); font-family: var(--font); -webkit-font-smoothing: antialiased;
 }
+/* Prototype body copy is 13px; rem stays 16px (html) so Tailwind spacing
+   utilities keep their px values — only inherited text size drops. */
+body { font-size: 13px; line-height: 1.5; text-rendering: optimizeLegibility; }
 button { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent; }
 /* The board does its own touch handling (`.board { touch-action: none }`); the page around it keeps
    the browser's normal pinch-zoom. */
-:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 /* The display face is per-theme (see themes.css): the wordmark and the empty-state headline take the
-   active theme's --font-display, which is Pixelify Sans first only in the pixel theme. */
-.wordmark { font: 600 30px/1 var(--font-display); letter-spacing: 0.01em; color: var(--ink); }
+   active theme's --font-display (Inter in Paper, weight-driven rather than a separate face). */
+.wordmark { font: 650 28px/1 var(--font-display); letter-spacing: -0.03em; color: var(--ink); }
 
 /* available to assistive tech, invisible on screen (the page's single h1 lives this way) */
 .visually-hidden {
@@ -77,19 +96,25 @@ button { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent
 /* internal scrolling areas keep the same thin line language */
 * { scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
 
+/* Status dots (counts, overview legend, storage note): size here, colour by
+   tone class. Contexts may step the size down (badges/legends at 5px). */
+.dot { width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--muted); }
+.dot.ok { background: var(--ok); }
+.dot.bad, .dot.danger { background: var(--danger); }
+.dot.warn { background: var(--warn); }
+.dot.accent { background: var(--accent); }
+.dot.compare { background: var(--changed); }
+.dot.neutral, .dot.muted, .dot.mut { background: var(--muted); }
+
 /* One icon size for the whole app; a surface can step it up with .ic-lg instead of a prop. */
 .ic { width: 19px; height: 19px; flex: none; }
 .ic-lg { width: 28px; height: 28px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; transition-delay: 0ms !important; }
-  /* The hold-to-open progress sweep is a status indicator, not spatial motion: exempt it from the
-     duration kill above, or the 550ms hold that opens the theme popover runs blind. Delays are
-     zeroed above too, so delayed-visibility panels hide at once instead of lingering ~180ms. */
-  .handle.is-holding .handle-bar i { transition-duration: 550ms !important; }
   /* Loading is information, not decoration: the spinner keeps turning and a loading tile keeps a
      still tint, but the full-tile sweep (a repeating gradient across every loading art) is not run. */
-  .spinner { animation-duration: 0.7s !important; animation-iteration-count: infinite !important; }
+  .animate-spin { animation-duration: 0.7s !important; animation-iteration-count: infinite !important; }
   .art-tile.loading::after {
     animation: none !important;
     /* !important so no per-theme loading treatment in themes.css (higher specificity) can put the
@@ -97,3 +122,4 @@ button { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent
     background: color-mix(in srgb, var(--ink) 7%, transparent) !important;
   }
 }
+} /* end @layer base */

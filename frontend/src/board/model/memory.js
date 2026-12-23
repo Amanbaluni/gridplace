@@ -1,13 +1,14 @@
 // The whole-app memory budget: pure arithmetic over arts and a device class, no DOM at import, so
 // Node can test it. `boardMemory` prices the committed, always-resident cost (fixed reserves plus
-// every art's display canvas) — not a live reading, and not the Compare-on worst case: Compare's
-// canvases are charged only for the arts pickTracked actually selects, in that function's own
-// accounting (changeTracker.js), so the meter neither jumps while tiles load nor assumes Compare
-// is on for boards that cannot afford it. A max-legal 40M-px board therefore fits every tier on
-// committed pricing; Compare on such a board tracks what fits alongside.
+// every art's display canvas, plus Compare's canvases for the tracked set when the caller supplies
+// it — trackers now run always, so those canvases are always resident too). pickTracked
+// (changeTracker.js) chooses the tracked subset so fixed + display + compare + workspace fits
+// the limit by construction, which is why the import gate can stay display-priced: whenever the
+// display cost fits, some tracked subset (possibly empty) fits alongside it.
 
 import {
   ART_WORKSPACE_BYTES_PER_PIXEL,
+  COMPARE_BYTES_PER_PIXEL,
   DISPLAY_BYTES_PER_PIXEL,
   MEMORY_LIMIT_PC_BASE,
   MEMORY_LIMIT_PC_UPPER,
@@ -25,8 +26,8 @@ export function artPixels(art) {
   return Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0 ? width * height : 0;
 }
 
-// The always-resident cost of one art: its display canvas. Compare's two canvases per tracked art
-// are not steady state — they exist only while Compare is on, and only for tracked arts.
+// The always-resident cost of one art: its display canvas. (Compare's two canvases per tracked
+// art are charged separately in boardMemory when the tracked set is supplied.)
 export function artSteadyBytes(art) {
   return DISPLAY_BYTES_PER_PIXEL * artPixels(art);
 }
@@ -113,33 +114,36 @@ export function memoryState(usedBytes, limitBytes) {
   return { tone, state, percent };
 }
 
-// The committed cost of a board: fixed reserves plus every art's display canvas. Compare's
-// steady canvases and the one comparison workspace are NOT included — they exist only while
-// Compare is on, only for tracked arts, and are accounted exactly in changeTracker.pickTracked.
-// `workspaceBytes` is still reported (the largest art's would-be workspace) for callers that
-// show or test it, but it no longer inflates every board's committed figure.
-export function boardMemory(arts, deviceClass) {
+// The committed cost of a board: fixed reserves plus every art's display canvas, plus — when
+// `trackedIds` (array or Set of art ids) is supplied — Compare's steady canvases for exactly
+// that set, since trackers now run always. The one comparison workspace is reported separately
+// (`workspaceBytes`, the largest art's would-be workspace) and never counted here.
+export function boardMemory(arts, deviceClass, trackedIds = null) {
   const list = arts ?? [];
   const limit = memoryLimitFor(deviceClass);
   const fixedBytes = fixedMemoryBytes(deviceClass);
-  let artBytes = 0, workspaceBytes = 0;
+  const tracked = trackedIds ? (trackedIds instanceof Set ? trackedIds : new Set(trackedIds)) : null;
+  let artBytes = 0, workspaceBytes = 0, compareBytes = 0;
   for (const art of list) {
     artBytes += artSteadyBytes(art);
     workspaceBytes = Math.max(workspaceBytes, artPeakBytes(art));
+    if (tracked?.has(art._id)) compareBytes += COMPARE_BYTES_PER_PIXEL * artPixels(art);
   }
-  const usedBytes = fixedBytes + artBytes;
+  const usedBytes = fixedBytes + artBytes + compareBytes;
   const { tone, state, percent } = memoryState(usedBytes, limit);
   return {
-    limit, limitBytes: limit, fixedBytes, artBytes, workspaceBytes, usedBytes,
+    limit, limitBytes: limit, fixedBytes, artBytes, compareBytes, workspaceBytes, usedBytes,
     freeBytes: Math.max(0, limit - usedBytes), overBytes: Math.max(0, usedBytes - limit),
     tone, state, percent,
   };
 }
 
-// What the board would cost after adding, on the same committed pricing: an import is blocked
-// only when the always-resident cost itself exceeds the tier.
-export function projectMemory(currentArts, additions, deviceClass) {
-  return boardMemory([...(currentArts ?? []), ...(additions ?? [])], deviceClass);
+// What the board would cost after adding, on the same committed pricing. An import is blocked
+// only when the always-resident cost itself exceeds the tier; Compare's canvases adapt (the
+// tracked subset shrinks to fit), so callers may omit `trackedIds` for the gate and pass the
+// projected set (pickTracked over the projected board) for an honest meter.
+export function projectMemory(currentArts, additions, deviceClass, trackedIds = null) {
+  return boardMemory([...(currentArts ?? []), ...(additions ?? [])], deviceClass, trackedIds);
 }
 
 // MB (MiB) below 1024 MB, GB at 1024 MB and above with one decimal, trailing ".0" dropped.

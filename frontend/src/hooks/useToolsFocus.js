@@ -6,7 +6,7 @@ import { useBackLayer } from "./useBackLayer.js";
 // the board, or focus leaving the panel; closing ends the first-run teaching state, or a panel
 // shown only by that state could never be dismissed. If the keyboard was inside the panel, it
 // lands on the handle — the panel goes inert at once, so focus must never stay in it.
-export function useToolsFocus({ toolsOpen, toolsShown, isPanelOpen, handleBtnRef, artsBtnRef, firstToolUse, setToolsOpen, setIsPanelOpen }) {
+export function useToolsFocus({ toolsOpen, toolsShown, isPanelOpen, handleBtnRef, artsBtnRef, firstToolUse, setToolsOpen, setIsPanelOpen, themeOpen }) {
   const closeTools = useCallback(() => {
     const panel = document.querySelector(".tools-panel");
     const inside = !!panel && document.activeElement instanceof Node && panel.contains(document.activeElement);
@@ -30,7 +30,7 @@ export function useToolsFocus({ toolsOpen, toolsShown, isPanelOpen, handleBtnRef
       // keyboard moving to the board, and Tab-out to <body> is handled by the Tab flag below.
       if (t === document.body || t === document.documentElement) return;
       if (t.closest(".tools-panel, .handle")) return;
-      if (t.closest(".modal-backdrop, .panel")) return;
+      if (t.closest(".modal-backdrop, [data-testid='my-arts-panel']")) return;
       closeTools();
     };
     // Tabbing past the last control hands focus to the browser chrome (no focusin fires), so
@@ -51,7 +51,7 @@ export function useToolsFocus({ toolsOpen, toolsShown, isPanelOpen, handleBtnRef
       tabbedOut = false;
       requestAnimationFrame(() => {
         const a = document.activeElement;
-        if (a instanceof Element && !a.closest(".tools-panel, .handle, .modal-backdrop, .panel")) closeTools();
+        if (a instanceof Element && !a.closest(".tools-panel, .handle, .modal-backdrop, [data-testid='my-arts-panel']")) closeTools();
       });
     };
     document.addEventListener("focusin", onFocusIn);
@@ -83,6 +83,38 @@ export function useToolsFocus({ toolsOpen, toolsShown, isPanelOpen, handleBtnRef
     document.querySelector(".board")?.focus({ preventScroll: true });
   }, [isPanelOpen, artsBtnRef]);
   useBackLayer(isPanelOpen, closePanel);
+
+  // Focus rule for the tools panel: opening moves focus to its first option,
+  // closing returns focus to wherever it was before opening (the handle, the
+  // board, P/Space invoker). Skipped when the theme popover takes over the
+  // panel's place (it manages its own focus, below in ThemePopover).
+  const shownRef = useRef(toolsShown);
+  const openerRef = useRef(null);
+  useEffect(() => {
+    const was = shownRef.current;
+    shownRef.current = toolsShown;
+    if (toolsShown && !was) {
+      const active = document.activeElement;
+      openerRef.current = active instanceof HTMLElement && active !== document.body ? active : handleBtnRef.current;
+      const raf = requestAnimationFrame(() => {
+        document.querySelector(".tools-panel button:not(:disabled)")?.focus({ preventScroll: true });
+      });
+      return () => cancelAnimationFrame(raf);
+    }
+    if (!toolsShown && was && !themeOpen) {
+      // Restore only when focus was inside the panel (Esc/Back/click close) or
+      // was lost to <body> by inert — never yank focus back after the user
+      // already tabbed/clicked out to somewhere else on purpose.
+      const active = document.activeElement;
+      const insidePanel = active instanceof Element && !!active.closest(".tools-panel");
+      const lost = !active || active === document.body || active === document.documentElement;
+      const opener = openerRef.current;
+      if ((insidePanel || lost) && opener?.isConnected && !opener.closest?.("[inert]")) {
+        opener.focus({ preventScroll: true });
+      }
+    }
+    return undefined;
+  }, [toolsShown, themeOpen, handleBtnRef]);
 
   return { closeTools, closePanel };
 }

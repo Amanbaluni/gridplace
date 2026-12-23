@@ -1,6 +1,8 @@
 node_modules
 dist
-.vercel
+.wrangler
 .DS_Store
 
-
+# Env files hold secrets (the .example template is tracked on purpose)
+.env*
+!.env.example

@@ -13,7 +13,7 @@ export function latLngToPixel(lat, lng) {
 }
 
 // global pixel -> lat/lng (inverse of latLngToPixel; for wplace.live links)
-export function pixelToLatLng(x, y) {
+function pixelToLatLng(x, y) {
   const lng = (x / WORLD_PX) * 360 - 180;
   const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / WORLD_PX))) * 180) / Math.PI;
   return { lat, lng };

@@ -71,5 +71,5 @@ export const TILE_CACHE_RESERVE_BYTES_PC = 96 * MB;
 // "everything tracked" figure some callers still quote for a single art.
 export const DISPLAY_BYTES_PER_PIXEL = 4;
 export const COMPARE_BYTES_PER_PIXEL = 8;
-export const ART_STEADY_BYTES_PER_PIXEL = DISPLAY_BYTES_PER_PIXEL + COMPARE_BYTES_PER_PIXEL;
+const ART_STEADY_BYTES_PER_PIXEL = DISPLAY_BYTES_PER_PIXEL + COMPARE_BYTES_PER_PIXEL;
 export const ART_WORKSPACE_BYTES_PER_PIXEL = 12;

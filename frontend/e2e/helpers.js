@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect } from "@playwright/test";
 import { KEEP_MS } from "../src/services/persistence.js";
 import { TILE_HOST } from "../src/services/tileService.js";
-import { solidPng } from "./png.mjs";
+import { solidPng, tileBundlePng } from "./png.mjs";
 
 // The real board (32 arts, ratio 1.9607…), kept as a permanent fixture. Tests import it or seed it
 // straight into storage; either way they work on the same board the user has.
@@ -18,6 +18,33 @@ export async function stubTiles(page, tile = () => TILE, onRequest = null) {
   await page.route(`${TILE_HOST}/files/**`, (route) => {
     onRequest?.(route.request().url());
     return route.fulfill({ status: 200, contentType: "image/png", body: tile() });
+  });
+}
+
+// Default stats-origin stub: the background scheduler polls /hashes and may
+// fetch bundles on any board now, so the fixture origin must resolve even in
+// tests that never open the stats panel. Hashes are a stable constant (no
+// seeded templates in those tests, so computes short-circuit before fetching).
+// Tests with their own stubStats() register later and win (routes are LIFO).
+export async function stubStatsFixture(page) {
+  await page.route("https://stats.fixture/**", async (route) => {
+    const url = new URL(route.request().url());
+    const cors = { "access-control-allow-origin": "*" };
+    if (url.pathname === "/health") {
+      await route.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify({ ok: true, version: 2 }) });
+      return;
+    }
+    if (url.pathname === "/hashes") {
+      const rects = (url.searchParams.get("r") ?? "").split(";").filter(Boolean);
+      await route.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify({ etags: rects.map(() => "fixture") }) });
+      return;
+    }
+    const [ox, oy, w, h] = url.pathname.split("/").filter(Boolean).slice(1).map(Number);
+    const tiles = [];
+    const tx0 = Math.floor(ox / 1000), ty0 = Math.floor(oy / 1000);
+    const tx1 = Math.floor((ox + w - 1) / 1000), ty1 = Math.floor((oy + h - 1) / 1000);
+    for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) tiles.push({ tx, ty, png: TILE });
+    await route.fulfill({ status: 200, contentType: "application/octet-stream", headers: cors, body: tileBundlePng(tiles) });
   });
 }
 
@@ -48,6 +75,7 @@ export async function openSeededBoard(page, { board = null, raw = null, expiresA
     sessionStorage.setItem("gridplace-e2e-seeded", "1");
   }, { saved: raw ?? (board ? JSON.stringify(board) : null), at: expiresAt });
   await stubTiles(page, tile, onTileRequest);
+  await stubStatsFixture(page);
   await page.goto("/");
 }
 
@@ -55,6 +83,7 @@ export async function openSeededBoard(page, { board = null, raw = null, expiresA
 export async function openSecondTab(page) {
   const tab = await page.context().newPage();
   await stubTiles(tab);
+  await stubStatsFixture(tab);
   await tab.goto("/");
   return tab;
 }
@@ -80,6 +109,7 @@ export async function openBoardReadable(page, board, tileFor) {
   }, { saved: board, at: Date.now() + KEEP_MS, host: TILE_HOST });
   await page.route("**/files/s0/tiles/**", (route) =>
     route.fulfill({ status: 200, contentType: "image/png", body: tileFor(new URL(route.request().url()).pathname) }));
+  await stubStatsFixture(page);
   await page.goto("/");
   await expect(page.locator(".art-tile")).toHaveCount(board.arts.length);
   await expect.poll(() => page.evaluate(() =>
@@ -87,23 +117,16 @@ export async function openBoardReadable(page, board, tileFor) {
   ), { timeout: 30_000 }).toBe(0);
 }
 
-// Opens the tools panel by clicking the handle (the only way in; there is no hover reveal).
-// On a first visit with arts the panel is already out (the teaching state, so aria-expanded
-// reads true) but it was not opened by hand: a tool click would end that state and fold the
-// panel away. Close it once (which ends the teaching state), then click again to put it in
-// the opened-by-hand state, where it stays out across tool clicks.
+// Ensures the arrangement dock is shown (it is visible at rest in the new
+// shell; P toggles it). Kept under its old name so existing specs keep
+// working; returns the dock locator.
 export async function openToolsPanel(page) {
-  const panel = page.locator('[data-testid="tools-panel"]');
-  const handle = page.locator('[data-testid="handle"]');
-  const zone = page.locator(".handle-zone");
-  const shown = (await panel.evaluate((el) => getComputedStyle(el).opacity).catch(() => "0")) === "1";
-  if (shown && (await zone.getAttribute("data-first-run").catch(() => null)) !== null) {
-    await handle.click();
-    await expect(panel).toHaveCSS("opacity", "0");
+  const dock = page.locator('[data-testid="dock"]');
+  if (!(await dock.isVisible().catch(() => false))) {
+    await page.keyboard.press("p");
   }
-  if ((await handle.getAttribute("aria-expanded").catch(() => "false")) !== "true") await handle.click();
-  await expect(panel).toHaveCSS("opacity", "1");
-  return panel;
+  await expect(dock).toBeVisible();
+  return dock;
 }
 
 // Starts empty, the way a first visit looks.
@@ -164,10 +187,17 @@ export async function refreshTiles(page) {
 // overlays are tainted canvases painted from cross-origin tiles, so their pixels cannot be read
 // directly; a screenshot is the honest user-facing view of what is actually on screen.
 const OVERLAY_STYLE = `
-  .art-canvas, .tools-panel, .handle, .handle-hint, .toast, .zoom-reset, .name-flash, .panel,
+  .art-canvas, header, [data-testid="dock"], [data-testid="my-arts-panel"], .toast,
   .outline, .name-tag, .resize-handle, .guide, .art-ghost { visibility: hidden !important; }
   .art-tile.showing-changes { background: #000 !important; }
   .change-layer { mix-blend-mode: normal !important; opacity: 1 !important; }
+  /* Unchanged tiles dim their whole stack (overlay included) under Compare;
+     the measurement wants the raw overlay pixels, so undim for the shot. */
+  .art-tile { opacity: 1 !important; }
+  /* Paper's board is light: its colour in the 1px gaps between packed tiles
+     would read as bright "marked" pixels. Force the dark backdrop the
+     bright-neutral cut was written against. */
+  .board, .board-wrap { background-color: #000 !important; background-image: none !important; }
 `;
 
 export async function markedByArt(page) {
@@ -178,6 +208,9 @@ export async function markedByArt(page) {
     style.textContent = css;
     document.head.appendChild(style);
   }, OVERLAY_STYLE);
+  // Let the injected styles actually paint before screenshotting (the shot
+  // otherwise races the style change and captures the pre-injection frame).
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 
   const shot = await page.screenshot({ scale: "css" });
   return page.evaluate(async ({ dataUrl }) => {

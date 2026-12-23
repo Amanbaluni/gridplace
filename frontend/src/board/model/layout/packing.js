@@ -126,7 +126,7 @@ function hitBand(bands, y, h) {
 // from 1 to `minScale`, so the common case (fits at full size) costs a single sweep, and the
 // obstacle typed arrays are built once for every scale tried. Returns {x,y,w,h,scale}|null.
 const SHRINK_STEP = 0.85;
-export function findFreeSpot(obstacles, want, W, { minScale = 1, nearby = Infinity, bounds = null } = {}) {
+function findFreeSpot(obstacles, want, W, { minScale = 1, nearby = Infinity, bounds = null } = {}) {
   const b = bounds ?? BOARD_BOUNDS(W);
   if (!(want.w > 0) || !(want.h > 0)) return null;
   const arrays = boxArrays(obstacles);

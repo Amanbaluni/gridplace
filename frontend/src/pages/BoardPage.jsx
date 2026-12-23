@@ -1,17 +1,31 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useBoard } from "../hooks/useBoard.js";
 import { useToolsFocus } from "../hooks/useToolsFocus.js";
-import { useThemePopover } from "../hooks/useThemePopover.js";
 import { useUndoPrompt } from "../hooks/useUndoPrompt.js";
 import { useViewportRatio } from "../hooks/useViewportRatio.js";
 import { useLatest } from "../hooks/useLatest.js";
 import { useKeyboardInset } from "../hooks/useKeyboardInset.js";
 import { useToast } from "../hooks/useToast.js";
 import { useTheme } from "../hooks/useTheme.js";
-import ThemePopover from "../components/ThemePopover.jsx";
 import Board from "../components/Board.jsx";
+import Sidebar from "../components/shell/Sidebar.jsx";
+import BoardToolbar from "../components/shell/BoardToolbar.jsx";
+import { useActivityLog } from "../hooks/useActivityLog.js";
+import { useBackLayer } from "../hooks/useBackLayer.js";
+import { boardMemory, formatMemory } from "../board/model/memory.js";
+import WplaceLogo from "../components/WplaceLogo.jsx";
+import InspectorPanel from "../components/shell/InspectorPanel.jsx";
+import { useStatsSummaries } from "../services/statsSummary.js";
+import { cn } from "../lib/utils.js";
+import CommandPalette from "../components/shell/CommandPalette.jsx";
+import ShortcutsDialog from "../components/shell/ShortcutsDialog.jsx";
+import ArtContextMenu from "../components/shell/ArtContextMenu.jsx";
+import {
+  Clock, Dices, Diff, FolderOpen, Keyboard, Layers, LayoutGrid, Minimize2, Monitor, Moon, MoreHorizontal, Move,
+  Palette, PanelBottom, Plus, Scan, Sparkles, Sun, SunMoon, Trash2, TriangleAlert, Undo2, Upload, X,
+} from "lucide-react";
 import MyArtsPanel from "../components/MyArtsPanel.jsx";
-import StatusRail from "../components/StatusRail.jsx";
+import Toast from "../components/Toast.jsx";
 import UploadModal from "../components/UploadModal.jsx";
 import DataModal from "../components/DataModal.jsx";
 import ConfirmDialog from "../components/ConfirmDialog.jsx";
@@ -21,65 +35,156 @@ import { keepAlive, loadMode, saveMode, loadSort, saveSort, takeSessionNotice, t
 import { downloadJson } from "../services/boardFile.js";
 import QuarantineDialog from "../components/QuarantineDialog.jsx";
 import ExcludedArtsDialog from "../components/ExcludedArtsDialog.jsx";
-import { MODE_IDS, SORT_KEYS } from "../board/model/layout/arrangements.js";
+import { MODE_IDS } from "../board/model/layout/arrangements.js";
 import { pickTracked } from "../utils/changeTracker.js";
-import { CollageIcon, FreeIcon, GripIcon, GridIcon, SortNameIcon, SortNewestIcon, SortSizeIcon, SortedIcon } from "../components/Icons.jsx";
-import HandleTray from "../components/HandleTray.jsx";
 import { statsEnabled } from "../services/artStatsConfig.js";
 
-// Lazy: the stats panel (and its snap/compute services) only load on first use,
-// keeping them out of the main bundle.
-const ArtStatsPanel = lazy(() => import("../components/ArtStatsPanel.jsx"));
+// The board has no dismissible tray in the new shell: a press never needs
+// swallowing. Stable identity so Board's memo survives unrelated re-renders.
+const NO_BOARD_PRESS = () => false;
+const EMPTY_SET = new Set();
 
-// the arrangements, in the order the tray button cycles through them (keys 1-4 jump straight to one)
-const MODE_INFO = {
-  grid: { label: "Grid", Icon: GridIcon },
-  sorted: { label: "Sorted", Icon: SortedIcon },
-  collage: { label: "Collage", Icon: CollageIcon },
-  free: { label: "Free", Icon: FreeIcon },
-};
-
-const SORT_LABELS = { name: "A–Z", newest: "Newest", size: "Largest" };
-const SORT_FULL = { name: "A to Z", newest: "newest first", size: "largest first" };
-// One glyph per order, shown in the sorted strip's three segments.
-const SORT_ICONS = { name: SortNameIcon, newest: SortNewestIcon, size: SortSizeIcon };
-
-// Static tray tables, built once at module load: rebuilding them per render handed HandleTray
-// fresh arrays/objects every time, defeating Board's memo for no reason.
-const trayModes = MODE_IDS.map((id) => ({ id, label: MODE_INFO[id].label, Icon: MODE_INFO[id].Icon }));
-const sortOptions = SORT_KEYS.map((id) => ({
-  id, label: SORT_LABELS[id], full: SORT_FULL[id], Icon: SORT_ICONS[id],
-}));
+// Stats counting lives in services/statsScheduler.js, dynamically imported
+// below so the snap/compute code stays out of the main bundle.
 
 const HIGHLIGHT_MS = 1100;   // how long the accent outline of a picked art stays before it fades
 const WARNING_MS = 9000;     // a warning the user has to act on stays longer
-const SAVE_WARNING = "This board can't be saved in this browser. Export a backup to keep it.";
 
 export default function BoardPage() {
-  const viewportRatio = useViewportRatio();
-  const { toast, showToast, hideToast } = useToast();
-  // a warning the user has to act on: without it the board would be lost on reload without them knowing
-  const warnSaveFailed = useCallback(() => showToast(SAVE_WARNING, WARNING_MS), [showToast]);
+  const boardAreaRef = useRef(null);
+  const viewportRatio = useViewportRatio(boardAreaRef);
+  const { toast, showToast, hideToast, showSticky, clearSticky, pauseToast, resumeToast, runToastAction } = useToast();
+  // Save failures surface as a sticky toast driven by saveState (effect after
+  // exportBackup below); this callback stays a seamless no-op for useBoard,
+  // whose subscription updates saveState from the same source.
+  const warnSaveFailed = useCallback(() => {}, []);
   const { arts, tree, home, addArts, removeArt, removeAll, updateLayout, tidy, undo, undoStep, homeRatio, exportBoard,
     saveNow, shownCoverage, refitLost, adoption, dismissAdoption } = useBoard(viewportRatio, warnSaveFailed);
   const tracked = useMemo(() => pickTracked(arts), [arts]);   // the arts whose changes can be shown
-  const handleBtnRef = useRef(null);   // the handle button (theme popover + panel close return focus here)
-  const artsBtnRef = useRef(null);     // the panel's Arts button (drawer close returns focus here)
+  const activity = useActivityLog();
+  const { summaryForArt } = useStatsSummaries();
+  // Stats scheduler (dynamically imported, like the snap/compute code it pulls
+  // in, to keep it out of the main bundle): owns background computes, ETag hash
+  // polls and the numeric changed set. BoardPage only wires its completion
+  // callback (activity log + manual-refresh toast) and feeds it arts/tracked.
+  const statsSchedRef = useRef(null);
+  const [schedState, setSchedState] = useState(null);
+  const [schedReady, setSchedReady] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    let unsubscribe = null;
+    import("../services/statsScheduler.js").then((m) => {
+      if (!alive) return;
+      m.configureStatsScheduler((art, result, reason, notModified) => {
+        if (reason !== "manual" && reason !== "select") return;
+        if (!notModified && result) activity.recordCheck(art._id, art.name, result.percent);
+        if (reason === "manual" && result) {
+          showToast(`${art.name} checked · ${Math.round(result.percent)}% complete`);
+        }
+      });
+      m.startStatsScheduler();
+      statsSchedRef.current = m;
+      setSchedReady(true);
+      setSchedState(m.getStatsSchedulerSnapshot());
+      unsubscribe = m.subscribeStatsScheduler(() => setSchedState(m.getStatsSchedulerSnapshot()));
+    }).catch(() => { /* stats stay with whatever summaries already exist */ });
+    return () => { alive = false; unsubscribe?.(); };
+    // activity.recordCheck is stable (useCallback in useActivityLog); re-running
+    // the loader for it would only re-import the cached module.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activity.recordCheck, showToast]);
+  useEffect(() => { if (schedReady) statsSchedRef.current?.setSchedulerArts(arts); }, [arts, schedReady]);
+  useEffect(() => { if (schedReady) statsSchedRef.current?.setSchedulerTracked(tracked.ids); }, [tracked.ids, schedReady]);
+  const ensureStats = useCallback((art) => { void statsSchedRef.current?.ensureStats(art); }, []);
+  const forceStats = useCallback((art) => { void statsSchedRef.current?.forceStats(art); }, []);
+  const useStaleStats = useCallback((art) => { void statsSchedRef.current?.useStaleStats(art); }, []);
+  const captureTemplate = useCallback((art, file) => statsSchedRef.current?.captureTemplateForArt(art, file) ?? Promise.resolve(null), []);
+  const storageSummary = useMemo(() => {
+    const m = boardMemory(arts, undefined, tracked.ids);
+    return {
+      usedText: formatMemory(m.usedBytes), capText: formatMemory(m.limit),
+      tone: m.tone, pct: m.percent ?? 0,
+      usedBytes: Math.min(m.usedBytes, m.limit), limitBytes: m.limit,
+      note: m.overBytes > 0 ? `${formatMemory(m.overBytes)} over the limit` : m.freeBytes > 0 ? `${formatMemory(m.freeBytes)} free · ${m.state}` : m.state,
+    };
+  }, [arts, tracked.ids]);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const closeMobileDrawer = useCallback(() => setDrawerOpen(false), []);
+  const [isNarrow, setIsNarrow] = useState(() => window.matchMedia("(max-width: 920px)").matches);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 920px)");
+    const on = (e) => setIsNarrow(e.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  useEffect(() => { if (!isNarrow) setDrawerOpen(false); }, [isNarrow]);
+  const [windowFocus, setWindowFocus] = useState(false);
+  const windowFocusRef = useRef(false);
+  const [pillVisible, setPillVisible] = useState(false);
+  const pillTimer = useRef(0);
+  const exitFitTimer = useRef(0);
+  const prevWindowFocus = useRef(false);
+  useEffect(() => {
+    windowFocusRef.current = windowFocus;
+    document.documentElement.classList.toggle("focus-mode", windowFocus);
+    // Focus follows the toggle: entering focus mode lands on the exit pill (the toolbar
+    // holding the Expand button is display:none, which would drop focus to <body>);
+    // leaving returns it to the Expand button.
+    const was = prevWindowFocus.current;
+    prevWindowFocus.current = windowFocus;
+    if (was === windowFocus) return undefined;
+    const raf = requestAnimationFrame(() => {
+      const target = windowFocus
+        ? document.querySelector(".focus-exit")
+        : document.querySelector('[aria-label="Expand board to window"]');
+      target?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [windowFocus]);
+  useEffect(() => () => { clearTimeout(exitFitTimer.current); clearTimeout(pillTimer.current); }, []);
+  const revealPill = useCallback(() => {
+    setPillVisible(true);
+    clearTimeout(pillTimer.current);
+    pillTimer.current = setTimeout(() => setPillVisible(false), 2600);
+  }, []);
+  useEffect(() => {
+    if (!windowFocus) { setPillVisible(false); return; }
+    revealPill();
+    return () => clearTimeout(pillTimer.current);
+  }, [windowFocus, revealPill]);
+  const handleBtnRef = useRef(null);   // legacy focus-return anchor for useToolsFocus (no element in the new shell)
+  const artsBtnRef = useRef(null);     // the app bar's Arts button (drawer close returns focus here)
   const [isPanelOpen, setIsPanelOpen] = useState(false);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
-  const [imported, setImported] = useState(null);       // a backup whose arts are being picked: { arts, layout, ratio }
+  const [imported, setImported] = useState(null);       // a backup whose arts are being picked: { arts, layout, ratio, statsTemplates? }
   const [isClearing, setIsClearing] = useState(false);  // asking about "delete all"
   const [isDataOpen, setIsDataOpen] = useState(false);
-  const [toolsOpen, setToolsOpen] = useState(false);   // the handle click toggles the panel; it then stays open
-  const { theme, modeSetting, setTheme, cycleMode } = useTheme();
-  // The handle's theme popover: hold / middle-click / Alt+T gestures and hint (useThemePopover).
-  const {
-    themeOpen, themeHintSeen, themeAutoFocus, toggleThemePopover, closeThemePopover, pickTheme, consumeClick,
-    onHandlePointerDown, onHandlePointerMove, onHandleAuxClick, cancelHold,
-  } = useThemePopover({ handleBtnRef, setToolsOpen, setTheme });
+  const [dockVisible, setDockVisible] = useState(true); // P toggles the arrangement dock
+  const [paletteOpen, setPaletteOpen] = useState(false);       // Ctrl/Cmd+K command palette
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);   // ? shortcuts dialog
+  const [ctxMenu, setCtxMenu] = useState(null);                // art context menu { id, x, y }
+  const [dropActive, setDropActive] = useState(false);         // window-level file drag overlay
+  const [droppedFiles, setDroppedFiles] = useState(null);      // files dropped/pasted anywhere -> Upload dialog
+  const { modeSetting, setModeSetting, cycleMode, accent, setAccent } = useTheme();
   const [isShowingChanges, setIsShowingChanges] = useState(false);
+  // Arts whose pixels changed since their last stats check, from the scheduler's
+  // Worker ETag polls (the blend tracker cannot report this — tainted canvases).
+  // Always known for tracked arts, independent of whether Compare is showing.
+  const changedIds = schedState?.changedIds ?? EMPTY_SET;
+  const artsRef = useLatest(arts);
+  const changedRecordedRef = useRef(false);
+  const activityRef = useLatest(activity);
+  useEffect(() => {
+    if (!changedIds.size) { changedRecordedRef.current = false; return undefined; }
+    if (changedRecordedRef.current) return undefined;
+    const t = setTimeout(() => {
+      if (changedRecordedRef.current) return;
+      changedRecordedRef.current = true;
+      activityRef.current.recordChanged(artsRef.current.filter((a) => changedIds.has(a._id)).map((a) => a.name));
+    }, 1200);
+    return () => clearTimeout(t);
+  }, [changedIds, artsRef, activityRef]);
   const [firstRun, setFirstRun] = useState(() => !hasSeenHint());   // the panel (with arts) and the empty state teach once
-  const [nameFlash, setNameFlash] = useState(null);      // { n, text }: the art the keyboard just moved to
   const [highlightedArtId, setHighlightedArtId] = useState(null);
   // The persistent selection behind the AT attributes (aria-selected/activedescendant): set on
   // every pick, never timer-cleared — only the visible outline (highlightedArtId) fades.
@@ -88,8 +193,28 @@ export default function BoardPage() {
   const [sortBy, setSortBy] = useState(loadSort);
   const [seed, setSeed] = useState(1);      // which random collage
   const [focus, setFocus] = useState(null);  // asks the board to zoom to an art: { id, n }
-  const [focusedArtId, setFocusedArtId] = useState(null); // art actually in single-art focus (stats button/panel)
-  const [statsArtId, setStatsArtId] = useState(null);     // art whose stats panel is open
+  useEffect(() => { if (windowFocus) setFocus((f) => ({ id: null, n: (f?.n || 0) + 1 })); }, [windowFocus]);
+  // Exit: panels grow back over 450ms around the (clipped, docked) board;
+  // a corrective whole-board fit at 480ms lands the final transform once the
+  // post-expansion geometry is known — the board never paints over panels
+  // because the docked layout clips it to the board area throughout.
+  const exitWindowFocus = useCallback(() => {
+    setWindowFocus(false);
+    clearTimeout(exitFitTimer.current);
+    exitFitTimer.current = setTimeout(() => setFocus((f) => ({ id: null, n: (f?.n || 0) + 1 })), 480);
+  }, []);
+  const handleFocusWheelOut = useCallback(() => {
+    if (!windowFocusRef.current) return false;
+    exitWindowFocus();
+    return true;
+  }, [exitWindowFocus]);
+  const handleDoubleClickEmpty = handleFocusWheelOut;
+  useBackLayer(windowFocus, exitWindowFocus);
+  const toggleWindowFocus = useCallback(() => {
+    closeMobileDrawer();
+    if (windowFocusRef.current) exitWindowFocus();
+    else setWindowFocus(true);
+  }, [closeMobileDrawer, exitWindowFocus]);
   // The load report is produced while useBoard reads the saved board (before this render finishes).
   const [loadReport] = useState(takeLoadReport);
   const [excluded, setExcluded] = useState(() => (loadReport.excluded.length ? loadReport.excluded : null));
@@ -97,16 +222,6 @@ export default function BoardPage() {
   const [recoveryError, setRecoveryError] = useState("");
   const [expiryNotice, setExpiryNotice] = useState(null);
   const saveState = useSyncExternalStore(subscribeSaveState, getSaveState, getSaveState);
-
-  // A save that starts working again must not leave "can't be saved" behind. Only that message is
-  // cleared: a toast that replaced it belongs to something the user just did.
-  const saveWasFailing = useRef(false);
-  useEffect(() => {
-    if (!saveState.ok) { saveWasFailing.current = true; return; }
-    if (!saveWasFailing.current) return;
-    saveWasFailing.current = false;
-    if (toast?.text === SAVE_WARNING) hideToast();
-  }, [saveState.ok, toast, hideToast]);
 
   // keeps the 30-day storage deadline moving for as long as the page stays open
   useEffect(() => keepAlive(), []);
@@ -116,23 +231,66 @@ export default function BoardPage() {
   // the loaded board is known.
   const statsStoreReady = useRef(false);
   useEffect(() => {
-    if (statsStoreReady.current || !arts.length) return;
+    // Register the wipe hook even on an empty board (the post-expiry state): gating on
+    // arts.length meant the hook never registered exactly when the startup wipe fired.
+    if (statsStoreReady.current) return undefined;
+    let cancelled = false;
     import("../services/snappedStore.js")
-      .then((m) => { m.hookSnappedWipe(); statsStoreReady.current = true; return m.pruneSnapped(arts); })
+      .then((m) => {
+        if (cancelled) return null;
+        m.hookSnappedWipe();
+        statsStoreReady.current = true;
+        return arts.length ? m.pruneSnapped(arts) : null;
+      })
       .catch(() => { /* leave the guard unset so a later arts change retries */ });
+    return () => { cancelled = true; };
   }, [arts]);
 
-  const onFocusChange = useCallback((id) => setFocusedArtId((prev) => (prev === id ? prev : id)), []);
-  const openStats = useCallback((id) => setStatsArtId(id), []);
-  const closeStats = useCallback(() => setStatsArtId(null), []);
-  const statsArt = statsArtId ? arts.find((a) => a._id === statsArtId) ?? null : null;
-  // The panel belongs to the focused art: unfocusing or focusing another art closes it.
+  const [mobileStatsOpen, setMobileStatsOpen] = useState(false);
+  const closeMobileStats = useCallback(() => setMobileStatsOpen(false), []);
+  useBackLayer(drawerOpen, closeMobileDrawer);
+  useBackLayer(mobileStatsOpen, closeMobileStats);
+  // Drawer focus: move into the drawer on open, trap Tab there (the board behind the backdrop
+  // is inert), and return focus to the logo chip on close.
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- closing a stale panel is a one-shot sync with focus state
-    if (statsArtId && focusedArtId !== statsArtId) setStatsArtId(null);
-  }, [statsArtId, focusedArtId]);
+    if (!drawerOpen) return undefined;
+    const drawer = document.getElementById("sidebar");
+    const chip = document.getElementById("mobileMenuBtn");
+    const inerted = [document.querySelector(".shell-maincol"), document.querySelector(".mobile-topbar")].filter(Boolean);
+    inerted.forEach((el) => { el.inert = true; });
+    drawer?.querySelector(".side-close")?.focus({ preventScroll: true });
+    const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+    const onKey = (e) => {
+      if (e.key !== "Tab" || !drawer) return;
+      const controls = [...drawer.querySelectorAll(FOCUSABLE)].filter((el) => el.getClientRects().length > 0);
+      if (!controls.length) { e.preventDefault(); return; }
+      const first = controls[0], last = controls[controls.length - 1], active = document.activeElement;
+      if (!drawer.contains(active) || (e.shiftKey && (active === first || active === drawer)) || (!e.shiftKey && active === last)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      inerted.forEach((el) => { el.inert = false; });
+      if (chip && document.contains(chip)) chip.focus({ preventScroll: true });
+    };
+  }, [drawerOpen]);
+  // Stats sheet focus: into the sheet on open, back to Statistics (or the logo chip when the
+  // drawer is closed and Statistics is not visible) on close.
+  useEffect(() => {
+    if (!mobileStatsOpen || !isNarrow) return undefined;
+    document.querySelector(".stats-sheet .stats-close")?.focus({ preventScroll: true });
+    return () => {
+      const navStats = document.getElementById("navStats");
+      const target = navStats && navStats.getClientRects().length > 0 ? navStats : document.getElementById("mobileMenuBtn");
+      target?.focus({ preventScroll: true });
+    };
+  }, [mobileStatsOpen, isNarrow]);
   // reserves the keyboard's band on a phone so a dialog never traps the field being typed into
   useKeyboardInset();
+
 
   // Explain a storage deadline that was reached while the page was closed or asleep, instead of
   // letting a board quietly disappear. The warning itself offers Export.
@@ -148,12 +306,60 @@ export default function BoardPage() {
     }
   }, [showToast]);
 
-  const exportBackup = useCallback(() => {
+  const exportBackup = useCallback(async () => {
     const now = new Date();
     const pad = (n) => String(n).padStart(2, "0");
     const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-    downloadJson(exportBoard(), `gridplace-board-${today}.json`);
-  }, [exportBoard]);
+    const { text, templatesOmitted } = await exportBoard();
+    downloadJson(text, `gridplace-board-${today}.json`);
+    if (templatesOmitted) {
+      showToast("Board exported without stats templates — including them would exceed the file size limit.", WARNING_MS);
+    }
+  }, [exportBoard, showToast]);
+
+  // Sticky toasts for the two conditions that must not be missed (prototype
+  // toast surface, priority queue inside useToast): a board that cannot be
+  // saved, and a board close to expiry. Both clear themselves when their
+  // condition resolves; expiry is additionally dismissible.
+  useEffect(() => {
+    if (saveState.ok || quarantine) { clearSticky("save"); return; }
+    const unavailable = saveState.reason === "unavailable";
+    showSticky("save", {
+      text: unavailable
+        ? "This browser won't let gridplace save your board. Export a backup to keep it."
+        : "Not saved. This board won't survive a reload.",
+      icon: TriangleAlert,
+      tone: "danger",
+      actionLabel: saveState.pending ? "Retry" : "Export",
+      onAction: saveState.pending ? () => retrySave() : () => { void exportBackup(); },
+    });
+  }, [saveState, quarantine, showSticky, clearSticky, exportBackup]);
+
+  useEffect(() => {
+    if (!expiryNotice || !saveState.ok) { clearSticky("expiry"); return; }
+    showSticky("expiry", {
+      text: `This board is cleared in ${expiryNotice.days} day${expiryNotice.days === 1 ? "" : "s"} without a visit. Export a backup to keep it.`,
+      icon: Clock,
+      tone: "warn",
+      actionLabel: "Export",
+      onAction: () => { void exportBackup(); },
+      onDismiss: () => setExpiryNotice(null),
+    });
+  }, [expiryNotice, saveState.ok, showSticky, clearSticky, exportBackup]);
+
+  // Worker contract skew: the deployed stats Worker doesn't speak this client's protocol
+  // (frontend deployed ahead of the Worker). Hash polls back off silently in the scheduler;
+  // this makes the cause visible until a redeploy clears it. Dismissible like expiry.
+  const [workerNoticeDismissed, setWorkerNoticeDismissed] = useState(false);
+  useEffect(() => {
+    if (!schedState?.workerStale || workerNoticeDismissed) { clearSticky("worker"); return; }
+    showSticky("worker", {
+      text: "Stats worker is outdated — tile change checks are paused until it is redeployed.",
+      icon: TriangleAlert,
+      tone: "warn",
+      onDismiss: () => setWorkerNoticeDismissed(true),
+    });
+  }, [schedState?.workerStale, workerNoticeDismissed, showSticky, clearSticky]);
 
   function restoreQuarantined() {
     const result = restoreSavedBoard();
@@ -208,54 +414,87 @@ export default function BoardPage() {
     setFirstRun(false);
   }, [firstRunRef]);
 
+  // Drop files (or paste them) anywhere on the window to add art (plan §4.4.1).
+  // While the Upload dialog is open its own dropzone owns the drop.
+  useEffect(() => {
+    let counter = 0;
+    const hasFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes("Files");
+    const openWithFiles = (files) => {
+      if (!files?.length) return;
+      firstToolUse();
+      setDroppedFiles([...files]);
+      setIsUploadOpen(true);
+    };
+    const onDragEnter = (e) => { if (!hasFiles(e) || isUploadOpen) return; e.preventDefault(); counter++; setDropActive(true); };
+    const onDragOver = (e) => { if (hasFiles(e) && !isUploadOpen) e.preventDefault(); };
+    const onDragLeave = (e) => {
+      if (!hasFiles(e)) return;
+      counter = Math.max(0, counter - 1);
+      if (!counter) setDropActive(false);
+    };
+    const onDrop = (e) => {
+      if (!hasFiles(e) || isUploadOpen) return;
+      e.preventDefault();
+      counter = 0;
+      setDropActive(false);
+      openWithFiles(e.dataTransfer.files);
+    };
+    const onPaste = (e) => {
+      const files = e.clipboardData?.files;
+      if (!files?.length || isUploadOpen) return;
+      if (e.target.closest?.("input, textarea, select, [contenteditable]")) return;
+      openWithFiles(files);
+    };
+    window.addEventListener("dragenter", onDragEnter);
+    window.addEventListener("dragover", onDragOver);
+    window.addEventListener("dragleave", onDragLeave);
+    window.addEventListener("drop", onDrop);
+    window.addEventListener("paste", onPaste);
+    return () => {
+      window.removeEventListener("dragenter", onDragEnter);
+      window.removeEventListener("dragover", onDragOver);
+      window.removeEventListener("dragleave", onDragLeave);
+      window.removeEventListener("drop", onDrop);
+      window.removeEventListener("paste", onPaste);
+    };
+  }, [firstToolUse, isUploadOpen]);
+
   // The panel is shown when opened by hand, or held out by the first-run teaching state — but not
   // on an empty board, where the empty state owns the screen. Only then are its cells in the tab
   // order and the accessibility tree; at rest the handle is the way in. The theme popover replaces it.
-  // The undo question and the deleted-art note (useUndoPrompt): owns the asked step, the note
-  // timer, and the rail notice derivation for restore/layout/replaced questions.
-  const { notice, undoNote, undoHidden, asked, applyUndo, undoLast, closePrompt, confirmPrompt, noteDeleted, clearAsked } = useUndoPrompt({
+  // The undo question and the deleted-art note (useUndoPrompt): owns the asked step
+  // and derives the sticky prompt toast for restore/layout/replaced questions.
+  const { promptToast, undoHidden, asked, undoLast, noteDeleted, clearAsked } = useUndoPrompt({
     undo, undoStep, mode, adoption, dismissAdoption, firstToolUse, showToast, hideToast, chooseMode, arts,
   });
+  useEffect(() => {
+    if (promptToast) showSticky("prompt", promptToast);
+    else clearSticky("prompt");
+  }, [promptToast, showSticky, clearSticky]);
 
-  const toolsShown = !themeOpen && (toolsOpen || (firstRun && arts.length > 0));
-
-  // Panel closing rules + focus return (extracted to useToolsFocus): the panel closes on the
-  // handle click, a board press, Esc/Back, a key pressed on the board, or focus leaving it.
-  const { closeTools, closePanel } = useToolsFocus({
-    toolsOpen, toolsShown, isPanelOpen, handleBtnRef, artsBtnRef, firstToolUse, setToolsOpen, setIsPanelOpen,
+  // The new shell has no dismissible tools panel: useToolsFocus is retained
+  // only for the My Arts drawer's close + focus return (toolsOpen/toolsShown
+  // stay false, so its panel rules stay inert).
+  const { closePanel } = useToolsFocus({
+    toolsOpen: false, toolsShown: false, isPanelOpen, handleBtnRef, artsBtnRef,
+    firstToolUse, setToolsOpen: () => {}, setIsPanelOpen, themeOpen: false,
   });
 
-  // The handle click toggles the tray; the theme hook's gestures (hold/middle-click) claim the
-  // click that follows them via consumeClick, and a click while the popover is open closes it.
-  function onHandleClick() {
-    if (consumeClick()) return;
-    if (themeOpen) { closeThemePopover(); return; }
-    if (toolsShown) closeTools();
-    else setToolsOpen(true);
+  // The P key toggles the arrangement dock (the old panel key, re-pointed).
+  function togglePanelOnly() {
+    setDockVisible((v) => !v);
   }
 
   const highlightTimer = useRef(0);
-  const nameTimer = useRef(0);
-  const nameCount = useRef(0);
-  useEffect(() => () => { clearTimeout(highlightTimer.current); clearTimeout(nameTimer.current); }, []);
+  useEffect(() => () => { clearTimeout(highlightTimer.current); }, []);
 
-  // The rail owns the DOM and the timer; the board only says which art it moved to.
-  const flashArtName = useCallback((text) => {
-    setNameFlash({ n: ++nameCount.current, text });
-    clearTimeout(nameTimer.current);
-    nameTimer.current = setTimeout(() => setNameFlash(null), 2200);
-  }, []);
+  // Board announcements (selected art name, keyboard-grab instructions) go to an
+  // always-mounted polite live region rendered below — the visual name plate
+  // retired with the status slot, the SR channel it fed remains.
+  const [announce, setAnnounce] = useState("");
+  const announceArt = useCallback((text) => setAnnounce(text), []);
 
   const openUpload = useCallback(() => { firstToolUse(); setIsUploadOpen(true); }, [firstToolUse]);   // steady, so the board isn't redrawn for it
-
-  // While the panel is open, a press on the board closes it. The board is told, so that press doesn't
-  // also open an art. (No sheet over the board: that blocked dragging and let a pinch zoom the page.)
-  const toolsOpenRef = useLatest(toolsOpen);
-  const closeToolsOnPress = useCallback(() => {
-    if (!toolsOpenRef.current) return false;
-    closeTools();
-    return true;
-  }, [toolsOpenRef, closeTools]);
 
   // Only the latest selection may switch the highlight off, so an older timer can't cut it short.
   const selectArt = useCallback((id) => {
@@ -277,11 +516,19 @@ export default function BoardPage() {
   // render rather than synced by effect: if the art comes back (undo), so does its selection.
   const liveSelectedId = selectedArtId && arts.some((a) => a._id === selectedArtId) ? selectedArtId : null;
 
-  // picking an art in the list also takes you to it
+  // picking an art in the list also takes you to it, with the prototype's
+  // expanding ring flash on the tile (list/activity/overview jumps only —
+  // keyboard Tab selection just outlines, no flash).
+  const flashCount = useRef(0);
+  const [tileFlash, setTileFlash] = useState(null);   // { id, n }
   const pickFromList = useCallback((id) => {
     selectArt(id);
+    setTileFlash({ id, n: ++flashCount.current });
     setFocus((f) => ({ id, n: (f?.n ?? 0) + 1 }));
   }, [selectArt]);
+
+  // Fit the whole board (brand home, key 0, palette): a null-id focus asks Board for WHOLE_BOARD.
+  const fitBoard = useCallback(() => setFocus((f) => ({ id: null, n: (f?.n ?? 0) + 1 })), []);
 
   // pick an arrangement; every visit to the collage is a fresh shuffle
   function chooseMode(next) {
@@ -306,7 +553,7 @@ export default function BoardPage() {
     if (e.detail > 0) button.blur();
   }
 
-  // the sorted strip's three segments: pick an order directly (its label is on the segment)
+  // the grid strip's three sort segments: pick an order directly (its label is on the segment)
   function chooseSort(next) {
     setSortBy(next);
     saveSort(next);
@@ -346,6 +593,7 @@ export default function BoardPage() {
   function closeUpload() {
     setIsUploadOpen(false);
     setImported(null);
+    setDroppedFiles(null);
   }
 
   function deleteAll() {
@@ -358,42 +606,67 @@ export default function BoardPage() {
     noteDeleted(name);
   }
 
-  // say what the marks mean at the moment they are switched on
+  // Compare is display-only now: the changed set is always known (ETag polls),
+  // so switching on can say exactly how much is highlighted.
   function toggleChanges() {
     firstToolUse();
     if (!isShowingChanges) {
       const { overBudget } = tracked;
       const left = overBudget.length
-        ? ` (not tracked: ${overBudget.length} ${overBudget.length === 1 ? "art" : "arts"} — this board is over this device's memory limit; see My arts)`
+        ? ` (${overBudget.length} not tracked — over this device's memory limit; see My arts)`
         : "";
-      showToast(`Shows pixels that changed since you turned Compare on${left}`);
+      const n = changedIds.size;
+      showToast(n ? `${n} changed art${n === 1 ? "" : "s"} highlighted${left}` : `Compare is on · no changes found${left}`);
     }
     setIsShowingChanges(!isShowingChanges);
   }
 
   // ---- keyboard: the whole app can be driven without the panel
   //   N add art   M next arrangement   1-4 pick one   T tidy   C recent changes   L my arts   Ctrl+Z undo
-  const keys = useLatest({ toggleChanges, chooseMode, nextMode, mode, tidy, undoLast, firstToolUse, asked, toggleThemePopover, closeTools, toolsShown });
+  const keys = useLatest({
+    toggleChanges, chooseMode, nextMode, mode, tidy, undoLast, firstToolUse, asked, toggleWindowFocus,
+    cycleMode, togglePanelOnly, fitBoard,
+  });
   useEffect(() => {
     const onKey = (e) => {
       if (!e.key) return;   // some autofill events have no key
       const k = keys.current;
-      // Alt+T is checked before the broad guard below (which excludes the tray zone the popover
-      // lives in, so a focused handle/mode toggle could never close it), but never while typing
-      // or under a modal — the same guards the other shortcuts obey.
-      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "t" && !k.asked
+      // Alt+L fast-cycles light/dark/auto (single retro theme; Alt+T is gone).
+      // Never while typing or under a modal — the guards the other shortcuts obey.
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.repeat && !k.asked
+        && e.key.toLowerCase() === "l"
         && !e.target.closest?.("input, textarea, select, [contenteditable]")
         && !document.querySelector(".modal-backdrop")) {
         e.preventDefault();
-        k.toggleThemePopover({ focusModeToggle: true, returnFocus: true });
+        k.cycleMode();
         return;
       }
-      // A key pressed on the board takes the panel away first, so a focused or selected art is
-      // never hidden behind it (WCAG 2.2 2.4.11); the key itself then acts as usual below.
-      if (k.toolsShown && e.target.closest?.(".board")
+      // Ctrl/Cmd+K opens the command palette; ? opens the shortcuts dialog.
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && !e.repeat
         && !e.target.closest?.("input, textarea, select, [contenteditable]")
-        && !document.querySelector(".modal-backdrop")) k.closeTools();
-      if (e.target.closest?.("input, textarea, select, [contenteditable], .status-rail, .panel, .handle-zone")
+        && !document.querySelector(".modal-backdrop")) {
+        e.preventDefault();
+        k.firstToolUse();
+        setPaletteOpen(true);
+        return;
+      }
+      if (e.key === "?" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && !k.asked
+        && !e.target.closest?.("input, textarea, select, [contenteditable]")
+        && !document.querySelector(".modal-backdrop")) {
+        e.preventDefault();
+        setShortcutsOpen(true);
+        return;
+      }
+      // P toggles the arrangement dock.
+      if (e.key.toLowerCase() === "p" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && !k.asked
+        && !e.target.closest?.("input, textarea, select, [contenteditable]")
+        && !document.querySelector(".modal-backdrop")) {
+        e.preventDefault();
+        k.firstToolUse();
+        k.togglePanelOnly();
+        return;
+      }
+      if (e.target.closest?.("input, textarea, select, [contenteditable], .status-rail, [data-testid='my-arts-panel'], aside, [data-testid='dock']")
         || document.querySelector(".modal-backdrop")) return;
       // a question owns the keyboard: a stray shortcut must not throw the undo question away
       if (k.asked) return;
@@ -406,57 +679,222 @@ export default function BoardPage() {
       else if (key === "t" && k.mode === "free") { k.firstToolUse(); k.tidy(); }
       else if (key === "c") k.toggleChanges();   // shows its own message, and ends the teaching state
       else if (key === "l") { k.firstToolUse(); setIsPanelOpen((open) => !open); }
-      else if (/^[1-4]$/.test(key)) { k.firstToolUse(); k.chooseMode(MODE_IDS[Number(key) - 1]); }
+      else if (key === "f") { e.preventDefault(); k.toggleWindowFocus(); }
+      else if (/^[1-3]$/.test(key)) { k.firstToolUse(); k.chooseMode(MODE_IDS[Number(key) - 1]); }
+      else if (key === "0") { k.firstToolUse(); k.fitBoard(); }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+    };
   }, [keys]);
+
+  // Command palette manifest (§4.4.2): same callbacks the buttons use.
+  const MODE_CMD_ICONS = { free: Move, grid: LayoutGrid, collage: Dices };
+  const commands = [
+    { id: "add", label: "Add art", group: "Board", shortcut: "N", icon: Plus, run: openUpload },
+    { id: "arts", label: "My arts", group: "Board", shortcut: "L", icon: Layers, isOn: isPanelOpen, run: () => { firstToolUse(); setIsPanelOpen((o) => !o); } },
+    { id: "undo", label: undoStep ? `Undo ${undoStep.label}` : "Undo", group: "Board", shortcut: "Ctrl+Z", icon: Undo2, disabled: !undoStep, run: undoLast },
+    { id: "compare", label: `Compare recent changes: ${isShowingChanges ? "on" : "off"}`, group: "View", shortcut: "C", icon: Diff, isOn: isShowingChanges, run: toggleChanges },
+    { id: "delete-all", label: "Delete all arts", group: "Board", icon: Trash2, disabled: !arts.length, run: () => { firstToolUse(); setIsPanelOpen(true); setIsClearing(true); } },
+    ...MODE_IDS.map((id) => ({
+      id: `mode-${id}`,
+      label: `Arrangement: ${id[0].toUpperCase()}${id.slice(1)}`,
+      group: "Layout",
+      shortcut: String(MODE_IDS.indexOf(id) + 1),
+      icon: MODE_CMD_ICONS[id],
+      isOn: mode === id,
+      run: () => chooseMode(id),
+    })),
+    { id: "tidy", label: refitLost ? "Fit layout to screen" : "Tidy layout", group: "Layout", shortcut: "T", icon: Sparkles, disabled: mode !== "free" || arts.length < 2, run: () => tidyFromChip({ detail: 0, currentTarget: document.activeElement }) },
+    { id: "reshuffle", label: "Reshuffle collage", group: "Layout", icon: Dices, disabled: mode !== "collage", run: () => reshuffleCollage({ detail: 0, currentTarget: document.activeElement }) },
+    { id: "fit", label: "Fit board to screen", group: "Layout", shortcut: "0", icon: Scan, run: fitBoard },
+    { id: "appearance", label: "Cycle light / dark / auto", group: "Appearance & data", shortcut: "Alt+L", icon: SunMoon, run: cycleMode },
+    { id: "mode-light", label: "Use light appearance", group: "Appearance & data", icon: Sun, isOn: modeSetting === "light", run: () => setModeSetting("light") },
+    { id: "mode-auto", label: "Use auto appearance", group: "Appearance & data", icon: Monitor, isOn: modeSetting === "auto", run: () => setModeSetting("auto") },
+    { id: "mode-dark", label: "Use dark appearance", group: "Appearance & data", icon: Moon, isOn: modeSetting === "dark", run: () => setModeSetting("dark") },
+    { id: "accent-cobalt", label: "Accent · Cobalt", group: "Appearance & data", icon: Palette, isOn: accent === "cobalt", run: () => setAccent("cobalt") },
+    { id: "accent-ember", label: "Accent · Ember", group: "Appearance & data", icon: Palette, isOn: accent === "ember", run: () => setAccent("ember") },
+    { id: "accent-moss", label: "Accent · Moss", group: "Appearance & data", icon: Palette, isOn: accent === "moss", run: () => setAccent("moss") },
+    { id: "accent-plum", label: "Accent · Plum", group: "Appearance & data", icon: Palette, isOn: accent === "plum", run: () => setAccent("plum") },
+    { id: "export", label: "Export board", group: "Appearance & data", icon: FolderOpen, run: () => { firstToolUse(); void exportBackup(); } },
+    { id: "import", label: "Import backup", group: "Appearance & data", icon: FolderOpen, run: () => { firstToolUse(); setIsDataOpen(true); } },
+    { id: "focus", label: "Expand board to window", group: "View", shortcut: "F", icon: Minimize2, isOn: windowFocus, run: toggleWindowFocus },
+    { id: "dock", label: `${dockVisible ? "Hide" : "Show"} layout controls`, group: "View", shortcut: "P", icon: PanelBottom, isOn: !dockVisible, run: togglePanelOnly },
+    { id: "shortcuts", label: "Keyboard shortcuts", group: "View", shortcut: "?", icon: Keyboard, run: () => setShortcutsOpen(true) },
+    ...arts.map((a) => ({
+      id: `goto-${a._id}`,
+      label: `Go to art: ${a.name}`,
+      group: "Go to art",
+      icon: Layers,
+      run: () => pickFromList(a._id),
+    })),
+  ];
+  const ctxArt = ctxMenu ? arts.find((a) => a._id === ctxMenu.id) ?? null : null;
+  const selectedArt = arts.find((a) => a._id === liveSelectedId) ?? null;
+
+  // Inspector ⋯: the same context menu as right-click, anchored under the head button.
+  function openInspectorMenu(e) {
+    if (!liveSelectedId) { showToast("Select an art on the board first"); return; }
+    const r = e.currentTarget.getBoundingClientRect();
+    setCtxMenu({ id: liveSelectedId, x: Math.round(r.right - 224), y: Math.round(r.bottom + 6), fromInspector: true });
+  }
 
   return (
     <>
       <h1 className="visually-hidden">Gridplace board</h1>
-      <main>
-      <Board
-        arts={arts}
-        tree={tree}
-        mode={mode}
-        sortBy={sortBy}
-        ratio={viewportRatio}
-        homeRatio={homeRatio}
-        seed={seed}
-        firstRun={firstRun}
-        highlightedId={highlightedArtId}
-        selectedId={liveSelectedId}
-        tracked={tracked.ids}
-        showChanges={isShowingChanges}
-        focus={focus}
-        focusedArtId={focusedArtId}
-        statsEnabled={statsEnabled}
-        onFocusChange={onFocusChange}
-        onStatsClick={openStats}
-        onSelect={selectArt}
-        onCommit={commitLayout}
-        onAdd={openUpload}
-        onNameFlash={flashArtName}
-        onGripsShown={gripHint}
-        onBoardPress={closeToolsOnPress}
-      />
-      </main>
-
-      {/* One message at a time, in priority order: a lost board, a deadline, a question, a toast,
-          then the name of the art the keyboard moved to. */}
-      <StatusRail
-        save={quarantine ? null : saveState}
-        expiry={saveState.ok ? expiryNotice : null}
-        prompt={notice}
-        toast={toast}
-        nameFlash={nameFlash}
-        onExport={exportBackup}
-        onRetry={retrySave}
-        onDismissExpiry={() => setExpiryNotice(null)}
-        onConfirmPrompt={confirmPrompt}
-        onClosePrompt={closePrompt}
-      />
+      <div className="mobile-topbar">
+        <button type="button" className="top-brand mobile-menu-btn" id="mobileMenuBtn" aria-label="Open navigation panel" aria-expanded={drawerOpen} aria-controls="sidebar" onClick={() => setDrawerOpen((v) => !v)}>
+          <span className="logo-mark" aria-hidden="true"><WplaceLogo className="block h-full w-full object-cover" /></span>
+          <span className="brand-name">Gridplace</span>
+        </button>
+      </div>
+      <div className={cn("drawer-backdrop", drawerOpen && "show")} id="drawerBackdrop" aria-hidden="true" onClick={() => setDrawerOpen(false)} />
+      <div className="shell-root">
+        <Sidebar
+          drawerOpen={drawerOpen}
+          onCloseDrawer={closeMobileDrawer}
+          artsCount={arts.length}
+          comparing={isShowingChanges}
+          changedCount={changedIds.size}
+          isPanelOpen={isPanelOpen}
+          activityEntries={activity.entries}
+          freshId={activity.freshId}
+          onActivityJump={(id) => { closeMobileDrawer(); pickFromList(id); }}
+          storage={storageSummary}
+          modeSetting={modeSetting}
+          onModeChange={setModeSetting}
+          accent={accent}
+          onAccentChange={setAccent}
+          onThemeSoon={() => showToast("More themes are coming soon")}
+          onSearch={() => setPaletteOpen(true)}
+          onToggleArts={() => { closeMobileDrawer(); setIsPanelOpen((open) => !open); }}
+          onToggleCompare={toggleChanges}
+          onFiles={() => { closeMobileDrawer(); setIsDataOpen(true); }}
+          onStats={() => { closeMobileDrawer(); setMobileStatsOpen(true); }}
+          onBrandHome={fitBoard}
+          onToolsClick={onToolsClick}
+          artsBtnRef={artsBtnRef}
+        />
+        <div className="shell-maincol">
+          {dockVisible && (
+            <BoardToolbar
+              mode={mode}
+              onChooseMode={chooseMode}
+              sortBy={sortBy}
+              onChooseSort={chooseSort}
+              refitLost={refitLost}
+              fitPercent={fitPercent}
+              seed={seed}
+              tidyDisabled={arts.length < 2}
+              onTidy={tidyFromChip}
+              onReshuffle={reshuffleCollage}
+              onToolsClick={onToolsClick}
+              undoStep={undoStep}
+              undoHidden={undoHidden}
+              onUndo={undoLast}
+              windowFocusActive={windowFocus}
+              onToggleWindowFocus={toggleWindowFocus}
+              onAdd={openUpload}
+            />
+          )}
+          <main ref={boardAreaRef} className="shell-boardarea" onPointerMove={windowFocus ? revealPill : undefined}>
+            <Board
+              arts={arts}
+              tree={tree}
+              mode={mode}
+              sortBy={sortBy}
+              ratio={viewportRatio}
+              homeRatio={homeRatio}
+              seed={seed}
+              firstRun={firstRun}
+              highlightedId={highlightedArtId}
+              selectedId={liveSelectedId}
+              tracked={tracked.ids}
+              showChanges={isShowingChanges}
+              focus={focus}
+              changedIds={changedIds}
+              flash={tileFlash}
+              onSelect={selectArt}
+              onCommit={commitLayout}
+              onAdd={openUpload}
+              onNameFlash={announceArt}
+              onGripsShown={gripHint}
+              onBoardPress={NO_BOARD_PRESS}
+              onArtContextMenu={(id, x, y) => setCtxMenu({ id, x, y })}
+              onFocusWheelOut={handleFocusWheelOut}
+              onDoubleClickEmpty={handleDoubleClickEmpty}
+            />
+          </main>
+        </div>
+        <aside className="shell-inspector" aria-label="Inspector">
+          <div className="insp-inner">
+            {!isNarrow && (
+              <>
+                <div className="inspector-head">
+                  <button type="button" className="icon-btn sm" aria-label="Art actions" title="Art actions" aria-haspopup="menu" aria-expanded={Boolean(ctxMenu?.fromInspector)} onClick={openInspectorMenu}>
+                    <MoreHorizontal className="ic" />
+                  </button>
+                </div>
+                <InspectorPanel
+                arts={arts}
+                selectedArt={selectedArt}
+                summaryForArt={summaryForArt}
+                trackedIds={changedIds}
+                comparing={isShowingChanges}
+                onPickArt={pickFromList}
+                onToggleCompare={toggleChanges}
+                activityEntries={activity.entries}
+                freshId={activity.freshId}
+                onActivityJump={pickFromList}
+                variant="panel"
+                schedState={schedState}
+                onEnsureStats={ensureStats}
+                onForceStats={forceStats}
+                onCaptureTemplate={captureTemplate}
+                onUseStaleStats={useStaleStats}
+                onCopyHex={(hex, ok) => showToast(ok ? `Copied ${hex}` : `Couldn't copy ${hex} — copy it manually`, { duration: 2200 })}
+                />
+              </>
+            )}
+          </div>
+        </aside>
+      </div>
+      {isNarrow && mobileStatsOpen && (
+        <div className="stats-sheet" role="dialog" aria-modal="false" aria-label="Statistics">
+          <div className="sheet-grip" aria-hidden="true" />
+          <button type="button" className="icon-btn sm stats-close" aria-label="Close statistics" onClick={closeMobileStats}>
+            <X className="ic" />
+          </button>
+          <InspectorPanel
+            arts={arts}
+            selectedArt={selectedArt}
+            summaryForArt={summaryForArt}
+            trackedIds={changedIds}
+            comparing={isShowingChanges}
+            onPickArt={(id) => { closeMobileStats(); pickFromList(id); }}
+            onToggleCompare={toggleChanges}
+            activityEntries={activity.entries}
+            freshId={activity.freshId}
+            onActivityJump={(id) => { closeMobileStats(); pickFromList(id); }}
+            variant="sheet"
+            schedState={schedState}
+            onEnsureStats={ensureStats}
+            onForceStats={forceStats}
+            onCaptureTemplate={captureTemplate}
+            onUseStaleStats={useStaleStats}
+          />
+        </div>
+      )}
+      <button
+        type="button"
+        className={cn("focus-exit", pillVisible && "show")}
+        hidden={!windowFocus}
+        aria-label="Exit expanded board"
+        onClick={exitWindowFocus}
+      >
+        <Minimize2 className="ic" /> Exit focus
+      </button>
 
       {quarantine && (
         <QuarantineDialog
@@ -470,81 +908,41 @@ export default function BoardPage() {
         <ExcludedArtsDialog excluded={excluded} onClose={closeExcluded} />
       )}
 
-      {/* The handle zone: clicking the handle opens the tools panel above it (click only, it
-          stays open). Panel and popover are absolute overlays above the handle, so opening
-          either never moves the handle or the arts. */}
-      <div
-        className={`handle-zone${toolsShown ? " shown" : ""}${themeOpen ? " theme-open" : ""}`}
-        data-first-run={firstRun ? "" : undefined}
-      >
-        <button
-          ref={handleBtnRef}
-          type="button"
-          className="handle"
-          data-testid="handle"
-          aria-label={themeOpen ? "Hide theme menu" : toolsShown ? "Hide tools" : "Show tools"}
-          aria-haspopup="dialog"
-          aria-controls="tools-panel theme-popover"
-          aria-expanded={toolsShown || themeOpen}
-          title="Hold, middle-click or Alt+T for themes"
-          onClick={onHandleClick}
-          onPointerDown={onHandlePointerDown}
-          onPointerMove={onHandlePointerMove}
-          onPointerUp={cancelHold}
-          onPointerCancel={cancelHold}
-          onPointerLeave={cancelHold}
-          onAuxClick={onHandleAuxClick}
-          onContextMenu={(e) => e.preventDefault()}
-        ><span className="handle-bars"><span className="handle-bar" aria-hidden="true"><i /></span><GripIcon /></span></button>
-        {!themeHintSeen && <span className="handle-hint">Hold handle for theme</span>}
-        <ThemePopover
-          open={themeOpen}
-          theme={theme}
-          modeSetting={modeSetting}
-          onPickTheme={pickTheme}
-          onCycleMode={cycleMode}
-          autoFocusModeToggle={themeAutoFocus}
+      {paletteOpen && <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />}
+      {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
+      {ctxArt && (
+        <ArtContextMenu
+          x={ctxMenu.x}
+          y={ctxMenu.y}
+          artName={ctxArt.name}
+          canStats={statsEnabled}
+          onZoom={() => pickFromList(ctxArt._id)}
+          onStats={() => pickFromList(ctxArt._id)}
+          onDelete={() => deleteArt(ctxArt)}
+          onClose={() => setCtxMenu(null)}
         />
-        <HandleTray
-          shown={toolsShown}
-          artsCount={arts.length}
-          isPanelOpen={isPanelOpen}
-          modes={trayModes}
-          mode={mode}
-          refitLost={refitLost}
-          fitPercent={fitPercent}
-          seed={seed}
-          tidyDisabled={arts.length < 2}
-          comparing={isShowingChanges}
-          undoStep={undoStep}
-          undoHidden={undoHidden}
-          artsBtnRef={artsBtnRef}
-          sortBy={sortBy}
-          sortOptions={sortOptions}
-          onAdd={openUpload}
-          onToggleArts={() => setIsPanelOpen((open) => !open)}
-          onChooseMode={chooseMode}
-          onChooseSort={chooseSort}
-          onTidy={tidyFromChip}
-          onReshuffle={reshuffleCollage}
-          onCompare={toggleChanges}
-          onFiles={() => setIsDataOpen(true)}
-          onUndo={undoLast}
-          onToolsClick={onToolsClick}
-        />
-      </div>
+      )}
+      {dropActive && !isUploadOpen && (
+        <div className="pointer-events-none fixed inset-0 z-[90] grid place-items-center bg-bg/70" aria-hidden="true">
+          <div className="grid justify-items-center gap-2 rounded-card border-2 border-dashed border-accent bg-surface px-10 py-8 text-ink shadow-panel">
+            <Upload className="size-8 text-accent" />
+            <p className="text-sm font-bold">Release to add art files</p>
+            <p className="text-xs text-muted">.wplace files</p>
+          </div>
+        </div>
+      )}
 
       <MyArtsPanel
         open={isPanelOpen}
         arts={arts}
         selectedId={liveSelectedId}
         savedAt={saveState.savedAt}
-        undoNote={undoStep?.name === undoNote ? undoNote : null}
-        onUndo={applyUndo}
         onClose={closePanel}
-        onSelect={pickFromList}
+        onSelect={(id) => { setIsPanelOpen(false); pickFromList(id); }}
         onDelete={deleteArt}
         onDeleteAll={() => setIsClearing(true)}
+        summaryForArt={summaryForArt}
+        onAdd={() => { setIsPanelOpen(false); openUpload(); }}
       />
 
       {isUploadOpen && (
@@ -553,18 +951,48 @@ export default function BoardPage() {
           home={home}
           homeRatio={homeRatio}
           imported={imported?.arts}
+          initialFiles={droppedFiles}
           onClose={closeUpload}
           onSave={(entries) => {
             firstToolUse();
             const result = addArts(entries.map((e) => e.art), imported, entries.map((e) => e.snapSource ?? null));
+            if (result?.arts?.length) {
+              if (imported?.arts?.length) activity.recordImport(result.arts.length);
+              else result.arts.forEach((a) => activity.recordAdded(a._id, a.name));
+            }
             // Snap committed arts' templates in the background (sequential queue);
             // import success never waits on it.
             if (result?.arts?.length) {
               import("../services/captureSnap.js")
                 .then((m) => {
                   result.arts.forEach((art, i) => {
-                    if (result.snapSources?.[i]) void m.enqueueSnap(art, result.snapSources[i]);
+                    if (!result.snapSources?.[i]) return;
+                    // Compute chained after this art's snap lands, so the
+                    // summary exists before the art is ever clicked.
+                    void m.enqueueSnap(art, result.snapSources[i])
+                      .then((record) => { if (record) statsSchedRef.current?.enqueueImportStats(art); })
+                      .catch(() => {});
                   });
+                })
+                .catch(() => {});
+            }
+            // Restore snapped templates carried by a backup file (matched by
+            // geometry to committed or pre-existing arts), in the background.
+            if (imported?.statsTemplates?.length) {
+              const entries = imported.statsTemplates;
+              Promise.all([import("../services/statsTransfer.js"), import("../services/snappedStore.js")])
+                .then(async ([transfer, store]) => {
+                  const decoded = await transfer.decodeStatsTemplates(entries);
+                  const pool = [...(result?.arts ?? []), ...arts];
+                  for (const { geometry, snapped } of decoded) {
+                    const art = pool.find((a) =>
+                      a.tx === geometry.tx && a.ty === geometry.ty && a.px === geometry.px && a.py === geometry.py &&
+                      a.width === geometry.width && a.height === geometry.height);
+                    if (art) {
+                  await store.putSnapped(art, snapped);
+                  statsSchedRef.current?.enqueueImportStats(art);
+                }
+                  }
                 })
                 .catch(() => {});
             }
@@ -584,15 +1012,12 @@ export default function BoardPage() {
         />
       )}
 
-      {statsArt && (
-        <Suspense fallback={null}>
-          <ArtStatsPanel art={statsArt} onClose={closeStats} />
-        </Suspense>
+      {isDataOpen && (
+        <DataModal onClose={() => setIsDataOpen(false)} onExport={exportBackup} onImport={handleImport} />
       )}
 
-      {isDataOpen && (
-        <DataModal onClose={() => setIsDataOpen(false)} onExport={exportBoard} onImport={handleImport} />
-      )}
+      <div className="sr-only" role="status">{announce}</div>
+      <Toast toast={toast} onAction={runToastAction} onPause={pauseToast} onResume={resumeToast} />
     </>
   );
 }

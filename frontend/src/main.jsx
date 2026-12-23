@@ -4,12 +4,11 @@ import App from "./App.jsx";
 import { startSession } from "./services/persistence.js";
 import { applyInitialTheme } from "./hooks/useTheme.js";
 import { installErrorLog } from "./utils/errorLog.js";
+import "./index.css"; // Tailwind v4 entry (preflight + @theme token mapping) — must precede skin/sheet CSS
 import "./styles/tokens.css";
 import "./styles/themes.css";
-import "./styles/board.css";
-import "./styles/panels.css";
-import "./styles/modals.css";
-import "./styles/artstats.css";
+import "./styles/board-canvas.css"; // the one hand-written sheet: board/tiles/marks (plan §7)
+import "./styles/shell.css"; // shell chrome: sidebar, toolbar, inspector column, drawer, dock
 
 // Before anything reads the saved board: wipe it if nobody came back for 30 days, otherwise renew the deadline.
 startSession();

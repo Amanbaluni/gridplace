@@ -3,16 +3,17 @@ import { expect, test } from "@playwright/test";
 import { FIXTURE, openBoard, openEmptyBoard, openToolsPanel, stubTiles, watchErrors } from "./helpers.js";
 import { KEEP_MS } from "../src/services/persistence.js";
 
-// P5: the My arts drawer (its own local list-sort toggle, unrelated to the board's arrangement),
-// the pixel memory blocks, and the pinned-header/footer scroll structure of the dialogs.
+// The My arts sheet (its own local list-sort toggle, unrelated to the board's arrangement),
+// the memory meter, and the pinned-header/footer scroll structure of the dialogs.
+// Paper is the only theme now; mode seeding uses paper light/dark.
 
 const SHOTS = "test-results/p5";
 mkdirSync(SHOTS, { recursive: true });
 
-async function setTheme(page, theme, mode, tileCount) {
-  await page.evaluate(({ t, m }) => {
-    localStorage.setItem("gridplace-theme", JSON.stringify({ v: 1, theme: t, mode: m }));
-  }, { t: theme, m: mode });
+async function setMode(page, mode, tileCount) {
+  await page.evaluate(({ m }) => {
+    localStorage.setItem("gridplace-theme", JSON.stringify({ v: 2, theme: "paper", mode: m, accent: "cobalt" }));
+  }, { m: mode });
   await page.reload();
   await expect(page.locator(".art-tile")).toHaveCount(tileCount);
   await expect.poll(() => page.evaluate(() =>
@@ -23,18 +24,19 @@ async function setTheme(page, theme, mode, tileCount) {
 async function openPanel(page) {
   await page.mouse.move(5, 5);
   await openToolsPanel(page);
-  await page.getByRole("button", { name: "My arts" }).click();
-  await expect(page.locator(".panel")).toHaveClass(/open/);
+  await page.getByRole("button", { name: /My arts/ }).click();
+  await expect(page.locator('[data-testid="my-arts-panel"]')).toBeVisible();
 }
 
-const rowNames = (page) => page.locator(".panel .panel-title").allInnerTexts();
+const rowNames = (page) => page.evaluate(() =>
+  [...document.querySelectorAll('[data-testid="art-row-name"]')].map((el) => el.querySelector("span span").textContent));
 const boardOrder = (page) => page.evaluate(() =>
   [...document.querySelectorAll(".art-tile")].map((tile) => tile.dataset.id));
 
-test("drawer sort cycles A–Z → Newest → Largest without touching the board (pixel light)", async ({ page }) => {
+test("drawer sort cycles A–Z → Newest → Largest without touching the board (retro light)", async ({ page }) => {
   const errors = watchErrors(page);
   await openBoard(page);
-  await setTheme(page, "pixel", "light", FIXTURE.arts.length);
+  await setMode(page, "light", FIXTURE.arts.length);
 
   const tilesBefore = await boardOrder(page);
   const storedBefore = await page.evaluate(() => localStorage.getItem("gridplace-board"));
@@ -49,11 +51,11 @@ test("drawer sort cycles A–Z → Newest → Largest without touching the board
     new Intl.Collator(undefined, { numeric: true, sensitivity: "base" }).compare(p.name, q.name)).map((a) => a.name);
   expect(await rowNames(page)).toEqual(byName);
 
-  // Pixel theme: ten blocks, no <progress>.
-  await expect(page.locator(".panel .mem-blocks i")).toHaveCount(10);
-  await expect(page.locator(".panel .mem-blocks i.is-on").first()).toBeVisible();
-  await expect(page.locator(".panel progress")).toHaveCount(0);
-  await page.screenshot({ path: `${SHOTS}/drawer-pixel-light.png` });
+  // Storage moved to the sidebar card (prototype): a real progressbar there,
+  // and the My arts panel itself no longer repeats it.
+  await expect(page.locator('[data-testid="my-arts-panel"] .memory')).toHaveCount(0);
+  await expect(page.locator('#sidebar [role="progressbar"]')).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/drawer-retro-light.png` });
 
   await toggle.click();
   await expect(toggle).toContainText("Newest");
@@ -74,16 +76,17 @@ test("drawer sort cycles A–Z → Newest → Largest without touching the board
   expect(errors).toEqual([]);
 });
 
-test("drawer in drafting dark shows the sort toggle and a mono memory value", async ({ page }) => {
+test("drawer in paper dark shows the sort toggle and a mono memory value", async ({ page }) => {
   const errors = watchErrors(page);
   await openBoard(page);
-  await setTheme(page, "drafting", "dark", FIXTURE.arts.length);
+  await setMode(page, "dark", FIXTURE.arts.length);
   await openPanel(page);
   await expect(page.getByTestId("drawer-sort")).toBeVisible();
-  await expect(page.locator(".panel progress.memory-bar")).toBeVisible();
-  const mono = await page.locator(".panel .memory-value").evaluate((el) => getComputedStyle(el).fontFamily);
-  expect(mono.toLowerCase()).toMatch(/mono|consolas|cascadia/);
-  await page.screenshot({ path: `${SHOTS}/drawer-drafting-dark.png` });
+  await expect(page.locator('#sidebar [role="progressbar"]')).toBeVisible();
+  const mono = await page.locator('#sidebar #sideMem').evaluate((el) => getComputedStyle(el).fontFamily);
+  expect(mono.toLowerCase()).toMatch(/jetbrains|mono|consolas|cascadia/);
+  expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe("paper");
+  await page.screenshot({ path: `${SHOTS}/drawer-paper-dark.png` });
   expect(errors).toEqual([]);
 });
 
@@ -91,30 +94,30 @@ test("the Add modal scrolls only its list at 500px height; header and footer sta
   const errors = watchErrors(page);
   await page.setViewportSize({ width: 1000, height: 500 });
   await openEmptyBoard(page);
-  await expect(page.locator(".board-empty")).toBeVisible();
+  await expect(page.locator("text=Pin your first art")).toBeVisible();
 
   const small = (i) => ({ _id: `p5-row-${i}`, name: `row art ${i}`, tx: i, ty: 0, px: 0, py: 0, width: 40, height: 40 });
   const backup = { type: "gridplace-board", version: 1, arts: Array.from({ length: 8 }, (_, i) => small(i)), layout: null, ratio: 2 };
 
-  await page.locator('[data-testid="handle"]').click();
   await page.getByRole("button", { name: "Export or import board" }).click();
-  await page.locator('.modal input[type="file"]').setInputFiles({
+  await page.locator('[role="dialog"] input[type="file"]').setInputFiles({
     name: "p5-backup.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backup)),
   });
 
   const dialog = page.getByRole("dialog", { name: "Restore backup" });
   await expect(dialog).toBeVisible();
-  await expect(page.locator(".upload-row")).toHaveCount(8);
-  await expect(page.locator(".dropzone")).toBeVisible();
+  await expect(page.locator('[data-testid="upload-row"]')).toHaveCount(8);
+  await expect(page.locator('[data-testid="dropzone"]')).toBeVisible();
 
   const geo = () => page.evaluate(() => {
     const box = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { top: r.top, bottom: r.bottom, height: r.height }; };
-    const list = document.querySelector(".upload-list");
+    const list = document.querySelector('[data-testid="upload-list"]');
+    const dlg = document.querySelector('[role="dialog"]');
     return {
-      modal: box(".modal"), head: box(".modal-top"), foot: box(".upload-footzone"),
-      add: box(".upload-actions .btn.primary"),
+      modal: box('[role="dialog"]'), head: box(".modal-title"), foot: box('[data-testid="upload-footzone"]'),
+      add: box('[data-testid="upload-add"]'),
       scrollable: list.scrollHeight > list.clientHeight + 4,
-      modalScrolls: document.querySelector(".modal").scrollHeight > document.querySelector(".modal").clientHeight + 1,
+      modalScrolls: dlg.scrollHeight > dlg.clientHeight + 1,
     };
   });
 
@@ -124,7 +127,7 @@ test("the Add modal scrolls only its list at 500px height; header and footer sta
   expect(before.foot.bottom, "footer fully inside the modal without scrolling it").toBeLessThanOrEqual(before.modal.bottom + 1);
   expect(before.add.bottom).toBeLessThanOrEqual(500);
 
-  await page.evaluate(() => { const l = document.querySelector(".upload-list"); l.scrollTop = l.scrollHeight; });
+  await page.evaluate(() => { const l = document.querySelector('[data-testid="upload-list"]'); l.scrollTop = l.scrollHeight; });
   await page.waitForTimeout(100);
   const after = await geo();
   expect(after.head.top, "header bbox fixed while the list scrolls").toBeCloseTo(before.head.top, 0);
@@ -153,14 +156,14 @@ test("the excluded-arts dialog scrolls only its list and pins Download/Dismiss",
 
   const dialog = page.getByRole("dialog", { name: /not loaded/i });
   await expect(dialog).toBeVisible();
-  await expect(page.locator(".excluded-list li")).toHaveCount(9);
+  await expect(page.locator('[data-testid="excluded-row"]')).toHaveCount(9);
   await expect(page.getByRole("button", { name: /Download record/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /Dismiss and save board/ })).toBeVisible();
 
   const geo = await page.evaluate(() => {
     const box = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; };
-    const list = document.querySelector(".excluded-list");
-    return { modal: box(".modal"), foot: box(".recovery-actions"), scrollable: list.scrollHeight > list.clientHeight + 4 };
+    const list = document.querySelector('[data-testid="excluded-list"]').parentElement;
+    return { modal: box('[role="dialog"]'), foot: box('[data-testid="dialog-actions"]'), scrollable: list.scrollHeight > list.clientHeight + 4 };
   });
   expect(geo.scrollable, "the excluded list scrolls").toBe(true);
   expect(geo.foot.bottom).toBeLessThanOrEqual(geo.modal.bottom + 1);
@@ -168,24 +171,24 @@ test("the excluded-arts dialog scrolls only its list and pins Download/Dismiss",
   expect(errors).toEqual([]);
 });
 
-test("Files modal and the Delete-all confirm in pixel light", async ({ page }) => {
+test("Files modal and the Delete-all confirm in retro light", async ({ page }) => {
   const errors = watchErrors(page);
   await openBoard(page);
-  await setTheme(page, "pixel", "light", FIXTURE.arts.length);
+  await setMode(page, "light", FIXTURE.arts.length);
 
   await openToolsPanel(page);
   await page.getByRole("button", { name: "Export or import board" }).click();
   const files = page.getByRole("dialog", { name: "Export or import" });
   await expect(files).toBeVisible();
-  await page.screenshot({ path: `${SHOTS}/files-pixel-light.png` });
+  await page.screenshot({ path: `${SHOTS}/files-retro-light.png` });
   await page.keyboard.press("Escape");
   await expect(files).toHaveCount(0);
 
   await openPanel(page);
-  await page.locator(".panel-clear").click();
+  await page.getByRole("button", { name: "Delete all arts" }).click();
   const confirm = page.getByRole("alertdialog", { name: /delete all/i });
   await expect(confirm).toBeVisible();
-  await page.screenshot({ path: `${SHOTS}/confirm-pixel-light.png` });
+  await page.screenshot({ path: `${SHOTS}/confirm-retro-light.png` });
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect(confirm).toHaveCount(0);
   expect(errors).toEqual([]);

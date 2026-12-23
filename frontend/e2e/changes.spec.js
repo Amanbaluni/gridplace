@@ -103,10 +103,13 @@ async function changeScenario(page) {
   await settle(page);
   await waitForAllMarked(page, "real edit");
 
-  // Switching Compare off takes every overlay away again.
+  // Switching Compare off hides every overlay again (trackers keep running;
+  // the layers stay mounted for tracked arts, visibility is display-only).
   await page.locator(".board").focus();
   await page.keyboard.press("c");
-  await expect(page.locator(".change-layer")).toHaveCount(0);
+  await expect(page.locator('[data-testid="compare-btn"]')).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator(".change-layer")).toHaveCount(FIXTURE.arts.length);
+  await expect(page.locator(".change-layer").first()).toBeHidden();
   expect(errors).toEqual([]);
 }
 

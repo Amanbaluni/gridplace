@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { LoaderCircle } from "lucide-react";
 import { drawArt } from "../utils/tileDrawing.js";
 import { versionFor } from "../services/tileRefresh.js";
 
@@ -22,6 +23,9 @@ export default function ArtPreview({ art }) {
       // after the dialog closed, or let an older draw win over a newer one.
       if (cancelled || result.cancelled || id !== drawToken.current) return;
       setDrawn(art);
+    }).catch(() => {
+      // A rejected draw must not leave the spinner turning forever.
+      if (!cancelled && id === drawToken.current) setDrawn(art);
     });
     return () => { cancelled = true; };
   }, [art]);
@@ -29,9 +33,9 @@ export default function ArtPreview({ art }) {
   if (!art) return null;
 
   return (
-    <div className="preview">
-      <canvas ref={canvasRef} className="preview-canvas" />
-      {drawn !== art && <span className="spinner" />}
+    <div className="relative mt-2 grid shrink-0 place-items-center rounded-ctl bg-surface-2 p-2">
+      <canvas ref={canvasRef} className="preview-canvas block max-h-[120px] max-w-full [image-rendering:pixelated]" />
+      {drawn !== art && <LoaderCircle className="absolute size-6 animate-spin text-accent" aria-hidden="true" />}
     </div>
   );
 }

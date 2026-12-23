@@ -61,26 +61,25 @@ const html = read("index.html");
 ok(!/fonts\.(googleapis|gstatic)\.com/.test(html), "index.html makes no Google Fonts request");
 ok(html.includes("/src/main.jsx"), "the app still boots from its own module");
 
-const font = join(root, "public", "fonts", "pixelify-sans-600.woff2");
-ok(statSync(font).size > 1024, "the Pixelify woff2 is committed");
+const font = join(root, "public", "fonts", "inter-var.woff2");
+ok(statSync(font).size > 1024, "the Inter woff2 is committed");
 const tokens = read("src/styles/tokens.css");
-ok(/@font-face[\s\S]*font-family:\s*"Pixelify Sans"[\s\S]*font-display:\s*swap/.test(tokens), "tokens.css defines the self-hosted face with font-display: swap");
+ok(/@font-face[\s\S]*font-family:\s*"Inter"[\s\S]*font-display:\s*swap/.test(tokens), "tokens.css defines the self-hosted face with font-display: swap");
 ok(!/local\(/.test(tokens), "the face does not trust a local font");
 
 // Touch and motion are browser settings, not app decoration: the board alone claims `touch-action`
 // (so the page can still be pinch-zoomed), and reduced motion stills the loading sweep instead of
 // running it for ever.
-const boardCss = read("src/styles/board.css");
+const boardCss = read("src/styles/board-canvas.css");
 ok(!/html\s*,\s*body\s*\{[^}]*touch-action/.test(tokens), "no global touch-action: the page keeps pinch-zoom");
 ok(/\.board\s*\{[^}]*touch-action:\s*none/.test(boardCss), "the board itself still claims touch input");
 const reduce = (tokens.match(/@media \(prefers-reduced-motion: reduce\) \{([\s\S]*?)\n\}/) || [])[1] || "";
-ok(/\.spinner[^{]*\{[^}]*infinite/.test(reduce), "reduced motion keeps the spinner turning");
+ok(/\.animate-spin[^{]*\{[^}]*infinite/.test(reduce), "reduced motion keeps the spinner turning");
 ok(/\.art-tile\.loading::after[^{]*\{[^}]*animation:\s*none/.test(reduce), "and stills the loading sweep");
 
 // Theme hexes live only in the tokens.css fallback and themes.css; component stylesheets speak in
 // semantic tokens exclusively, so a theme restyle can never sneak a raw colour into panels/board.
-const componentCss = ["board.css", "panels.css", "modals.css", "arttile.css", "artstats.css"]
-  .map((name) => read(`src/styles/${name}`))
+const componentCss = [read("src/styles/board-canvas.css"), read("src/index.css")]
   .join("\n");
 ok(!/#[0-9a-f]{3,8}\b/i.test(componentCss), "no hex colours outside tokens.css fallback + themes.css");
 const themesCss = read("src/styles/themes.css");
@@ -121,6 +120,9 @@ for (const path of sources) {
   }
 }
 ok(offenders.length === 0, `no markup or code-injection sinks (${offenders.join(", ") || "none"})`);
+// Tailwind arbitrary values must not smuggle hex past the confinement above.
+const hexOffenders = sources.filter((path) => /\[[^\]\n]*#[0-9a-f]{3,8}\b/i.test(readFileSync(path, "utf8")));
+ok(hexOffenders.length === 0, `no arbitrary hex utilities in JSX (${hexOffenders.join(", ") || "none"})`);
 
 // getImageData confinement: the one sanctioned use is the stats path reading
 // canvases fed exclusively by Worker-proxied readable tile blobs (see the
@@ -151,7 +153,7 @@ const offline = read("public/offline.html");
 ok(/<link rel="stylesheet" href="\/offline\.css"/.test(offline), "the offline page loads /offline.css");
 ok(!/<style[\s>]/i.test(offline), "the offline page carries no inline styles under the CSP");
 ok(!/<style[\s>]/i.test(sw), "the offline fallback carries no inline styles either");
-ok(sw.includes("/fonts/pixelify-sans-600.woff2"), "the service worker caches the font");
+ok(sw.includes("/fonts/inter-var.woff2"), "the service worker caches the font");
 ok(/url\.origin !== self\.location\.origin/.test(sw), "the service worker leaves other origins (wplace tiles) alone");
 ok(/Promise\.allSettled/.test(sw), "install tolerates an unreachable file");
 ok(sw.includes("offlineResponse()"), "offline navigation always has a response");

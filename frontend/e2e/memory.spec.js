@@ -20,20 +20,21 @@ function usedMB(text) {
 
 async function openPanel(page) {
   await page.getByRole("button", { name: "My arts" }).click();
-  await expect(page.locator(".panel")).toHaveClass(/open/);
+  await expect(page.locator('[data-testid="my-arts-panel"]')).toBeVisible();
 }
 
-test("the meter shows used-of-limit and state in My arts, and drops when an art is deleted", async ({ page }) => {
+test("the sidebar storage shows used-of-cap and state, and drops when an art is deleted", async ({ page }) => {
   const errors = watchErrors(page);
   await openBoard(page);
 
   await openPanel(page);
-  const meter = page.locator(".panel .memory");
-  await expect(meter).toBeVisible();
-  const beforeText = await meter.locator(".memory-value").innerText();
-  expect(beforeText, "used of limit is written out").toMatch(/^\S+ (MB|GB) of \S+ (MB|GB)$/);
-  await expect(meter.locator(".memory-state")).toHaveText(/Comfortable|Getting full|Almost full/);
-  await expect(meter.locator("progress")).toHaveAttribute("aria-valuetext", /Comfortable|Getting full|Almost full/);
+  // Storage lives in the sidebar card (prototype); My arts no longer repeats it.
+  await expect(page.locator('[data-testid="my-arts-panel"] .memory')).toHaveCount(0);
+  const meter = page.locator("#sidebar");
+  await expect(meter.locator(".side-bar")).toBeVisible();
+  const beforeText = await meter.locator("#sideMem").innerText();
+  expect(beforeText, "used of cap is written out").toMatch(/^\S+ (MB|GB) \/ \S+ (MB|GB)$/);
+  await expect(meter.locator("#storageNote")).toContainText(/free|Comfortable|Getting full|Almost full|Over|At limit/);
   const before = usedMB(beforeText);
 
   // The drawer defaults to A–Z, whose first row is a tiny art whose removal would not move the
@@ -41,8 +42,8 @@ test("the meter shows used-of-limit and state in My arts, and drops when an art 
   const largest = FIXTURE.arts.reduce((big, art) =>
     (art.width * art.height > big.width * big.height ? art : big), FIXTURE.arts[0]);
   await page.getByRole("button", { name: `Delete ${largest.name}` }).click();
-  await expect.poll(async () => usedMB(await meter.locator(".memory-value").innerText())).toBeLessThan(before);
-  await expect(page.locator(".panel li")).toHaveCount(FIXTURE.arts.length - 1);
+  await expect.poll(async () => usedMB(await meter.locator("#sideMem").innerText())).toBeLessThan(before);
+  await expect(page.locator('[data-testid="my-arts-panel"] li')).toHaveCount(FIXTURE.arts.length - 1);
   expect(errors).toEqual([]);
 });
 
@@ -54,20 +55,19 @@ test("a max-size board loads within committed pricing and keeps every art", asyn
   await openPanel(page);
   // Committed (display-only) pricing fits the 40M-px cap on every tier (H-04): the state is a
   // fullness word, never "Over limit", and nothing is trimmed for a smaller device's sake.
-  await expect(page.locator(".panel .memory-state")).toHaveText(/Comfortable|Getting full|Almost full/);
-  await expect(page.locator(".panel .memory-free")).toContainText(/free$/);
-  await expect(page.locator(".panel li")).toHaveCount(10, "no art is deleted for exceeding a smaller device's limit");
+  await expect(page.locator("#sidebar #storageNote")).toContainText(/free|Comfortable|Getting full|Almost full/);
+  await expect(page.locator("#sidebar #sideMem")).toBeVisible();
+  await expect(page.locator('[data-testid="my-arts-panel"] li')).toHaveCount(10, "no art is deleted for exceeding a smaller device's limit");
   expect(errors).toEqual([]);
 });
 
 test("a max-size import fits committed pricing, shows no warning, and imports", async ({ page }) => {
   const errors = watchErrors(page);
   await openEmptyBoard(page);
-  await expect(page.locator(".board-empty")).toBeVisible();
+  await expect(page.getByText("Pin your first art")).toBeVisible();
 
-  await page.locator('[data-testid="handle"]').click();
   await page.getByRole("button", { name: "Export or import board" }).click();
-  await page.locator('.modal input[type="file"]').setInputFiles({
+  await page.locator('[role="dialog"] input[type="file"]').setInputFiles({
     name: "gridplace-big-backup.json",
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(bigBoard(10))),
@@ -75,9 +75,9 @@ test("a max-size import fits committed pricing, shows no warning, and imports", 
 
   const dialog = page.getByRole("dialog", { name: "Restore backup" });
   await expect(dialog).toBeVisible();
-  await expect(page.locator(".upload-row")).toHaveCount(10);
-  await expect(page.locator(".upload-memory")).toBeVisible();
-  await expect(page.locator(".upload-memory")).toContainText("Memory after import");
+  await expect(page.locator('[data-testid="upload-row"]')).toHaveCount(10);
+  await expect(page.locator('[data-testid="upload-memory"]')).toBeVisible();
+  await expect(page.locator('[data-testid="upload-memory"]')).toContainText("Memory after import");
   await expect(page.locator(".upload-memory-warning")).toHaveCount(0);
   const add = page.getByRole("button", { name: /^Add 10$/ });
   await expect(add).toBeEnabled();
@@ -89,13 +89,13 @@ test("a max-size import fits committed pricing, shows no warning, and imports", 
 test.describe("phone panel", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
-  test("the meter is visible in the phone panel too", async ({ page }) => {
+  test("storage is visible in the phone drawer too", async ({ page }) => {
     const errors = watchErrors(page);
     await openBoard(page);
-    await page.getByRole("button", { name: "My arts" }).tap();
-    await expect(page.locator(".panel")).toHaveClass(/open/);
-    await expect(page.locator(".panel .memory")).toBeVisible();
-    await expect(page.locator(".panel .memory-value")).toContainText("of");
+    await page.tap("#mobileMenuBtn");
+    await expect(page.locator("#sidebar")).toBeVisible();
+    await expect(page.locator("#sidebar .side-bar")).toBeVisible();
+    await expect(page.locator("#sidebar #sideMem")).toContainText("/");
     expect(errors).toEqual([]);
   });
 });

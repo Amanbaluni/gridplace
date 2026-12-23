@@ -6,17 +6,20 @@ import { markThumbSourceReady, markThumbSourceStale, registerThumbSource } from 
 import { useTileVersion } from "../hooks/useTileVersion.js";
 import { useNearScreen } from "../hooks/useNearScreen.js";
 import { MAX_ART_SIDE } from "../board/model/limits.js";
-import "../styles/arttile.css";
+// Tile styles live in styles/board-canvas.css (imported by main.jsx).
 
 const RETRY_MS = [4000, 8000, 16000, 30000];   // when a tile didn't load: try again after these waits
 const MAX_RETRIES = 8;   // a permanently missing tile goes quiet after this many retries (the next
                          // tile-version tick starts a fresh ladder); without a cap a dead tile
                          // would re-request every 30s for the whole session
 
-// Change tracking holds two full-size canvases per art. It exists only while Changes is on: mounting
-// this child creates the tracker and puts its overlay in the tile, unmounting hands the memory back.
+// Change tracking holds two full-size canvases per art. The tracker runs whenever the art is
+// in the tracked (memory-budget) set — Compare only decides whether marks are shown, never
+// whether they accumulate — and unmounting (leaving the tracked set) hands the memory back.
 // The tracker is created inside the effect (not in state) so React's development double-mount gets a
-// fresh one for the second mount instead of reusing a disposed tracker.
+// fresh one for the second mount instead of reusing a disposed tracker. The overlay is visual
+// only: tainted canvases cannot be read back, so the numeric changed state comes from Worker
+// ETag polls (services/statsScheduler.js), never from this tracker.
 function ChangeWatcher({ canvasRef, tileRef, lastDraw, trackerRef }) {
   useEffect(() => {
     const tracker = createChangeTracker();
@@ -41,12 +44,13 @@ function ChangeWatcher({ canvasRef, tileRef, lastDraw, trackerRef }) {
 // art itself changes, not when the board moves, zooms or is rearranged. Until its first picture
 // has been drawn the tile carries the "loading" class (a shimmer); like the other classes the Board
 // and this component toggle, it is changed on the element, never through `className`.
-function ArtTile({ art, tracked, showChanges, selected, register }) {
+function ArtTile({ art, tracked, changed = false, flashKey = 0, showChanges, selected, register }) {
   const canvasRef = useRef(null);
   const tileRef = useRef(null);
   const trackerRef = useRef(null);
   const lastDraw = useRef(null);   // what the canvas currently holds, so a new tracker can start from it
   const drawToken = useRef(0);     // unique per completed draw, so a successful retry still counts
+  const prevShowChanges = useRef(false);
 
   const { _id, name, tx, ty, px, py, width, height } = art;
   const version = useTileVersion(_id);
@@ -107,11 +111,38 @@ function ArtTile({ art, tracked, showChanges, selected, register }) {
         if (complete) markThumbSourceReady(_id, canvas);
         // Comparing pictures is heavy for big arts, so it waits for a quiet moment.
         if (tracked) enqueue(() => { if (!cancelled && id === runId) trackerRef.current?.recordFrame(canvas, token, loaded, missing); });
+      }).catch(() => {
+        // A rejected draw (canvas allocation, decode) is just an incomplete draw:
+        // clear the loading state and climb the same retry ladder, never strand it.
+        if (cancelled) return;
+        tileRef.current?.classList.remove("loading");
+        if (attempt < MAX_RETRIES) timer = setTimeout(run, RETRY_MS[Math.min(attempt++, RETRY_MS.length - 1)]);
       });
     };
     run();
     return () => { cancelled = true; clearTimeout(timer); };
   }, [_id, name, tx, ty, px, py, width, height, version, near, nearLevel, tracked]);
+
+  // List/activity/overview jumps flash an expanding ring on this tile
+  // (prototype tileFlash); retriggered per pick via flashKey.
+  useEffect(() => {
+    if (!flashKey) return undefined;
+    const el = tileRef.current;
+    if (!el) return undefined;
+    el.classList.remove("flash");
+    void el.offsetWidth;
+    el.classList.add("flash");
+    const t = setTimeout(() => el.classList.remove("flash"), 800);
+    return () => clearTimeout(t);
+  }, [flashKey]);
+
+  // Switching Compare on reseeds the tracker: marks shown are changes since
+  // then (the previous per-session mount semantics, now via resetBaseline).
+  useEffect(() => {
+    const was = prevShowChanges.current;
+    prevShowChanges.current = showChanges;
+    if (showChanges && !was) trackerRef.current?.resetBaseline();
+  }, [showChanges]);
 
   // Toggled on the element instead of through `className`: Board.jsx adds "is-focus" to this same
   // element directly, and a changing className would wipe it.
@@ -119,7 +150,12 @@ function ArtTile({ art, tracked, showChanges, selected, register }) {
     const tile = tileRef.current;
     if (!tile) return;
     tile.classList.toggle("showing-changes", showChanges);
-  }, [showChanges]);
+    // Compare layer: arts with pixel changes since their last stats check
+    // (`changed`, from Worker ETag polls) carry the amber outline + full
+    // opacity; the board CSS dims the rest. Pixel-inversion marks are the
+    // tracker's own overlay, shown by the same class.
+    tile.classList.toggle("compare-on", showChanges && changed);
+  }, [showChanges, changed]);
 
   return (
     <div
@@ -133,7 +169,7 @@ function ArtTile({ art, tracked, showChanges, selected, register }) {
     >
       <canvas ref={canvasRef} className="art-canvas" aria-hidden="true" />
       <span className="loading-label" aria-hidden="true">Loading</span>
-      {showChanges && tracked && (
+      {tracked && (
         <ChangeWatcher canvasRef={canvasRef} tileRef={tileRef} lastDraw={lastDraw} trackerRef={trackerRef} />
       )}
     </div>

@@ -326,6 +326,8 @@ export function createChangeTracker() {
                               // finally loaded is a new picture even when the version is the same)
   let disposed = false;
   let running = false;        // a comparison is in the work queue
+  let generation = 0;         // bumped by resetBaseline: in-flight steps from an older
+                              // generation must not add marks measured vs the old baseline
   let scheduled = false;      // ...and its first step is already queued
   const seenAreas = new Set();   // tile areas that have been in a recorded picture at least once
   const pending = createPendingFrames({ release: releaseCanvas });
@@ -368,12 +370,13 @@ export function createChangeTracker() {
 
     activeBefore = before;
     running = true;
+    const gen = generation;
     let difference = null, mask = null, flag = null;
     inTurns([
       // Only a loaded area is new information. A tile that failed keeps the picture the tracker
       // already had for its area (put back into the new frame), so a failed tile is never compared.
       () => {
-        if (disposed) return;
+        if (disposed || gen !== generation) return;
         const frameCtx = context(frame);
         for (const { x, y, w, h } of missing) frameCtx.drawImage(before, x, y, w, h, x, y, w, h);
       },
@@ -381,7 +384,7 @@ export function createChangeTracker() {
       // do become the baseline: it is copied into the old picture only, so the next comparison starts
       // from what the tile really delivered instead of from the blank it replaced.
       () => {
-        if (disposed) return;
+        if (disposed || gen !== generation) return;
         const beforeCtx = context(before);
         for (const { x, y, w, h } of loaded) {
           if (seenAreas.has(`${x},${y}`)) continue;
@@ -390,45 +393,51 @@ export function createChangeTracker() {
         noteLoaded(loaded);
       },
       () => {
-        if (disposed) return;
+        if (disposed || gen !== generation) return;
         difference = blendDifference(before, frame);
       },
       () => {
-        if (disposed) return;
+        if (disposed || gen !== generation) return;
         dropNoise(difference, NOISE_LEVEL);
       },
       // The baseline has done its job once the difference exists: releasing it here keeps the peak
       // at three canvases for this art (new picture, difference, mask), not four.
       () => {
-        if (disposed) return;
+        if (disposed || gen !== generation) return;
         threshold(difference);   // one channel at any strength is enough to count as a change
         releaseCanvas(before);
         activeBefore = null;
       },
       () => {
-        if (disposed) return;
+        if (disposed || gen !== generation) return;
         mask = luminosityMask(difference);
       },
       () => {
-        if (disposed) return;
+        if (disposed || gen !== generation) return;
         dropNoise(mask, MASK_NOISE_LEVEL);   // the luminosity blend rounds too; a real change is well above this
       },
       () => {
-        if (disposed) return;
+        if (disposed || gen !== generation) return;
         threshold(mask);
         releaseCanvas(difference);
         difference = null;
       },
       () => {
-        if (disposed) return;
+        if (disposed || gen !== generation) return;
         flag = createChangedFlag(mask);
         applyChangedFlag(mask, flag);
         addToOverlay(overlay, mask);
+
+        // No has-marks readout here on purpose: every canvas in this pipeline is
+        // tainted (frames are copies of cross-origin board tiles), so pixel
+        // readback always throws in a browser. The overlay is a visual-only
+        // readout; the numeric changed state comes from Worker ETag polls
+        // (services/statsScheduler.js), which are the only readable source.
       },
       () => releaseCanvas(mask, flag),
     ], () => {
       // `frame` is the baseline now, and a picture that arrived during the comparison gets its turn.
-      releaseCanvas(activeBefore);
+      releaseCanvas(activeBefore, difference);
       activeBefore = null;
       running = false;
       requestCompare();
@@ -454,6 +463,26 @@ export function createChangeTracker() {
     return { pending: pending.count, running, baseline: previousFrame ? 1 : 0 };
   }
 
+  // Clears every accumulated mark and makes the newest picture the baseline, so
+  // comparisons from here measure against now. Called when Compare is switched
+  // on (marks shown are changes since then, as when the tracker was mounted
+  // per-session). While a comparison is running the overlay is cleared and the
+  // generation bumps: the in-flight steps then discard their result instead of
+  // adding marks measured against the pre-reset baseline.
+  function resetBaseline() {
+    if (disposed) return;
+    generation++;
+    if (!running) {
+      const slot = pending.take();
+      if (slot) {
+        if (previousFrame && previousFrame !== slot.frame) releaseCanvas(previousFrame);
+        previousFrame = slot.frame;
+        noteLoaded(slot.loaded);
+      }
+    }
+    fill(context(overlay), BLACK, overlay.width, overlay.height);
+  }
+
   function dispose() {
     disposed = true;
     // Queued steps check `disposed`; this frees what they may already have made.
@@ -464,5 +493,5 @@ export function createChangeTracker() {
     seenAreas.clear();
   }
 
-  return { recordFrame, overlay, dispose, stats };
+  return { recordFrame, overlay, dispose, stats, resetBaseline };
 }

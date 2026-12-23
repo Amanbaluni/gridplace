@@ -50,7 +50,7 @@ export function srgbToLab(r, g, b) {
 }
 
 // wplace's "lab" distance: CIE94-style with sample-chroma denominators.
-export function lab94Distance(lab1, lab2) {
+function lab94Distance(lab1, lab2) {
   const dL = lab1[0] - lab2[0];
   const da = lab1[1] - lab2[1];
   const db = lab1[2] - lab2[2];
@@ -63,7 +63,7 @@ export function lab94Distance(lab1, lab2) {
   return Math.sqrt(dL * dL + t1 * t1 + t2 * t2);
 }
 
-export function ciede2000Squared(lab1, lab2) {
+function ciede2000Squared(lab1, lab2) {
   const [L1, a1, b1] = lab1;
   const [L2, a2, b2] = lab2;
   const C1 = Math.hypot(a1, b1);
@@ -108,7 +108,7 @@ export function ciede2000Squared(lab1, lab2) {
   return tL * tL + tC * tC + tH * tH + Rt * tC * tH;
 }
 
-export function compuphaseSquared(r1, g1, b1, r2, g2, b2) {
+function compuphaseSquared(r1, g1, b1, r2, g2, b2) {
   const rm = (r1 + r2) / 2;
   const dr = r1 - r2, dg = g1 - g2, db = b1 - b2;
   return (2 + rm / 256) * dr * dr + 4 * dg * dg + (2 + (255 - rm) / 256) * db * db;
@@ -236,7 +236,7 @@ export function createWplaceQuantizer(ids, { metric = "lab", dither = true, widt
 
 // Candidate-set resolution for generator B, from the file's own settings.
 // Stored file indices are bundle indices (1..63); master = bundle - 1.
-export function resolveWplacePaletteIds(settings, deriveIds) {
+function resolveWplacePaletteIds(settings, deriveIds) {
   const all = PALETTE_ALL.map((_, i) => i);
   const mode = settings?.colorPaletteMode;
   if (mode === "free") return all.slice(0, 31); // bundle 1..31

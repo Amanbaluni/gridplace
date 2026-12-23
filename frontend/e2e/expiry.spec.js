@@ -9,7 +9,7 @@ test("a board with five days left warns on load and offers Export", async ({ pag
   const errors = watchErrors(page);
   await openSeededBoard(page, { board: FIXTURE, expiresAt: Date.now() + 5 * DAY });
 
-  const banner = page.locator(".notice-bar.is-warn");
+  const banner = page.locator(".toast");
   await expect(banner).toBeVisible();
   await expect(banner).toContainText("cleared in 5 days");
   await expect(banner.getByRole("button", { name: "Export" })).toBeVisible();
@@ -19,8 +19,8 @@ test("a board with five days left warns on load and offers Export", async ({ pag
   const download = await downloading;
   expect(download.suggestedFilename()).toMatch(/^gridplace-board-\d{4}-\d{2}-\d{2}\.json$/);
 
-  // dismissing hides the warning without touching the board
-  await banner.getByRole("button", { name: "Dismiss expiry warning" }).click();
+  // dismissing hides the warning without touching the board (re-warn on reload only)
+  await banner.getByRole("button", { name: "Dismiss" }).click();
   await expect(banner).toBeHidden();
   await expect(page.locator(".art-tile")).toHaveCount(FIXTURE.arts.length);
   expect(errors).toEqual([]);
@@ -28,13 +28,13 @@ test("a board with five days left warns on load and offers Export", async ({ pag
 
 test("one day left warns with the singular day", async ({ page }) => {
   await openSeededBoard(page, { board: FIXTURE, expiresAt: Date.now() + DAY });
-  await expect(page.locator(".notice-bar.is-warn")).toContainText("cleared in 1 day");
+  await expect(page.locator(".toast")).toContainText("cleared in 1 day");
 });
 
 test("six days left does not warn yet", async ({ page }) => {
   await openSeededBoard(page, { board: FIXTURE, expiresAt: Date.now() + 6 * DAY });
   await expect(page.locator(".art-tile")).toHaveCount(FIXTURE.arts.length);
-  await expect(page.locator(".notice-bar")).toHaveCount(0);
+  await expect(page.locator(".toast").filter({ hasText: "cleared in" })).toHaveCount(0);
 });
 
 test("a visit after the deadline clears the board and says why", async ({ page }) => {

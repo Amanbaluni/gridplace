@@ -131,7 +131,7 @@ test("a reload without dismissing keeps the arts that could not load", async ({ 
 
 // When the browser refuses to store the board the page says so and keeps saying so, instead of showing
 // a toast once; Retry writes the pending document as soon as storage works again.
-test("a refused save leaves a persistent banner and Retry clears it", async ({ page }) => {
+test("a refused save leaves a persistent sticky toast and Retry clears it", async ({ page }) => {
   const errors = watchErrors(page);
   await page.addInitScript(({ saved, at }) => {
     if (sessionStorage.getItem("gridplace-e2e-seeded") !== "1") {
@@ -151,7 +151,7 @@ test("a refused save leaves a persistent banner and Retry clears it", async ({ p
   await page.goto("/");
   await expect(page.locator(".art-tile")).toHaveCount(FIXTURE.arts.length);
 
-  const banner = page.locator(".notice-bar.is-danger");
+  const banner = page.locator(".toast.toast-danger");
   await expect(banner).toBeVisible();
   await expect(banner).toContainText("Not saved");
   await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();

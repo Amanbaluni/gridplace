@@ -87,11 +87,6 @@
           "key": "3",
           "dispatchMs": 0.3,
           "frameMs": 121.4
-        },
-        {
-          "key": "4",
-          "dispatchMs": 0.5,
-          "frameMs": 45.9
         }
       ],
       "frames": {

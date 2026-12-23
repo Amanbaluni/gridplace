@@ -22,8 +22,8 @@
 // keeps the exact rect it had in the input tree. Scratch reconcile (the packer), tidy and refit
 // stay byte-identical.
 //
-// Tight arrangements: grid and sorted are now one gutter-free justified-row packing (and collage
-// bleeds edge to edge), so all three arrangements diverge from the legacy copy on purpose and are
+// Tight arrangements: grid (sorted merged in, any sort order) is one gutter-free justified-row
+// packing (and collage bleeds edge to edge), so both arrangements diverge from the legacy copy on purpose and are
 // compared by invariants plus the tight-pack contract (flush neighbours, block reaching the board
 // edges in at least one dimension).
 //
@@ -240,8 +240,8 @@ function arrangementProblems(rects, ratio, aspects, mode) {
   const fullW = Math.abs(minX) <= 1e-6 && Math.abs(maxX - ratio) <= 1e-6;
   const fullH = Math.abs(minY) <= 1e-6 && Math.abs(maxY - 1) <= 1e-6;
   if (!fullW && !fullH) problems.push(`not tight: block ${minX}..${maxX} x ${minY}..${maxY} fills neither dimension`);
-  // Justified rows (grid/sorted) must also sit flush: no horizontal gaps, no vertical gaps.
-  if (mode === "grid" || mode === "sorted") {
+  // Justified rows (grid in any sort order) must also sit flush: no horizontal gaps, no vertical gaps.
+  if (mode === "grid") {
     const rows = [];
     for (const b of [...boxes].sort((p, q) => p.y - q.y || p.x - q.x)) {
       const row = rows[rows.length - 1];
@@ -388,7 +388,7 @@ for (let i = 0; i < CASES && !failures.length; i++) {
 
   // arrange: the three computed arrangements, with every sort key and two seeds for collage.
   // All three diverge from the legacy copy on purpose (see the header) and are invariant-compared.
-  for (const mode of ["grid", "sorted", "collage"]) {
+  for (const mode of ["grid", "collage"]) {
     const sortBy = ["name", "newest", "size"][i % 3];
     const seed = 1 + (i % 7);
     const arrangeInputs = { ...inputs(), mode, sortBy, seed };
