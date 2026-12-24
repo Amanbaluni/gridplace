@@ -106,7 +106,7 @@ export default {
     if (request.method === "GET" && parts.length === 1 && parts[0] === "health") {
       // Contract version: the client checks this once so a frontend deployed ahead of
       // this Worker fails loudly (surfaced notice) instead of polling 404s silently.
-      return json({ ok: true, version: 2 });
+      return json({ ok: true, version: 3 });
     }
     if (request.method !== "GET") return json({ error: "method not allowed" }, 405, { Allow: "GET" });
     // Speed bump against naive quota-burning loops: browser fetches always carry
