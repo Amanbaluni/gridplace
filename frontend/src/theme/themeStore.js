@@ -1,12 +1,25 @@
-// Global theme preference: one theme + one mode for the whole board (no per-theme mode memory).
+// Global theme preference: one palette + one mode for the whole board (no per-palette mode memory).
 // Pure helpers (parsePref/resolveMode) are Node-testable like board/model/memory.js;
 // the storage + subscription core mirrors the save-state store in services/persistence.js.
+//
+// Palettes are whole-app token sets: "paper" is hand-authored in themes.css; the rest are
+// generated into styles/palettes.css from source hexes at maxibestof.one/colors/palettes
+// (each palette's swatch below is its source hex list, first entries are bg/ink/accent).
 
-export const THEMES = ["paper"];
+// Owner cap: at most 4 palettes in the picker (Paper default + 3 from maxibestof.one).
+export const PALETTES = [
+  { id: "paper", label: "Paper", swatch: ["#2a56c6", "#17181c", "#f2f1ec", "#0e7c57"] },
+  { id: "attio", label: "Attio", swatch: ["#007d53", "#1c1d1f", "#fafafb", "#006699"] },
+  { id: "handled", label: "Handled", swatch: ["#ff4b16", "#0c0a09", "#97daff", "#f5f5f4"] },
+  { id: "royal-copenhagen", label: "Royal Copenhagen", swatch: ["#000aa0", "#000000", "#f2f1f1"] },
+];
+export const THEMES = PALETTES.map((p) => p.id);
 export const MODES = ["auto", "light", "dark"];
-export const ACCENTS = ["cobalt", "ember", "moss", "plum"];
-export const DEFAULT_PREF = { theme: "paper", mode: "auto", accent: "cobalt" };
+export const DEFAULT_PREF = { theme: "paper", mode: "auto" };
 const THEME_STORAGE_KEY = "gridplace-theme";
+
+// v2 single-colour accents migrate to the palette whose accent hue is closest.
+const LEGACY_ACCENT_THEMES = { cobalt: "paper", ember: "handled", moss: "attio", plum: "royal-copenhagen" };
 
 // Validates a stored preference field by field: an unknown theme falls back to the default
 // theme without discarding a valid mode, and vice versa. Accepts the stored JSON text, an
@@ -17,10 +30,17 @@ export function parsePref(raw) {
     try { value = JSON.parse(raw); } catch { value = null; }
   }
   if (!value || typeof value !== "object" || Array.isArray(value)) return { ...DEFAULT_PREF };
+  // v2 prefs always carry theme:"paper" plus the user's accent choice, so a legacy accent
+  // on the paper theme migrates to its palette; a non-paper palette id (v3) always wins.
+  let theme = null;
+  if (LEGACY_ACCENT_THEMES[value.accent] && (value.theme === "paper" || !THEMES.includes(value.theme))) {
+    theme = LEGACY_ACCENT_THEMES[value.accent];
+  } else if (THEMES.includes(value.theme)) {
+    theme = value.theme;
+  }
   return {
-    theme: THEMES.includes(value.theme) ? value.theme : DEFAULT_PREF.theme,
+    theme: theme ?? DEFAULT_PREF.theme,
     mode: MODES.includes(value.mode) ? value.mode : DEFAULT_PREF.mode,
-    accent: ACCENTS.includes(value.accent) ? value.accent : DEFAULT_PREF.accent,
   };
 }
 
@@ -37,7 +57,7 @@ export function nextModeSetting(mode) {
 
 export function serializePref(pref) {
   const valid = parsePref(pref && typeof pref === "object" ? pref : null);
-  return JSON.stringify({ v: 2, theme: valid.theme, mode: valid.mode, accent: valid.accent });
+  return JSON.stringify({ v: 3, theme: valid.theme, mode: valid.mode });
 }
 
 // The only place "auto" means anything: resolve a setting against the device's scheme.
@@ -86,7 +106,7 @@ export function subscribe(listener) {
 export function setPref(partial) {
   const current = ensureSnapshot();
   const next = parsePref({ ...current, ...(partial ?? {}) });
-  if (next.theme === current.theme && next.mode === current.mode && next.accent === current.accent) return current;
+  if (next.theme === current.theme && next.mode === current.mode) return current;
   snapshot = next;
   savePref(next);
   for (const listener of [...listeners]) {

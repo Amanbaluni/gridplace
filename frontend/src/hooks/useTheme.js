@@ -16,7 +16,6 @@ function applyThemeToDocument(pref, systemDark) {
   const resolved = resolveMode(pref?.mode, systemDark);
   const root = document.documentElement;
   root.dataset.theme = pref?.theme ?? "paper";
-  root.dataset.accent = pref?.accent ?? "cobalt";
   root.dataset.mode = resolved;
   root.dataset.modeSetting = MODES.includes(pref?.mode) ? pref.mode : "auto";
   const meta = document.querySelector('meta[name="theme-color"]');
@@ -54,11 +53,9 @@ export function useTheme() {
 
   return {
     theme: pref.theme,
-    accent: pref.accent,
     modeSetting: pref.mode,
     resolvedMode: resolveMode(pref.mode, systemDark),
     setTheme: (theme) => setPref({ theme }),
-    setAccent: (accent) => setPref({ accent }),
     setModeSetting: (mode) => setPref({ mode }),
     cycleTheme: () => setPref({ theme: nextTheme(pref.theme) }),
     cycleMode: () => setPref({ mode: nextModeSetting(pref.mode) }),

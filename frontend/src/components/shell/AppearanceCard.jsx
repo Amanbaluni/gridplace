@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
-import { ChevronDown, Monitor, Moon, Sun, X } from "lucide-react";
-import { ACCENTS } from "../../theme/themeStore.js";
+import { Monitor, Moon, Sun, X } from "lucide-react";
+import { PALETTES } from "../../theme/themeStore.js";
 import { useBackLayer } from "../../hooks/useBackLayer.js";
 import { useLatest } from "../../hooks/useLatest.js";
 import { cn } from "../../lib/utils.js";
@@ -8,20 +8,18 @@ import { cn } from "../../lib/utils.js";
 // Appearance popover card (prototype): docked beside its sidebar nav trigger,
 // origin-aware placement recomputed on open/resize. Closes on outside press,
 // Esc/Back (via backStack layer), or its close button; focus returns to the
-// trigger. Contains Mode segmented control, the Theme switcher placeholder
-// (single current theme; click reports via onThemeSoon), and Accent swatches.
+// trigger. Contains Mode segmented control and whole-app Palette swatches
+// (styles/palettes.css token blocks; Paper is the default palette).
 const MODES = [
   { id: "light", label: "Light", Icon: Sun },
   { id: "auto", label: "Auto", Icon: Monitor },
   { id: "dark", label: "Dark", Icon: Moon },
 ];
-const THEME_LABEL = "Paper";
-const ACCENT_LABELS = { cobalt: "Cobalt", ember: "Ember", moss: "Moss", plum: "Plum" };
 
-export default function AppearanceCard({ open, onClose, onCloseQuiet, anchorRef, modeSetting, onModeChange, accent, onAccentChange, onThemeSoon }) {
+export default function AppearanceCard({ open, onClose, onCloseQuiet, anchorRef, modeSetting, onModeChange, theme, onThemeChange }) {
   const cardRef = useRef(null);
   const modeRefs = useRef([]);
-  const accentRefs = useRef([]);
+  const paletteRefs = useRef([]);
   const onCloseQuietRef = useLatest(onCloseQuiet);
 
   useBackLayer(open, onClose);
@@ -92,8 +90,8 @@ export default function AppearanceCard({ open, onClose, onCloseQuiet, anchorRef,
     onModeChange(MODES[next].id);
   };
 
-  const onAccentKeyDown = (e) => {
-    const items = accentRefs.current.filter(Boolean);
+  const onPaletteKeyDown = (e) => {
+    const items = paletteRefs.current.filter(Boolean);
     const idx = items.indexOf(document.activeElement);
     if (idx < 0) return;
     let next = null;
@@ -104,7 +102,7 @@ export default function AppearanceCard({ open, onClose, onCloseQuiet, anchorRef,
     if (next === null) return;
     e.preventDefault();
     items[next]?.focus();
-    onAccentChange(ACCENTS[next]);
+    onThemeChange(PALETTES[next].id);
   };
 
   return (
@@ -136,33 +134,30 @@ export default function AppearanceCard({ open, onClose, onCloseQuiet, anchorRef,
           );
         })}
       </div>
-      <div className="theme-row">
-        <span className="side-label" id="themeLabel">Theme</span>
-        <button type="button" className="theme-btn" id="themeSwitcher" aria-describedby="themeLabel" onClick={onThemeSoon}>
-          <span className="theme-sw" aria-hidden="true" />{THEME_LABEL}<ChevronDown className="size-3.5" />
-        </button>
-      </div>
-      <div className="accent-row">
-        <span className="side-label" id="accentLabel">Accent</span>
-        <div className="swatches" role="radiogroup" aria-labelledby="accentLabel" onKeyDown={onAccentKeyDown}>
-          {ACCENTS.map((a, i) => (
+      <div className="palette-row">
+        <span className="side-label" id="paletteLabel">Palette</span>
+        <div className="palette-grid" role="radiogroup" aria-labelledby="paletteLabel" onKeyDown={onPaletteKeyDown}>
+          {PALETTES.map((p, i) => (
             <button
-              key={a}
-              ref={(el) => { accentRefs.current[i] = el; }}
+              key={p.id}
+              ref={(el) => {
+                paletteRefs.current[i] = el;
+                if (el) el.style.setProperty("background", `linear-gradient(90deg, ${p.swatch.join(", ")})`);
+              }}
               type="button"
-              className={cn("accent-dot", `sw-${a}`)}
+              className="palette-swatch"
               role="radio"
-              tabIndex={accent === a ? 0 : -1}
-              aria-checked={accent === a}
-              aria-label={`${ACCENT_LABELS[a]} accent`}
-              title={ACCENT_LABELS[a]}
-              data-testid={`accent-${a}`}
-              onClick={() => onAccentChange(a)}
+              tabIndex={theme === p.id ? 0 : -1}
+              aria-checked={theme === p.id}
+              aria-label={`${p.label} palette`}
+              title={p.label}
+              data-testid={`palette-${p.id}`}
+              onClick={() => onThemeChange(p.id)}
             />
           ))}
         </div>
       </div>
-      <p className="appearance-note">More themes are on the way.</p>
+      <p className="appearance-note">Whole-app palettes from maxibestof.one</p>
     </div>
   );
 }

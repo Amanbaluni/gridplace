@@ -1,7 +1,7 @@
 import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
-import { THEMES, MODES, ACCENTS, DEFAULT_PREF, parsePref, serializePref, resolveMode, nextModeSetting, nextTheme, getSnapshot, subscribe, setPref } from "../src/theme/themeStore.js";
+import { THEMES, MODES, DEFAULT_PREF, parsePref, serializePref, resolveMode, nextModeSetting, nextTheme, getSnapshot, subscribe, setPref } from "../src/theme/themeStore.js";
 
 // Phase P2 — the theme core: pref parsing/corrupt fallback, Auto resolution, and parity between
 // the JS store and themes.css (identical token sets in all THEMES.length*2 blocks, popover row
@@ -23,19 +23,19 @@ eq(parsePref(""), DEFAULT_PREF, "empty string -> defaults");
 eq(parsePref("not json {"), DEFAULT_PREF, "corrupt JSON -> defaults");
 eq(parsePref("42"), DEFAULT_PREF, "non-object JSON -> defaults");
 eq(parsePref("[1,2]"), DEFAULT_PREF, "array JSON -> defaults");
-eq(parsePref('{"v":1,"theme":"retro","mode":"dark"}'), { theme: "paper", mode: "dark", accent: "cobalt" }, "valid stored pref parses (legacy retro migrates to paper, accent defaults)");
-eq(parsePref('{"theme":"retro"}'), { theme: "paper", mode: "auto", accent: "cobalt" }, "partial: theme only keeps default mode");
-eq(parsePref('{"mode":"light"}'), { theme: "paper", mode: "light", accent: "cobalt" }, "partial: mode only keeps default theme");
-eq(parsePref('{"theme":"neon","mode":"dark"}'), { theme: "paper", mode: "dark", accent: "cobalt" }, "unknown theme falls back, valid mode kept");
-eq(parsePref('{"theme":"pixel","mode":"sepia"}'), { theme: "paper", mode: "auto", accent: "cobalt" }, "legacy theme normalises to paper, unknown mode falls back");
+eq(parsePref('{"v":1,"theme":"retro","mode":"dark"}'), { theme: "paper", mode: "dark" }, "valid stored pref parses (legacy retro migrates to paper)");
+eq(parsePref('{"theme":"retro"}'), { theme: "paper", mode: "auto" }, "partial: theme only keeps default mode");
+eq(parsePref('{"mode":"light"}'), { theme: "paper", mode: "light" }, "partial: mode only keeps default theme");
+eq(parsePref('{"theme":"neon","mode":"dark"}'), { theme: "paper", mode: "dark" }, "unknown theme falls back, valid mode kept");
+eq(parsePref('{"theme":"pixel","mode":"sepia"}'), { theme: "paper", mode: "auto" }, "legacy theme normalises to paper, unknown mode falls back");
 eq(parsePref('{"theme":"neon","mode":"sepia"}'), DEFAULT_PREF, "both unknown -> defaults");
-eq(parsePref({ theme: "swiss", mode: "light" }), { theme: "paper", mode: "light", accent: "cobalt" }, "object input: legacy theme ids normalise to paper, mode kept");
-eq(parsePref('{"v":2,"theme":"paper","mode":"dark","accent":"ember"}'), { theme: "paper", mode: "dark", accent: "ember" }, "v2 pref with accent parses");
-eq(parsePref('{"v":2,"theme":"paper","mode":"dark","accent":"neon"}'), { theme: "paper", mode: "dark", accent: "cobalt" }, "unknown accent falls back to cobalt, valid fields kept");
-for (const theme of THEMES) for (const mode of MODES) for (const accent of ACCENTS) {
-  eq(parsePref(serializePref({ theme, mode, accent })), { theme, mode, accent }, `roundtrip ${theme}/${mode}/${accent}`);
+eq(parsePref({ theme: "swiss", mode: "light" }), { theme: "paper", mode: "light" }, "object input: legacy theme ids normalise to paper, mode kept");
+eq(parsePref('{"v":2,"theme":"paper","mode":"dark","accent":"ember"}'), { theme: "handled", mode: "dark" }, "v2 accent migrates to the closest palette");
+eq(parsePref('{"v":2,"theme":"paper","mode":"dark","accent":"neon"}'), { theme: "paper", mode: "dark" }, "unknown accent falls back to paper, valid fields kept");
+for (const theme of THEMES) for (const mode of MODES) {
+  eq(parsePref(serializePref({ theme, mode })), { theme, mode }, `roundtrip ${theme}/${mode}`);
 }
-eq(JSON.parse(serializePref({ theme: "paper", mode: "dark", accent: "moss" })).v, 2, "serialized pref carries v:2");
+eq(JSON.parse(serializePref({ theme: "paper", mode: "dark" })).v, 3, "serialized pref carries v:3");
 
 // ---- resolveMode: every setting x system scheme
 eq(resolveMode("auto", false), "light", "auto + light OS -> light");
@@ -45,7 +45,7 @@ eq(resolveMode("light", true), "light", "light + dark OS -> light (forced)");
 eq(resolveMode("dark", false), "dark", "dark + light OS -> dark (forced)");
 eq(resolveMode("dark", true), "dark", "dark + dark OS -> dark");
 eq(resolveMode("bogus", true), "dark", "unknown setting follows the device");
-eq(nextTheme("paper"), "paper", "single-theme registry: nextTheme is constant");
+eq(nextTheme("paper"), THEMES[1], "palette registry: nextTheme cycles to the next palette");
 eq(nextTheme("retro"), "paper", "legacy theme id cycles to paper");
 eq(nextTheme("bogus"), "paper", "unknown theme cycles to the first (only) theme");
 eq(nextModeSetting("auto"), "light", "Alt+L cycles auto -> light");
@@ -72,27 +72,24 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const css = readFileSync(join(root, "src/styles/themes.css"), "utf8");
 
 const blocks = new Map(); // "theme/mode" -> { name: value }
-for (const match of css.matchAll(/html\[data-theme="(\w+)"\]\[data-mode="(\w+)"\] \{([\s\S]*?)\n\}/g)) {
+for (const match of css.matchAll(/html\[data-theme="(\w[\w-]*)"\]\[data-mode="(\w+)"\] \{([\s\S]*?)\n\}/g)) {
   const vars = {};
   for (const decl of match[3].matchAll(/(--[\w-]+):\s*([^;]+);/g)) vars[decl[1]] = decl[2].trim();
   blocks.set(`${match[1]}/${match[2]}`, vars);
 }
-eq([...blocks.keys()].sort(), THEMES.flatMap((t) => [`${t}/dark`, `${t}/light`]).sort(), `themes.css defines all ${THEMES.length * 2} theme/mode blocks (${THEMES.length} themes)`);
+// Palettes beyond Paper live in palettes.css (generated whole-app token sets with the
+// identical var set); merge them in before every parity/offline/contrast check below.
+{
+  const palettesCss = readFileSync(join(root, "src/styles/palettes.css"), "utf8");
+  for (const match of palettesCss.matchAll(/html\[data-theme="(\w[\w-]*)"\]\[data-mode="(\w+)"\] \{([\s\S]*?)\n\}/g)) {
+    const vars = {};
+    for (const decl of match[3].matchAll(/(--[\w-]+):\s*([^;]+);/g)) vars[decl[1]] = decl[2].trim();
+    blocks.set(`${match[1]}/${match[2]}`, vars);
+  }
+}
+eq([...blocks.keys()].sort(), THEMES.flatMap((t) => [`${t}/dark`, `${t}/light`]).sort(), `themes.css + palettes.css define all ${THEMES.length * 2} theme/mode blocks (${THEMES.length} palettes)`);
 const varNames = (key) => Object.keys(blocks.get(key) ?? {}).sort().join(",");
 for (const key of blocks.keys()) ok(varNames(key) === varNames("paper/light"), `${key} defines the identical var set as paper/light`);
-
-// ---- Accent colourways: non-cobalt accents live in override blocks that swap only the accent
-// variables (+ focus ring). Cobalt is the value carried by the base blocks themselves.
-const accentBlocks = new Map(); // "accent/mode" -> vars
-for (const match of css.matchAll(/html\[data-theme="paper"\]\[data-mode="(\w+)"\]\[data-accent="(\w+)"\] \{([\s\S]*?)\n\}/g)) {
-  const vars = {};
-  for (const decl of match[3].matchAll(/(--[\w-]+):\s*([^;]+);/g)) vars[decl[1]] = decl[2].trim();
-  accentBlocks.set(`${match[2]}/${match[1]}`, vars);
-}
-eq([...accentBlocks.keys()].sort(), ACCENTS.filter((a) => a !== "cobalt").flatMap((a) => [`${a}/dark`, `${a}/light`]).sort(), "themes.css defines accent override blocks for every non-base accent x mode");
-for (const [key, vars] of accentBlocks) {
-  eq(Object.keys(vars).sort(), ["--accent", "--accent-hi", "--accent-ink", "--accent-on-soft", "--accent-on-soft-hi", "--accent-soft", "--focus"].sort(), `accent block ${key} swaps only the accent variables`);
-}
 
 // ---- CRT scanlines were removed with the retro skin: no --crt-* tokens anywhere
 // (the e2e paper spec asserts the DOM absence of any scanline layer).
@@ -110,7 +107,7 @@ for (const m of ["light", "dark"]) ok(Boolean(blocks.get(`paper/${m}`)?.["--chan
 // the themes.css block for the same theme/mode, and theme-init.js must be in the SW shell.
 const offlineCss = readFileSync(join(root, "public/offline.css"), "utf8");
 const offlineBlocks = new Map();
-for (const match of offlineCss.matchAll(/html\[data-theme="(\w+)"\]\[data-mode="(\w+)"\] \{([\s\S]*?)\n\}/g)) {
+for (const match of offlineCss.matchAll(/html\[data-theme="(\w[\w-]*)"\]\[data-mode="(\w+)"\] \{([\s\S]*?)\n\}/g)) {
   const vars = {};
   for (const decl of match[3].matchAll(/(--[\w-]+):\s*([^;]+);/g)) vars[decl[1]] = decl[2].trim();
   offlineBlocks.set(`${match[1]}/${match[2]}`, vars);
@@ -138,8 +135,8 @@ ok(themeInitJs.includes("src/theme/themeStore.js"), "theme-init.js header names 
 const swJs = readFileSync(join(root, "public/sw.js"), "utf8");
 ok(swJs.includes('"/theme-init.js"'), "sw.js SHELL includes /theme-init.js");
 ok(swJs.includes('"/apple-touch-icon.png"'), "sw.js SHELL includes /apple-touch-icon.png");
-ok(swJs.includes("gridplace-v11"), "sw.js cache bumped to gridplace-v11");
-ok(!swJs.includes("gridplace-v10"), "sw.js no longer uses gridplace-v10");
+ok(swJs.includes("gridplace-v12"), "sw.js cache bumped to gridplace-v12 (offline.css gained palette subsets)");
+ok(!swJs.includes("gridplace-v11"), "sw.js no longer uses gridplace-v11");
 ok(!swJs.includes("gridplace-v9"), "sw.js no longer uses gridplace-v9");
 ok(swJs.includes('"/fonts/inter-var.woff2"'), "sw.js SHELL includes the self-hosted Inter font");
 ok(swJs.includes('"/fonts/jetbrains-mono-400.woff2"'), "sw.js SHELL includes the self-hosted JetBrains Mono font");
@@ -198,21 +195,6 @@ ok(offlineCss.includes('font-family: "Inter"') && offlineCss.includes('font-fami
     ok(ratio(parseColor(vars["--accent-on-soft-hi"]), accentSoft) >= 4.5, `${key} --accent-on-soft-hi on --accent-soft >= 4.5:1 (got ${ratio(parseColor(vars["--accent-on-soft-hi"]), accentSoft).toFixed(2)})`);
     ok(ratio(parseColor(vars["--accent-on-soft-hi"]), parseColor(vars["--surface-2"])) >= 4.5, `${key} --accent-on-soft-hi on --surface-2 >= 4.5:1 (got ${ratio(parseColor(vars["--accent-on-soft-hi"]), parseColor(vars["--surface-2"])).toFixed(2)})`);
     ok(ratio(parseColor(vars["--ink"]), bg) >= 4.5, `${key} --ink on --bg >= 4.5:1`);
-  }
-  // Accent colourways: each accent x mode must pass the same focus/soft pairs with its
-  // override vars merged over the base paper block for that mode.
-  for (const [key, vars] of accentBlocks) {
-    const [accent, mode] = key.split("/");
-    const merged = { ...blocks.get(`paper/${mode}`), ...vars };
-    const surface = parseColor(merged["--surface"]);
-    const bg = parseColor(merged["--bg"]);
-    const focus = parseColor(merged["--focus"]);
-    ok(ratio(focus, bg) >= 3, `${key} --focus on --bg >= 3:1 (got ${ratio(focus, bg).toFixed(2)})`);
-    ok(ratio(focus, surface) >= 3, `${key} --focus on --surface >= 3:1 (got ${ratio(focus, surface).toFixed(2)})`);
-    const accentSoft = over(parseColor(merged["--accent-soft"]), surface);
-    ok(ratio(parseColor(merged["--accent-on-soft-hi"]), accentSoft) >= 4.5, `${key} --accent-on-soft-hi on --accent-soft >= 4.5:1 (got ${ratio(parseColor(merged["--accent-on-soft-hi"]), accentSoft).toFixed(2)})`);
-    ok(ratio(parseColor(merged["--accent-on-soft-hi"]), parseColor(merged["--surface-2"])) >= 4.5, `${key} --accent-on-soft-hi on --surface-2 >= 4.5:1 (got ${ratio(parseColor(merged["--accent-on-soft-hi"]), parseColor(merged["--surface-2"])).toFixed(2)})`);
-    void accent;
   }
 }
 

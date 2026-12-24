@@ -102,3 +102,159 @@ main {
 .offline-logo { width: 72px; height: 72px; image-rendering: pixelated; }
 h1 { font-family: var(--font-display); font-weight: 650; letter-spacing: -0.02em; color: var(--ink); }
 p { color: var(--muted); }
+
+
+
+
+
+/* Generated palette subsets (hex-exact vs palettes.css; offline.css parity is gated). */
+
+html[data-theme="attio"][data-mode="light"] {
+  color-scheme: light;
+  --bg: #fafafb;
+  --board: #fefefe;
+  --surface: #fefefe;
+  --surface-2: #efeff0;
+  --ink: #1c1d1f;
+  --muted: #696a6b;
+  --line: #dfdfe1;
+  --line-strong: #c5c5c6;
+  --accent: #007d53;
+  --accent-ink: #ffffff;
+  --accent-soft: #e1eeea;
+  --changed: #9a5a06;
+  --danger: #bf2b23;
+  --warn: #8a5a08;
+  --ok: #0e7c57;
+  --r-card: 14px;
+  --r-sheet: 18px;
+  --r-ctl: 9px;
+  --r-pill: 999px;
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+html[data-theme="attio"][data-mode="dark"] {
+  color-scheme: dark;
+  --bg: #161718;
+  --board: #232325;
+  --surface: #232325;
+  --surface-2: #2f3032;
+  --ink: #fbfbfc;
+  --muted: #9a9a9b;
+  --line: #313234;
+  --line-strong: #4d4d4f;
+  --accent: #4da487;
+  --accent-ink: #0e1e18;
+  --accent-soft: rgba(77, 164, 135, 0.16);
+  --changed: #e8a63d;
+  --danger: #ff6a5e;
+  --warn: #e8a63d;
+  --ok: #35c48d;
+  --r-card: 14px;
+  --r-sheet: 18px;
+  --r-ctl: 9px;
+  --r-pill: 999px;
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+html[data-theme="handled"][data-mode="light"] {
+  color-scheme: light;
+  --bg: #f5f5f4;
+  --board: #fcfcfc;
+  --surface: #fcfcfc;
+  --surface-2: #e9e9e8;
+  --ink: #0c0a09;
+  --muted: #676665;
+  --line: #d9d9d8;
+  --line-strong: #bdbdbc;
+  --accent: #ff4b16;
+  --accent-ink: #000000;
+  --accent-soft: #f6e4de;
+  --changed: #9a5a06;
+  --danger: #bf2b23;
+  --warn: #8a5a08;
+  --ok: #0e7c57;
+  --r-card: 14px;
+  --r-sheet: 18px;
+  --r-ctl: 9px;
+  --r-pill: 999px;
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+html[data-theme="handled"][data-mode="dark"] {
+  color-scheme: dark;
+  --bg: #090807;
+  --board: #171515;
+  --surface: #171515;
+  --surface-2: #242322;
+  --ink: #f8f8f7;
+  --muted: #8e8d8d;
+  --line: #262524;
+  --line-strong: #434141;
+  --accent: #ff815c;
+  --accent-ink: #2e1711;
+  --accent-soft: rgba(255, 129, 92, 0.16);
+  --changed: #e8a63d;
+  --danger: #ff6a5e;
+  --warn: #e8a63d;
+  --ok: #35c48d;
+  --r-card: 14px;
+  --r-sheet: 18px;
+  --r-ctl: 9px;
+  --r-pill: 999px;
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+html[data-theme="royal-copenhagen"][data-mode="light"] {
+  color-scheme: light;
+  --bg: #f2f1f1;
+  --board: #fbfbfb;
+  --surface: #fbfbfb;
+  --surface-2: #e6e5e5;
+  --ink: #000000;
+  --muted: #636262;
+  --line: #d5d4d4;
+  --line-strong: #b8b7b7;
+  --accent: #000aa0;
+  --accent-ink: #ffffff;
+  --accent-soft: #dadae9;
+  --changed: #9a5a06;
+  --danger: #bf2b23;
+  --warn: #8a5a08;
+  --ok: #0e7c57;
+  --r-card: 14px;
+  --r-sheet: 18px;
+  --r-ctl: 9px;
+  --r-pill: 999px;
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+html[data-theme="royal-copenhagen"][data-mode="dark"] {
+  color-scheme: dark;
+  --bg: #000000;
+  --board: #0e0e0e;
+  --surface: #0e0e0e;
+  --surface-2: #1c1c1c;
+  --ink: #f5f5f5;
+  --muted: #898888;
+  --line: #1d1d1d;
+  --line-strong: #3b3b3b;
+  --accent: #4d54bd;
+  --accent-ink: #dfe0f3;
+  --accent-soft: rgba(77, 84, 189, 0.16);
+  --changed: #e8a63d;
+  --danger: #ff6a5e;
+  --warn: #e8a63d;
+  --ok: #35c48d;
+  --r-card: 14px;
+  --r-sheet: 18px;
+  --r-ctl: 9px;
+  --r-pill: 999px;
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
