@@ -7,11 +7,13 @@
 // (each palette's swatch below is its source hex list, first entries are bg/ink/accent).
 
 // Owner cap: at most 4 palettes in the picker (Paper default + 3 from maxibestof.one).
+// Each swatch is the palette's standardised 5-role colour set [bg, ink, accent, secondary, mid]
+// in conic order — every palette defines exactly these five roles (see gen-palettes derivation).
 export const PALETTES = [
-  { id: "paper", label: "Paper", swatch: ["#2a56c6", "#17181c", "#f2f1ec", "#0e7c57"] },
-  { id: "attio", label: "Attio", swatch: ["#007d53", "#1c1d1f", "#fafafb", "#006699"] },
-  { id: "handled", label: "Handled", swatch: ["#ff4b16", "#0c0a09", "#97daff", "#f5f5f4"] },
-  { id: "royal-copenhagen", label: "Royal Copenhagen", swatch: ["#000aa0", "#000000", "#f2f1f1"] },
+  { id: "paper", label: "Paper", swatch: ["#f2f1ec", "#17181c", "#2a56c6", "#0e7c57", "#606267"] },
+  { id: "attio", label: "Attio", swatch: ["#fafafb", "#1c1d1f", "#006699", "#007d53", "#717a88"] },
+  { id: "handled", label: "Handled", swatch: ["#f5f5f4", "#0c0a09", "#ff4b16", "#97daff", "#737373"] },
+  { id: "royal-copenhagen", label: "Royal Copenhagen", swatch: ["#f2f1f1", "#000000", "#000aa0", "#6d72c4", "#858585"] },
 ];
 // One theme (Paper) owns the palettes: a palette is a colour-scheme dimension inside the
 // theme (data-palette), exactly as the single-colour accent dimension worked before it.

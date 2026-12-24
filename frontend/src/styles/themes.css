@@ -8,7 +8,7 @@ html[data-theme="paper"][data-mode="light"] {
   color-scheme: light;
   --bg: #f2f1ec; --board: #fdfcf9; --surface: #fdfcf9; --surface-2: #f4f3ee;
   --surface-3: #e9e7df;
-  --ink: #17181c; --ink-2: #3f4247; --heading: var(--ink); --muted: #606267; --faint: #a3a49c;
+  --ink: #17181c; --ink-2: #3f4247; --muted: #606267; --faint: #a3a49c;
   --backdrop: rgba(20, 20, 24, .38);
   --line: #e3e1d8; --line-strong: #cdc9bc;
   --accent: #2a56c6; --accent-hi: #1e43a8; --accent-ink: #ffffff; --accent-soft: #e5ebfb;
@@ -41,7 +41,7 @@ html[data-theme="paper"][data-mode="dark"] {
   color-scheme: dark;
   --bg: #121215; --board: #1a1a1e; --surface: #1a1a1e; --surface-2: #212125;
   --surface-3: #2a2a30;
-  --ink: #f2f2ee; --ink-2: #c6c7c2; --heading: var(--ink); --muted: #8f918c; --faint: #5c5e5a;
+  --ink: #f2f2ee; --ink-2: #c6c7c2; --muted: #8f918c; --faint: #5c5e5a;
   --backdrop: rgba(6, 6, 9, .66);
   --line: #2b2b31; --line-strong: #3d3d45;
   --accent: #8aa8ff; --accent-hi: #aac1ff; --accent-ink: #07102a; --accent-soft: rgba(112, 148, 255, .16);
@@ -73,5 +73,5 @@ html[data-theme="paper"][data-mode="dark"] {
 /* (Single-colour accent colourways were replaced by whole-app palettes — see palettes.css.) */
 
 /* Paper chrome details that belong to the skin, not the components. */
-html[data-theme="paper"] .modal-title { font-family: var(--font-display); font-weight: 650; letter-spacing: -0.018em; color: var(--heading); }
+html[data-theme="paper"] .modal-title { font-family: var(--font-display); font-weight: 650; letter-spacing: -0.018em; }
 html[data-theme="paper"] kbd { font-family: var(--font-mono); }

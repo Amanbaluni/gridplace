@@ -108,6 +108,7 @@ p { color: var(--muted); }
 
 
 
+
 /* Generated palette subsets (hex-exact vs palettes.css; offline.css parity is gated). */
 
 html[data-theme="paper"][data-mode="light"][data-palette="attio"] {
@@ -120,9 +121,9 @@ html[data-theme="paper"][data-mode="light"][data-palette="attio"] {
   --muted: #696a6b;
   --line: #dfdfe1;
   --line-strong: #c5c5c6;
-  --accent: #007d53;
+  --accent: #006699;
   --accent-ink: #ffffff;
-  --accent-soft: #e1eeea;
+  --accent-soft: #e1ebf1;
   --changed: #9a5a06;
   --danger: #bf2b23;
   --warn: #8a5a08;
@@ -145,9 +146,9 @@ html[data-theme="paper"][data-mode="dark"][data-palette="attio"] {
   --muted: #9a9a9b;
   --line: #313234;
   --line-strong: #4d4d4f;
-  --accent: #4da487;
-  --accent-ink: #0e1e18;
-  --accent-soft: rgba(77, 164, 135, 0.16);
+  --accent: #4d94b8;
+  --accent-ink: #0e1b21;
+  --accent-soft: rgba(77, 148, 184, 0.16);
   --changed: #e8a63d;
   --danger: #ff6a5e;
   --warn: #e8a63d;
@@ -187,14 +188,14 @@ html[data-theme="paper"][data-mode="light"][data-palette="handled"] {
 
 html[data-theme="paper"][data-mode="dark"][data-palette="handled"] {
   color-scheme: dark;
-  --bg: #090807;
-  --board: #171515;
-  --surface: #171515;
-  --surface-2: #242322;
+  --bg: #181616;
+  --board: #252322;
+  --surface: #252322;
+  --surface-2: #31302f;
   --ink: #f8f8f7;
-  --muted: #8e8d8d;
-  --line: #262524;
-  --line-strong: #434141;
+  --muted: #9c9c9b;
+  --line: #333131;
+  --line-strong: #4d4c4c;
   --accent: #ff815c;
   --accent-ink: #2e1711;
   --accent-soft: rgba(255, 129, 92, 0.16);
@@ -237,14 +238,14 @@ html[data-theme="paper"][data-mode="light"][data-palette="royal-copenhagen"] {
 
 html[data-theme="paper"][data-mode="dark"][data-palette="royal-copenhagen"] {
   color-scheme: dark;
-  --bg: #000000;
-  --board: #0e0e0e;
-  --surface: #0e0e0e;
-  --surface-2: #1c1c1c;
+  --bg: #141414;
+  --board: #212121;
+  --surface: #212121;
+  --surface-2: #2e2e2e;
   --ink: #f5f5f5;
-  --muted: #898888;
-  --line: #1d1d1d;
-  --line-strong: #3b3b3b;
+  --muted: #999999;
+  --line: #2f2f2f;
+  --line-strong: #4a4a4a;
   --accent: #4d54bd;
   --accent-ink: #dfe0f3;
   --accent-soft: rgba(77, 84, 189, 0.16);

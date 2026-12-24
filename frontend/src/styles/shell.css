@@ -358,13 +358,13 @@ html.focus-mode .toast { bottom: calc(20px + env(safe-area-inset-bottom)); }
 .insp-badge.complete { background: var(--ok-soft); color: var(--ok-on-soft); } .insp-badge.complete .dot { background: var(--ok); }
 .insp-badge.changed { background: var(--changed-soft); color: var(--changed-on-soft); } .insp-badge.changed .dot { background: var(--changed); }
 .insp-updated { font-size: 11px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; flex: none; }
-.insp-name { font-weight: 650; font-size: 25px; letter-spacing: -0.032em; line-height: 1.12; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--heading); }
+.insp-name { font-weight: 650; font-size: 25px; letter-spacing: -0.032em; line-height: 1.12; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .insp-meta { margin-top: 6px; font-size: 12px; color: var(--muted); line-height: 1.4; font-variant-numeric: tabular-nums; }
 .meta-sep { color: var(--faint); margin: 0 2px; }
 .insp-section { flex: none; padding: 15px 0 0; background: transparent; border: 0; border-top: 1px solid var(--line); border-radius: 0; }
 .insp-section + .insp-section { margin-top: 15px; }
 .section-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
-.section-head h3 { font-size: 13px; font-weight: 650; color: var(--heading); letter-spacing: -0.012em; line-height: 1.2; text-wrap: balance; }
+.section-head h3 { font-size: 13px; font-weight: 650; color: var(--ink); letter-spacing: -0.012em; line-height: 1.2; text-wrap: balance; }
 .section-meta { font-size: 11.5px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .section-meta .dec-num { font-family: var(--font-mono); font-size: 11px; color: var(--ink-2); }
 .section-tools { display: flex; align-items: center; gap: 8px; }
@@ -490,7 +490,7 @@ html.focus-mode .toast { bottom: calc(20px + env(safe-area-inset-bottom)); }
 /* Clearer divide between the colours section above and the overview. */
 .overview-section { margin-top: 10px; padding-top: 20px; }
 .ov-hero { display: flex; align-items: baseline; gap: 12px; margin: 0; }
-.ov-progress-value { font-size: 34px; font-weight: 700; letter-spacing: -0.045em; line-height: 1; color: var(--heading); font-variant-numeric: tabular-nums; }
+.ov-progress-value { font-size: 34px; font-weight: 700; letter-spacing: -0.045em; line-height: 1; color: var(--ink); font-variant-numeric: tabular-nums; }
 .ov-progress-label { font-size: 12.5px; font-weight: 550; color: var(--ink-2); line-height: 1.2; }
 .ov-progress-meta { display: block; margin: 3px 0 9px; font-size: 11px; color: var(--muted); line-height: 1.3; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ov-progress-meta .dec-num { font-family: var(--font-mono); font-size: 10.5px; }

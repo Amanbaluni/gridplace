@@ -38,7 +38,7 @@
   color-scheme: light;
   --bg: #f2f1ec; --board: #fdfcf9; --surface: #fdfcf9; --surface-2: #f4f3ee;
   --surface-3: #e9e7df;
-  --ink: #17181c; --ink-2: #3f4247; --heading: var(--ink); --muted: #606267; --faint: #a3a49c;
+  --ink: #17181c; --ink-2: #3f4247; --muted: #606267; --faint: #a3a49c;
   --backdrop: rgba(20, 20, 24, .38);
   --line: #e3e1d8; --line-strong: #cdc9bc;
   --accent: #2a56c6; --accent-hi: #1e43a8; --accent-ink: #ffffff; --accent-soft: #e5ebfb;
