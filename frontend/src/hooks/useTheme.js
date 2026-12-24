@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { MODES, getSnapshot, loadPref, nextModeSetting, nextTheme, resolveMode, setPref, subscribe } from "../theme/themeStore.js";
+import { MODES, getSnapshot, loadPref, nextModeSetting, nextPalette, resolveMode, setPref, subscribe } from "../theme/themeStore.js";
 
 const DARK_QUERY = "(prefers-color-scheme: dark)";
 
@@ -16,6 +16,7 @@ function applyThemeToDocument(pref, systemDark) {
   const resolved = resolveMode(pref?.mode, systemDark);
   const root = document.documentElement;
   root.dataset.theme = pref?.theme ?? "paper";
+  root.dataset.palette = pref?.palette ?? "paper";
   root.dataset.mode = resolved;
   root.dataset.modeSetting = MODES.includes(pref?.mode) ? pref.mode : "auto";
   const meta = document.querySelector('meta[name="theme-color"]');
@@ -55,9 +56,10 @@ export function useTheme() {
     theme: pref.theme,
     modeSetting: pref.mode,
     resolvedMode: resolveMode(pref.mode, systemDark),
-    setTheme: (theme) => setPref({ theme }),
+    setPalette: (palette) => setPref({ palette }),
     setModeSetting: (mode) => setPref({ mode }),
-    cycleTheme: () => setPref({ theme: nextTheme(pref.theme) }),
+    palette: pref.palette,
+    cyclePalette: () => setPref({ palette: nextPalette(pref.palette) }),
     cycleMode: () => setPref({ mode: nextModeSetting(pref.mode) }),
   };
 }

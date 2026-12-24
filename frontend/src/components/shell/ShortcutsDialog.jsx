@@ -37,6 +37,7 @@ const SECTIONS = [
       ["P", "Toggle board toolbar"],
       ["Ctrl/Cmd+Z", "Undo"],
       ["Alt+L", "Cycle light / dark / auto"],
+      ["Alt+T", "Cycle palette"],
       ["?", "Open this list"],
     ],
   },

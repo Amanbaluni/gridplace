@@ -1,7 +1,7 @@
 import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
-import { THEMES, MODES, DEFAULT_PREF, parsePref, serializePref, resolveMode, nextModeSetting, nextTheme, getSnapshot, subscribe, setPref } from "../src/theme/themeStore.js";
+import { THEMES, MODES, PALETTES, DEFAULT_PREF, parsePref, serializePref, resolveMode, nextModeSetting, nextPalette, getSnapshot, subscribe, setPref } from "../src/theme/themeStore.js";
 
 // Phase P2 — the theme core: pref parsing/corrupt fallback, Auto resolution, and parity between
 // the JS store and themes.css (identical token sets in all THEMES.length*2 blocks, popover row
@@ -23,19 +23,21 @@ eq(parsePref(""), DEFAULT_PREF, "empty string -> defaults");
 eq(parsePref("not json {"), DEFAULT_PREF, "corrupt JSON -> defaults");
 eq(parsePref("42"), DEFAULT_PREF, "non-object JSON -> defaults");
 eq(parsePref("[1,2]"), DEFAULT_PREF, "array JSON -> defaults");
-eq(parsePref('{"v":1,"theme":"retro","mode":"dark"}'), { theme: "paper", mode: "dark" }, "valid stored pref parses (legacy retro migrates to paper)");
-eq(parsePref('{"theme":"retro"}'), { theme: "paper", mode: "auto" }, "partial: theme only keeps default mode");
-eq(parsePref('{"mode":"light"}'), { theme: "paper", mode: "light" }, "partial: mode only keeps default theme");
-eq(parsePref('{"theme":"neon","mode":"dark"}'), { theme: "paper", mode: "dark" }, "unknown theme falls back, valid mode kept");
-eq(parsePref('{"theme":"pixel","mode":"sepia"}'), { theme: "paper", mode: "auto" }, "legacy theme normalises to paper, unknown mode falls back");
+eq(parsePref('{"v":1,"theme":"retro","mode":"dark"}'), { theme: "paper", mode: "dark", palette: "paper" }, "valid stored pref parses (legacy retro migrates to paper)");
+eq(parsePref('{"theme":"retro"}'), { theme: "paper", mode: "auto", palette: "paper" }, "partial: theme only keeps default mode");
+eq(parsePref('{"mode":"light"}'), { theme: "paper", mode: "light", palette: "paper" }, "partial: mode only keeps default theme");
+eq(parsePref('{"theme":"neon","mode":"dark"}'), { theme: "paper", mode: "dark", palette: "paper" }, "unknown theme falls back, valid mode kept");
+eq(parsePref('{"theme":"pixel","mode":"sepia"}'), { theme: "paper", mode: "auto", palette: "paper" }, "legacy theme normalises to paper, unknown mode falls back");
 eq(parsePref('{"theme":"neon","mode":"sepia"}'), DEFAULT_PREF, "both unknown -> defaults");
-eq(parsePref({ theme: "swiss", mode: "light" }), { theme: "paper", mode: "light" }, "object input: legacy theme ids normalise to paper, mode kept");
-eq(parsePref('{"v":2,"theme":"paper","mode":"dark","accent":"ember"}'), { theme: "handled", mode: "dark" }, "v2 accent migrates to the closest palette");
-eq(parsePref('{"v":2,"theme":"paper","mode":"dark","accent":"neon"}'), { theme: "paper", mode: "dark" }, "unknown accent falls back to paper, valid fields kept");
-for (const theme of THEMES) for (const mode of MODES) {
-  eq(parsePref(serializePref({ theme, mode })), { theme, mode }, `roundtrip ${theme}/${mode}`);
+eq(parsePref({ theme: "swiss", mode: "light" }), { theme: "paper", mode: "light", palette: "paper" }, "object input: legacy theme ids normalise to paper, mode kept");
+eq(parsePref('{"v":2,"theme":"paper","mode":"dark","accent":"ember"}'), { theme: "paper", mode: "dark", palette: "handled" }, "v2 accent migrates to the closest palette");
+eq(parsePref('{"v":2,"theme":"paper","mode":"dark","accent":"neon"}'), { theme: "paper", mode: "dark", palette: "paper" }, "unknown accent falls back to paper palette, valid fields kept");
+eq(parsePref('{"v":3,"theme":"attio","mode":"light"}'), { theme: "paper", mode: "light", palette: "attio" }, "v3 theme-as-palette migrates to the palette dimension");
+eq(parsePref('{"v":4,"theme":"paper","mode":"dark","palette":"handled"}'), { theme: "paper", mode: "dark", palette: "handled" }, "v4 pref parses");
+for (const theme of THEMES) for (const mode of MODES) for (const { id: palette } of PALETTES) {
+  eq(parsePref(serializePref({ theme, mode, palette })), { theme, mode, palette }, `roundtrip ${theme}/${palette}/${mode}`);
 }
-eq(JSON.parse(serializePref({ theme: "paper", mode: "dark" })).v, 3, "serialized pref carries v:3");
+eq(JSON.parse(serializePref({ theme: "paper", mode: "dark", palette: "attio" })).v, 4, "serialized pref carries v:4");
 
 // ---- resolveMode: every setting x system scheme
 eq(resolveMode("auto", false), "light", "auto + light OS -> light");
@@ -45,9 +47,9 @@ eq(resolveMode("light", true), "light", "light + dark OS -> light (forced)");
 eq(resolveMode("dark", false), "dark", "dark + light OS -> dark (forced)");
 eq(resolveMode("dark", true), "dark", "dark + dark OS -> dark");
 eq(resolveMode("bogus", true), "dark", "unknown setting follows the device");
-eq(nextTheme("paper"), THEMES[1], "palette registry: nextTheme cycles to the next palette");
-eq(nextTheme("retro"), "paper", "legacy theme id cycles to paper");
-eq(nextTheme("bogus"), "paper", "unknown theme cycles to the first (only) theme");
+eq(nextPalette("paper"), "attio", "palette registry: nextPalette cycles to the next palette");
+eq(nextPalette("royal-copenhagen"), "paper", "palette cycle wraps to the first palette");
+eq(nextPalette("bogus"), "paper", "unknown palette cycles to the first palette");
 eq(nextModeSetting("auto"), "light", "Alt+L cycles auto -> light");
 eq(nextModeSetting("light"), "dark", "Alt+L cycles light -> dark");
 eq(nextModeSetting("dark"), "auto", "Alt+L cycles dark -> auto");
@@ -77,17 +79,21 @@ for (const match of css.matchAll(/html\[data-theme="(\w[\w-]*)"\]\[data-mode="(\
   for (const decl of match[3].matchAll(/(--[\w-]+):\s*([^;]+);/g)) vars[decl[1]] = decl[2].trim();
   blocks.set(`${match[1]}/${match[2]}`, vars);
 }
-// Palettes beyond Paper live in palettes.css (generated whole-app token sets with the
-// identical var set); merge them in before every parity/offline/contrast check below.
+// Palettes are a dimension INSIDE the Paper theme: palettes.css blocks select
+// html[data-theme="paper"][data-mode][data-palette="<id>"] with the identical var set;
+// merge them in (keyed paper/<palette>/<mode>) before every parity/offline/contrast check.
 {
   const palettesCss = readFileSync(join(root, "src/styles/palettes.css"), "utf8");
-  for (const match of palettesCss.matchAll(/html\[data-theme="(\w[\w-]*)"\]\[data-mode="(\w+)"\] \{([\s\S]*?)\n\}/g)) {
+  for (const match of palettesCss.matchAll(/html\[data-theme="paper"\]\[data-mode="(\w+)"\]\[data-palette="([\w-]+)"\] \{([\s\S]*?)\n\}/g)) {
     const vars = {};
     for (const decl of match[3].matchAll(/(--[\w-]+):\s*([^;]+);/g)) vars[decl[1]] = decl[2].trim();
-    blocks.set(`${match[1]}/${match[2]}`, vars);
+    blocks.set(`paper/${match[2]}/${match[1]}`, vars);
   }
 }
-eq([...blocks.keys()].sort(), THEMES.flatMap((t) => [`${t}/dark`, `${t}/light`]).sort(), `themes.css + palettes.css define all ${THEMES.length * 2} theme/mode blocks (${THEMES.length} palettes)`);
+eq([...blocks.keys()].sort(), [
+  ...THEMES.flatMap((t) => [`${t}/dark`, `${t}/light`]),
+  ...PALETTES.filter((p) => p.id !== "paper").flatMap((p) => [`paper/${p.id}/dark`, `paper/${p.id}/light`]),
+].sort(), `themes.css + palettes.css define all theme/mode/palette blocks (${THEMES.length} theme x ${PALETTES.length} palettes x 2 modes)`);
 const varNames = (key) => Object.keys(blocks.get(key) ?? {}).sort().join(",");
 for (const key of blocks.keys()) ok(varNames(key) === varNames("paper/light"), `${key} defines the identical var set as paper/light`);
 
@@ -112,7 +118,12 @@ for (const match of offlineCss.matchAll(/html\[data-theme="(\w[\w-]*)"\]\[data-m
   for (const decl of match[3].matchAll(/(--[\w-]+):\s*([^;]+);/g)) vars[decl[1]] = decl[2].trim();
   offlineBlocks.set(`${match[1]}/${match[2]}`, vars);
 }
-eq([...offlineBlocks.keys()].sort(), [...blocks.keys()].sort(), `offline.css defines all ${THEMES.length * 2} theme/mode blocks (${THEMES.length} themes)`);
+for (const match of offlineCss.matchAll(/html\[data-theme="paper"\]\[data-mode="(\w+)"\]\[data-palette="([\w-]+)"\] \{([\s\S]*?)\n\}/g)) {
+  const vars = {};
+  for (const decl of match[3].matchAll(/(--[\w-]+):\s*([^;]+);/g)) vars[decl[1]] = decl[2].trim();
+  offlineBlocks.set(`paper/${match[2]}/${match[1]}`, vars);
+}
+eq([...offlineBlocks.keys()].sort(), [...blocks.keys()].sort(), `offline.css defines all theme/mode/palette blocks (${THEMES.length} theme x ${PALETTES.length} palettes x 2 modes)`);
 // Explicit paper offline parity (the loop below checks every offline var against themes.css):
 for (const mode of ["light", "dark"]) {
   const offlinePaper = offlineBlocks.get(`paper/${mode}`);
@@ -135,8 +146,8 @@ ok(themeInitJs.includes("src/theme/themeStore.js"), "theme-init.js header names 
 const swJs = readFileSync(join(root, "public/sw.js"), "utf8");
 ok(swJs.includes('"/theme-init.js"'), "sw.js SHELL includes /theme-init.js");
 ok(swJs.includes('"/apple-touch-icon.png"'), "sw.js SHELL includes /apple-touch-icon.png");
-ok(swJs.includes("gridplace-v12"), "sw.js cache bumped to gridplace-v12 (offline.css gained palette subsets)");
-ok(!swJs.includes("gridplace-v11"), "sw.js no longer uses gridplace-v11");
+ok(swJs.includes("gridplace-v13"), "sw.js cache bumped to gridplace-v13 (offline.css palette selectors changed)");
+ok(!swJs.includes("gridplace-v12"), "sw.js no longer uses gridplace-v12");
 ok(!swJs.includes("gridplace-v9"), "sw.js no longer uses gridplace-v9");
 ok(swJs.includes('"/fonts/inter-var.woff2"'), "sw.js SHELL includes the self-hosted Inter font");
 ok(swJs.includes('"/fonts/jetbrains-mono-400.woff2"'), "sw.js SHELL includes the self-hosted JetBrains Mono font");

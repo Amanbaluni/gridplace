@@ -16,7 +16,7 @@ const MODES = [
   { id: "dark", label: "Dark", Icon: Moon },
 ];
 
-export default function AppearanceCard({ open, onClose, onCloseQuiet, anchorRef, modeSetting, onModeChange, theme, onThemeChange }) {
+export default function AppearanceCard({ open, onClose, onCloseQuiet, anchorRef, modeSetting, onModeChange, palette, onPaletteChange }) {
   const cardRef = useRef(null);
   const modeRefs = useRef([]);
   const paletteRefs = useRef([]);
@@ -102,7 +102,7 @@ export default function AppearanceCard({ open, onClose, onCloseQuiet, anchorRef,
     if (next === null) return;
     e.preventDefault();
     items[next]?.focus();
-    onThemeChange(PALETTES[next].id);
+    onPaletteChange(PALETTES[next].id);
   };
 
   return (
@@ -142,17 +142,20 @@ export default function AppearanceCard({ open, onClose, onCloseQuiet, anchorRef,
               key={p.id}
               ref={(el) => {
                 paletteRefs.current[i] = el;
-                if (el) el.style.setProperty("background", `linear-gradient(90deg, ${p.swatch.join(", ")})`);
+                if (el) {
+                  const n = p.swatch.length;
+                  el.style.setProperty("background", `conic-gradient(${p.swatch.map((c, j) => `${c} ${(j / n).toFixed(3)}turn ${((j + 1) / n).toFixed(3)}turn`).join(", ")})`);
+                }
               }}
               type="button"
               className="palette-swatch"
               role="radio"
-              tabIndex={theme === p.id ? 0 : -1}
-              aria-checked={theme === p.id}
+              tabIndex={palette === p.id ? 0 : -1}
+              aria-checked={palette === p.id}
               aria-label={`${p.label} palette`}
               title={p.label}
               data-testid={`palette-${p.id}`}
-              onClick={() => onThemeChange(p.id)}
+              onClick={() => onPaletteChange(p.id)}
             />
           ))}
         </div>

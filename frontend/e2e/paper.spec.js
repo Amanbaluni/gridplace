@@ -37,18 +37,21 @@ test("the Appearance card lists palettes and picks persist across reload", async
 
   await page.getByRole("radio", { name: "Dark" }).click();
   await page.getByTestId("palette-attio").click();
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "attio");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "paper");
+  await expect(page.locator("html")).toHaveAttribute("data-palette", "attio");
   await expect(page.locator("html")).toHaveAttribute("data-mode", "dark");
   expect(await page.evaluate(() => document.documentElement.dataset.accent), "no data-accent remains").toBeUndefined();
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("gridplace-theme")));
-  expect(stored.v, "pref is v3").toBe(3);
-  expect(stored.theme, "the palette choice is saved on this device").toBe("attio");
+  expect(stored.v, "pref is v4").toBe(4);
+  expect(stored.theme, "the theme stays paper").toBe("paper");
+  expect(stored.palette, "the palette choice is saved on this device").toBe("attio");
   expect(stored.mode, "the mode choice is saved on this device").toBe("dark");
   expect(stored.accent, "no single-colour accent field anymore").toBeUndefined();
 
   await page.reload();
   await expect(page.locator(".art-tile")).toHaveCount(FIXTURE.arts.length);
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "attio");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "paper");
+  await expect(page.locator("html")).toHaveAttribute("data-palette", "attio");
   await expect(page.locator("html")).toHaveAttribute("data-mode", "dark");
   expect(errors).toEqual([]);
 });

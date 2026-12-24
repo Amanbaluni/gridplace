@@ -3,7 +3,7 @@
    from the palette's source hexes with WCAG-adjusted accent/muted steps (see gen notes
    in problems.md). Paper (themes.css) remains the default palette. */
 
-html[data-theme="attio"][data-mode="light"] {
+html[data-theme="paper"][data-mode="light"][data-palette="attio"] {
   color-scheme: light;
   --bg: #fafafb;
   --board: #fefefe;
@@ -12,6 +12,7 @@ html[data-theme="attio"][data-mode="light"] {
   --surface-3: #dfdfe1;
   --ink: #1c1d1f;
   --ink-2: #5a5b5d;
+  --heading: #006744;
   --muted: #696a6b;
   --faint: #b3b3b5;
   --backdrop: rgba(20, 20, 24, .38);
@@ -71,7 +72,7 @@ html[data-theme="attio"][data-mode="light"] {
   --dur-4: 500ms;
 }
 
-html[data-theme="attio"][data-mode="dark"] {
+html[data-theme="paper"][data-mode="dark"][data-palette="attio"] {
   color-scheme: dark;
   --bg: #161718;
   --board: #232325;
@@ -80,6 +81,7 @@ html[data-theme="attio"][data-mode="dark"] {
   --surface-3: #3d3e3f;
   --ink: #fbfbfc;
   --ink-2: #cdcece;
+  --heading: #65b197;
   --muted: #9a9a9b;
   --faint: #5f6061;
   --backdrop: rgba(6, 6, 9, .66);
@@ -139,7 +141,7 @@ html[data-theme="attio"][data-mode="dark"] {
   --dur-4: 500ms;
 }
 
-html[data-theme="handled"][data-mode="light"] {
+html[data-theme="paper"][data-mode="light"][data-palette="handled"] {
   color-scheme: light;
   --bg: #f5f5f4;
   --board: #fcfcfc;
@@ -148,6 +150,7 @@ html[data-theme="handled"][data-mode="light"] {
   --surface-3: #d9d9d8;
   --ink: #0c0a09;
   --ink-2: #4d4c4b;
+  --heading: #d13e12;
   --muted: #676665;
   --faint: #aaaaa9;
   --backdrop: rgba(20, 20, 24, .38);
@@ -207,7 +210,7 @@ html[data-theme="handled"][data-mode="light"] {
   --dur-4: 500ms;
 }
 
-html[data-theme="handled"][data-mode="dark"] {
+html[data-theme="paper"][data-mode="dark"][data-palette="handled"] {
   color-scheme: dark;
   --bg: #090807;
   --board: #171515;
@@ -216,6 +219,7 @@ html[data-theme="handled"][data-mode="dark"] {
   --surface-3: #333231;
   --ink: #f8f8f7;
   --ink-2: #c8c8c7;
+  --heading: #ff9373;
   --muted: #8e8d8d;
   --faint: #565554;
   --backdrop: rgba(6, 6, 9, .66);
@@ -275,7 +279,7 @@ html[data-theme="handled"][data-mode="dark"] {
   --dur-4: 500ms;
 }
 
-html[data-theme="royal-copenhagen"][data-mode="light"] {
+html[data-theme="paper"][data-mode="light"][data-palette="royal-copenhagen"] {
   color-scheme: light;
   --bg: #f2f1f1;
   --board: #fbfbfb;
@@ -284,6 +288,7 @@ html[data-theme="royal-copenhagen"][data-mode="light"] {
   --surface-3: #d5d4d4;
   --ink: #000000;
   --ink-2: #444343;
+  --heading: #000883;
   --muted: #636262;
   --faint: #a5a4a4;
   --backdrop: rgba(20, 20, 24, .38);
@@ -343,7 +348,7 @@ html[data-theme="royal-copenhagen"][data-mode="light"] {
   --dur-4: 500ms;
 }
 
-html[data-theme="royal-copenhagen"][data-mode="dark"] {
+html[data-theme="paper"][data-mode="dark"][data-palette="royal-copenhagen"] {
   color-scheme: dark;
   --bg: #000000;
   --board: #0e0e0e;
@@ -352,6 +357,7 @@ html[data-theme="royal-copenhagen"][data-mode="dark"] {
   --surface-3: #2b2b2b;
   --ink: #f5f5f5;
   --ink-2: #c4c4c4;
+  --heading: #656cc6;
   --muted: #898888;
   --faint: #4e4e4e;
   --backdrop: rgba(6, 6, 9, .66);

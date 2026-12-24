@@ -166,7 +166,7 @@ export default function BoardPage() {
   const [ctxMenu, setCtxMenu] = useState(null);                // art context menu { id, x, y }
   const [dropActive, setDropActive] = useState(false);         // window-level file drag overlay
   const [droppedFiles, setDroppedFiles] = useState(null);      // files dropped/pasted anywhere -> Upload dialog
-  const { modeSetting, setModeSetting, cycleMode, theme, setTheme } = useTheme();
+  const { modeSetting, setModeSetting, cycleMode, palette, setPalette, cyclePalette } = useTheme();
   const [isShowingChanges, setIsShowingChanges] = useState(false);
   // Arts whose pixels changed since their last stats check, from the scheduler's
   // Worker ETag polls (the blend tracker cannot report this — tainted canvases).
@@ -626,20 +626,21 @@ export default function BoardPage() {
   //   N add art   M next arrangement   1-4 pick one   T tidy   C recent changes   L my arts   Ctrl+Z undo
   const keys = useLatest({
     toggleChanges, chooseMode, nextMode, mode, tidy, undoLast, firstToolUse, asked, toggleWindowFocus,
-    cycleMode, togglePanelOnly, fitBoard,
+    cycleMode, cyclePalette, togglePanelOnly, fitBoard,
   });
   useEffect(() => {
     const onKey = (e) => {
       if (!e.key) return;   // some autofill events have no key
       const k = keys.current;
-      // Alt+L fast-cycles light/dark/auto (single retro theme; Alt+T is gone).
+      // Alt+L fast-cycles light/dark/auto; Alt+T fast-cycles the palette.
       // Never while typing or under a modal — the guards the other shortcuts obey.
       if (e.altKey && !e.ctrlKey && !e.metaKey && !e.repeat && !k.asked
-        && e.key.toLowerCase() === "l"
+        && (e.key.toLowerCase() === "l" || e.key.toLowerCase() === "t")
         && !e.target.closest?.("input, textarea, select, [contenteditable]")
         && !document.querySelector(".modal-backdrop")) {
         e.preventDefault();
-        k.cycleMode();
+        if (e.key.toLowerCase() === "l") k.cycleMode();
+        else k.cyclePalette();
         return;
       }
       // Ctrl/Cmd+K opens the command palette; ? opens the shortcuts dialog.
@@ -714,7 +715,7 @@ export default function BoardPage() {
     { id: "mode-light", label: "Use light appearance", group: "Appearance & data", icon: Sun, isOn: modeSetting === "light", run: () => setModeSetting("light") },
     { id: "mode-auto", label: "Use auto appearance", group: "Appearance & data", icon: Monitor, isOn: modeSetting === "auto", run: () => setModeSetting("auto") },
     { id: "mode-dark", label: "Use dark appearance", group: "Appearance & data", icon: Moon, isOn: modeSetting === "dark", run: () => setModeSetting("dark") },
-    ...PALETTES.map((p) => ({ id: `palette-${p.id}`, label: `Palette · ${p.label}`, group: "Appearance & data", icon: Palette, isOn: theme === p.id, run: () => setTheme(p.id) })),
+    ...PALETTES.map((p) => ({ id: `palette-${p.id}`, label: `Palette · ${p.label}`, group: "Appearance & data", icon: Palette, isOn: palette === p.id, run: () => setPalette(p.id) })),
     { id: "export", label: "Export board", group: "Appearance & data", icon: FolderOpen, run: () => { firstToolUse(); void exportBackup(); } },
     { id: "import", label: "Import backup", group: "Appearance & data", icon: FolderOpen, run: () => { firstToolUse(); setIsDataOpen(true); } },
     { id: "focus", label: "Expand board to window", group: "View", shortcut: "F", icon: Minimize2, isOn: windowFocus, run: toggleWindowFocus },
@@ -762,8 +763,8 @@ export default function BoardPage() {
           storage={storageSummary}
           modeSetting={modeSetting}
           onModeChange={setModeSetting}
-          theme={theme}
-          onThemeChange={setTheme}
+          palette={palette}
+          onPaletteChange={setPalette}
           onSearch={() => setPaletteOpen(true)}
           onToggleArts={() => { closeMobileDrawer(); setIsPanelOpen((open) => !open); }}
           onToggleCompare={toggleChanges}

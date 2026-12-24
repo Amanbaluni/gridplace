@@ -13,9 +13,11 @@ export const PALETTES = [
   { id: "handled", label: "Handled", swatch: ["#ff4b16", "#0c0a09", "#97daff", "#f5f5f4"] },
   { id: "royal-copenhagen", label: "Royal Copenhagen", swatch: ["#000aa0", "#000000", "#f2f1f1"] },
 ];
-export const THEMES = PALETTES.map((p) => p.id);
+// One theme (Paper) owns the palettes: a palette is a colour-scheme dimension inside the
+// theme (data-palette), exactly as the single-colour accent dimension worked before it.
+export const THEMES = ["paper"];
 export const MODES = ["auto", "light", "dark"];
-export const DEFAULT_PREF = { theme: "paper", mode: "auto" };
+export const DEFAULT_PREF = { theme: "paper", mode: "auto", palette: "paper" };
 const THEME_STORAGE_KEY = "gridplace-theme";
 
 // v2 single-colour accents migrate to the palette whose accent hue is closest.
@@ -30,24 +32,27 @@ export function parsePref(raw) {
     try { value = JSON.parse(raw); } catch { value = null; }
   }
   if (!value || typeof value !== "object" || Array.isArray(value)) return { ...DEFAULT_PREF };
-  // v2 prefs always carry theme:"paper" plus the user's accent choice, so a legacy accent
-  // on the paper theme migrates to its palette; a non-paper palette id (v3) always wins.
-  let theme = null;
-  if (LEGACY_ACCENT_THEMES[value.accent] && (value.theme === "paper" || !THEMES.includes(value.theme))) {
-    theme = LEGACY_ACCENT_THEMES[value.accent];
-  } else if (THEMES.includes(value.theme)) {
-    theme = value.theme;
-  }
+  // Palette resolution across pref generations:
+  // - v4: `palette` field wins when valid.
+  // - v3: the palette was stored in `theme` (palettes were themes then) — a non-paper
+  //   theme value names the palette; the theme itself is always "paper" now.
+  // - v2: `theme:"paper"` + legacy single-colour `accent` migrates to its closest palette.
+  let palette = null;
+  if (PALETTES.some((p) => p.id === value.palette)) palette = value.palette;
+  else if (LEGACY_ACCENT_THEMES[value.accent] && (value.theme === "paper" || !THEMES.includes(value.theme))) palette = LEGACY_ACCENT_THEMES[value.accent];
+  else if (PALETTES.some((p) => p.id === value.theme)) palette = value.theme;
   return {
-    theme: theme ?? DEFAULT_PREF.theme,
+    theme: "paper",
     mode: MODES.includes(value.mode) ? value.mode : DEFAULT_PREF.mode,
+    palette: palette ?? DEFAULT_PREF.palette,
   };
 }
 
 // Fast-cycle helpers for the Alt+T / Alt+L shortcuts (pure, tested).
-export function nextTheme(theme) {
-  const i = THEMES.indexOf(theme);
-  return THEMES[(i + 1) % THEMES.length];
+export function nextPalette(palette) {
+  const ids = PALETTES.map((p) => p.id);
+  const i = ids.indexOf(palette);
+  return ids[(i + 1) % ids.length];
 }
 
 export function nextModeSetting(mode) {
@@ -57,7 +62,7 @@ export function nextModeSetting(mode) {
 
 export function serializePref(pref) {
   const valid = parsePref(pref && typeof pref === "object" ? pref : null);
-  return JSON.stringify({ v: 3, theme: valid.theme, mode: valid.mode });
+  return JSON.stringify({ v: 4, theme: valid.theme, mode: valid.mode, palette: valid.palette });
 }
 
 // The only place "auto" means anything: resolve a setting against the device's scheme.
@@ -106,7 +111,7 @@ export function subscribe(listener) {
 export function setPref(partial) {
   const current = ensureSnapshot();
   const next = parsePref({ ...current, ...(partial ?? {}) });
-  if (next.theme === current.theme && next.mode === current.mode) return current;
+  if (next.theme === current.theme && next.mode === current.mode && next.palette === current.palette) return current;
   snapshot = next;
   savePref(next);
   for (const listener of [...listeners]) {

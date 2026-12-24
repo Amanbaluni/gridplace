@@ -8,7 +8,7 @@
 //
 // Install is best effort per file: one unreachable icon or asset must not stop the worker from
 // installing, or a flaky network would leave the app with no offline support at all.
-const CACHE = "gridplace-v12";
+const CACHE = "gridplace-v13";
 const SHELL = [
   "/", "/offline.html", "/offline.css", "/theme-init.js", "/manifest.webmanifest", "/favicon.svg",
   "/apple-touch-icon.png", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png",
