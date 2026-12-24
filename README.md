@@ -34,12 +34,7 @@ Statistics / Delete.
 Free arrangement: drag an art to move it, drag any corner to resize. Export and import live under
 **Restore/backup** in the sidebar; backups are JSON (`gridplace-board` v1).
 
-## Themes
 
-One theme: **Paper**, in light and dark versions with four accent colours
-(cobalt, ember, moss, plum). Switch light/dark/auto and accent from
-**Appearance** in the sidebar, or press `Alt+L` to cycle the mode
-instantly. An older saved theme choice simply becomes Paper.
 
 ## Limits and saved data
 
@@ -51,5 +46,5 @@ instantly. An older saved theme choice simply becomes Paper.
 
 ## Gridplace
 
-Deployed 
+- https://gridplace.pages.dev/
 
