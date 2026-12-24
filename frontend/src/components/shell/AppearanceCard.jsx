@@ -193,7 +193,7 @@ export default function AppearanceCard({ open, onClose, onCloseQuiet, anchorRef,
           ))}
         </div>
       </div>
-      <p className="appearance-note">{theme === "mk1300" ? "Palettes from the MK1300v2 configurator" : "Whole-app palettes from maxibestof.one"}</p>
+      <p className="appearance-note">{theme === "retri-crt" ? "Palettes from the MK1300v2 configurator" : "Whole-app palettes from maxibestof.one"}</p>
     </div>
   );
 }

@@ -262,9 +262,9 @@ html[data-theme="paper"][data-mode="dark"][data-palette="royal-copenhagen"] {
   --font-display: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
-/* Generated MK1300 palette subsets (hex-exact vs mk1300.css). */
+/* Generated Retri CRT palette subsets (hex-exact vs retri-crt.css). */
 
-html[data-theme="mk1300"][data-mode="light"][data-palette="mk-cyberpunk"] {
+html[data-theme="retri-crt"][data-mode="light"][data-palette="crt-cyberpunk"] {
   color-scheme: light;
   --bg: #f9f4ff;
   --board: #fdfcff;
@@ -289,7 +289,7 @@ html[data-theme="mk1300"][data-mode="light"][data-palette="mk-cyberpunk"] {
   --font-display: "Press Start 2P", monospace;
 }
 
-html[data-theme="mk1300"][data-mode="dark"][data-palette="mk-cyberpunk"] {
+html[data-theme="retri-crt"][data-mode="dark"][data-palette="crt-cyberpunk"] {
   color-scheme: dark;
   --bg: #151320;
   --board: #0e0820;
@@ -314,7 +314,7 @@ html[data-theme="mk1300"][data-mode="dark"][data-palette="mk-cyberpunk"] {
   --font-display: "Press Start 2P", monospace;
 }
 
-html[data-theme="mk1300"][data-mode="light"][data-palette="mk-matrix"] {
+html[data-theme="retri-crt"][data-mode="light"][data-palette="crt-matrix"] {
   color-scheme: light;
   --bg: #b8ffca;
   --board: #eaffef;
@@ -339,7 +339,7 @@ html[data-theme="mk1300"][data-mode="light"][data-palette="mk-matrix"] {
   --font-display: "Press Start 2P", monospace;
 }
 
-html[data-theme="mk1300"][data-mode="dark"][data-palette="mk-matrix"] {
+html[data-theme="retri-crt"][data-mode="dark"][data-palette="crt-matrix"] {
   color-scheme: dark;
   --bg: #0f140f;
   --board: #000d00;
@@ -364,7 +364,7 @@ html[data-theme="mk1300"][data-mode="dark"][data-palette="mk-matrix"] {
   --font-display: "Press Start 2P", monospace;
 }
 
-html[data-theme="mk1300"][data-mode="light"][data-palette="mk-synthwave"] {
+html[data-theme="retri-crt"][data-mode="light"][data-palette="crt-synthwave"] {
   color-scheme: light;
   --bg: #feeeff;
   --board: #fffaff;
@@ -389,7 +389,7 @@ html[data-theme="mk1300"][data-mode="light"][data-palette="mk-synthwave"] {
   --font-display: "Press Start 2P", monospace;
 }
 
-html[data-theme="mk1300"][data-mode="dark"][data-palette="mk-synthwave"] {
+html[data-theme="retri-crt"][data-mode="dark"][data-palette="crt-synthwave"] {
   color-scheme: dark;
   --bg: #2b0b3d;
   --board: #1a062d;
@@ -414,7 +414,7 @@ html[data-theme="mk1300"][data-mode="dark"][data-palette="mk-synthwave"] {
   --font-display: "Press Start 2P", monospace;
 }
 
-html[data-theme="mk1300"][data-mode="light"][data-palette="mk-solar"] {
+html[data-theme="retri-crt"][data-mode="light"][data-palette="crt-solar"] {
   color-scheme: light;
   --bg: #fffcf0;
   --board: #ebe4cf;
@@ -439,7 +439,7 @@ html[data-theme="mk1300"][data-mode="light"][data-palette="mk-solar"] {
   --font-display: "Press Start 2P", monospace;
 }
 
-html[data-theme="mk1300"][data-mode="dark"][data-palette="mk-solar"] {
+html[data-theme="retri-crt"][data-mode="dark"][data-palette="crt-solar"] {
   color-scheme: dark;
   --bg: #2b1a10;
   --board: #3d2417;

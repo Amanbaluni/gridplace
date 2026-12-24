@@ -2,10 +2,10 @@
 // Pure helpers (parsePref/resolveMode) are Node-testable like board/model/memory.js;
 // the storage + subscription core mirrors the save-state store in services/persistence.js.
 //
-// Structure: THEME (paper | mk1300) × MODE (light/dark/auto) × PALETTE (colour scheme
+// Structure: THEME (paper | retri-crt) × MODE (light/dark/auto) × PALETTE (colour scheme
 // inside the theme — palettes are not themes; every theme carries its own palette set).
 // Paper's palettes are generated into styles/palettes.css from maxibestof.one source
-// hexes; MK1300's live in styles/mk1300.css from the MK1300v2 site's own themes.
+// hexes; Retri CRT's live in styles/retri-crt.css from the MK1300v2 site's own themes.
 // Each palette's swatch is its standardised 4-role set [bg, ink, accent, secondary].
 
 // Owner cap: at most 4 palettes in the picker (Paper default + 3 from maxibestof.one).
@@ -16,13 +16,13 @@ export const PALETTES = [
   { id: "attio", label: "Attio", theme: "paper", swatch: ["#fafafb", "#1c1d1f", "#006699", "#007d53"] },
   { id: "handled", label: "Handled", theme: "paper", swatch: ["#f5f5f4", "#0c0a09", "#ff4b16", "#97daff"] },
   { id: "royal-copenhagen", label: "Royal Copenhagen", theme: "paper", swatch: ["#f2f1f1", "#000000", "#000aa0", "#6d72c4"] },
-  { id: "mk-cyberpunk", label: "Cyberpunk", theme: "mk1300", swatch: ["#060412", "#e8d8ff", "#ff2d78", "#00f5ff"] },
-  { id: "mk-matrix", label: "Matrix", theme: "mk1300", swatch: ["#000500", "#00ff41", "#00ff41", "#008f11"] },
-  { id: "mk-synthwave", label: "Synthwave", theme: "mk1300", swatch: ["#2b0b3d", "#fbc1ff", "#ff00ff", "#00ffff"] },
-  { id: "mk-solar", label: "Solar", theme: "mk1300", swatch: ["#fffcf0", "#4e342e", "#ff6f00", "#ffab40"] },
+  { id: "crt-cyberpunk", label: "Cyberpunk", theme: "retri-crt", swatch: ["#060412", "#e8d8ff", "#ff2d78", "#00f5ff"] },
+  { id: "crt-matrix", label: "Matrix", theme: "retri-crt", swatch: ["#000500", "#00ff41", "#00ff41", "#008f11"] },
+  { id: "crt-synthwave", label: "Synthwave", theme: "retri-crt", swatch: ["#2b0b3d", "#fbc1ff", "#ff00ff", "#00ffff"] },
+  { id: "crt-solar", label: "Solar", theme: "retri-crt", swatch: ["#fffcf0", "#4e342e", "#ff6f00", "#ffab40"] },
 ];
-export const THEMES = ["paper", "mk1300"];
-export const THEME_LABELS = { paper: "Paper", mk1300: "MK1300" };
+export const THEMES = ["paper", "retri-crt"];
+export const THEME_LABELS = { paper: "Paper", "retri-crt": "Retri CRT" };
 export function defaultPaletteFor(theme) {
   return PALETTES.find((p) => p.theme === theme)?.id ?? "paper";
 }
@@ -32,6 +32,14 @@ const THEME_STORAGE_KEY = "gridplace-theme";
 
 // v2 single-colour accents migrate to the palette whose accent hue is closest.
 const LEGACY_ACCENT_THEMES = { cobalt: "paper", ember: "handled", moss: "attio", plum: "royal-copenhagen" };
+
+// The CRT theme was first shipped as "mk1300" with mk-* palettes; stored prefs
+// under those ids migrate to the retri-crt ids.
+const LEGACY_THEME_IDS = { mk1300: "retri-crt" };
+const LEGACY_PALETTE_IDS = {
+  "mk-cyberpunk": "crt-cyberpunk", "mk-matrix": "crt-matrix",
+  "mk-synthwave": "crt-synthwave", "mk-solar": "crt-solar",
+};
 
 // Validates a stored preference field by field: an unknown theme falls back to the default
 // theme without discarding a valid mode, and vice versa. Accepts the stored JSON text, an
@@ -49,11 +57,13 @@ export function parsePref(raw) {
   //   theme value names the palette, and the palette's own theme becomes the theme.
   // - v2: `theme:"paper"` + legacy single-colour `accent` migrates to its closest palette.
   const byId = (id) => PALETTES.find((p) => p.id === id);
-  let theme = THEMES.includes(value.theme) ? value.theme : null;
+  const storedTheme = LEGACY_THEME_IDS[value.theme] ?? value.theme;
+  const storedPalette = LEGACY_PALETTE_IDS[value.palette] ?? value.palette;
+  let theme = THEMES.includes(storedTheme) ? storedTheme : null;
   let palette = null;
-  if (byId(value.palette) && (!theme || byId(value.palette).theme === theme)) palette = value.palette;
+  if (byId(storedPalette) && (!theme || byId(storedPalette).theme === theme)) palette = storedPalette;
   else if (LEGACY_ACCENT_THEMES[value.accent] && (!theme || theme === "paper")) palette = LEGACY_ACCENT_THEMES[value.accent];
-  else if (byId(value.theme)) palette = value.theme;
+  else if (byId(storedTheme)) palette = storedTheme;
   if (!theme) theme = palette ? byId(palette).theme : DEFAULT_PREF.theme;
   if (!palette || byId(palette).theme !== theme) palette = defaultPaletteFor(theme);
   return {

@@ -50,8 +50,9 @@ eq(resolveMode("bogus", true), "dark", "unknown setting follows the device");
 eq(nextPalette("paper", "paper"), "attio", "palette registry: nextPalette cycles within the theme");
 eq(nextPalette("royal-copenhagen", "paper"), "paper", "palette cycle wraps within the theme");
 eq(nextPalette("bogus", "paper"), "paper", "unknown palette cycles to the theme's first palette");
-eq(nextPalette("mk-cyberpunk", "mk1300"), "mk-matrix", "mk1300 palettes cycle within mk1300");
-eq(nextPalette("mk-solar", "mk1300"), "mk-cyberpunk", "mk1300 palette cycle wraps within mk1300");
+eq(nextPalette("crt-cyberpunk", "retri-crt"), "crt-matrix", "retri-crt palettes cycle within retri-crt");
+eq(nextPalette("crt-solar", "retri-crt"), "crt-cyberpunk", "retri-crt palette cycle wraps within retri-crt");
+eq(parsePref({ theme: "mk1300", mode: "dark", palette: "mk-matrix" }), { theme: "retri-crt", mode: "dark", palette: "crt-matrix" }, "legacy mk1300 ids migrate to retri-crt ids");
 eq(nextModeSetting("auto"), "light", "Alt+L cycles auto -> light");
 eq(nextModeSetting("light"), "dark", "Alt+L cycles light -> dark");
 eq(nextModeSetting("dark"), "auto", "Alt+L cycles dark -> auto");
@@ -91,17 +92,17 @@ for (const match of css.matchAll(/html\[data-theme="(\w[\w-]*)"\]\[data-mode="(\
     for (const decl of match[4].matchAll(/(--[\w-]+):\s*([^;]+);/g)) vars[decl[1]] = decl[2].trim();
     blocks.set(`${match[1]}/${match[3]}/${match[2]}`, vars);
   }
-  const mkCss = readFileSync(join(root, "src/styles/mk1300.css"), "utf8");
-  for (const match of mkCss.matchAll(/html\[data-theme="mk1300"\]\[data-mode="(\w+)"\]\[data-palette="([\w-]+)"\] \{([\s\S]*?)\n\}/g)) {
+  const crtCss = readFileSync(join(root, "src/styles/retri-crt.css"), "utf8");
+  for (const match of crtCss.matchAll(/html\[data-theme="retri-crt"\]\[data-mode="(\w+)"\]\[data-palette="([\w-]+)"\] \{([\s\S]*?)\n\}/g)) {
     const vars = {};
     for (const decl of match[3].matchAll(/(--[\w-]+):\s*([^;]+);/g)) vars[decl[1]] = decl[2].trim();
-    blocks.set(`mk1300/${match[2]}/${match[1]}`, vars);
+    blocks.set(`retri-crt/${match[2]}/${match[1]}`, vars);
   }
 }
 eq([...blocks.keys()].sort(), [
   "paper/dark", "paper/light",
   ...PALETTES.filter((p) => p.id !== "paper").flatMap((p) => [`${p.theme}/${p.id}/dark`, `${p.theme}/${p.id}/light`]),
-].sort(), `themes.css + palettes.css + mk1300.css define all theme/mode/palette blocks (${THEMES.length} themes, ${PALETTES.length} palettes, 2 modes)`);
+].sort(), `themes.css + palettes.css + retri-crt.css define all theme/mode/palette blocks (${THEMES.length} themes, ${PALETTES.length} palettes, 2 modes)`);
 const varNames = (key) => Object.keys(blocks.get(key) ?? {}).sort().join(",");
 for (const key of blocks.keys()) ok(varNames(key) === varNames("paper/light"), `${key} defines the identical var set as paper/light`);
 
@@ -154,13 +155,13 @@ ok(themeInitJs.includes("src/theme/themeStore.js"), "theme-init.js header names 
 const swJs = readFileSync(join(root, "public/sw.js"), "utf8");
 ok(swJs.includes('"/theme-init.js"'), "sw.js SHELL includes /theme-init.js");
 ok(swJs.includes('"/apple-touch-icon.png"'), "sw.js SHELL includes /apple-touch-icon.png");
-ok(swJs.includes("gridplace-v14"), "sw.js cache bumped to gridplace-v14 (MK1300 theme + offline palette blocks)");
-ok(!swJs.includes("gridplace-v13"), "sw.js no longer uses gridplace-v13");
+ok(swJs.includes("gridplace-v15"), "sw.js cache bumped to gridplace-v15 (Retri CRT rename)");
+ok(!swJs.includes("gridplace-v14"), "sw.js no longer uses gridplace-v14");
 ok(!swJs.includes("gridplace-v9"), "sw.js no longer uses gridplace-v9");
 ok(swJs.includes('"/fonts/inter-var.woff2"'), "sw.js SHELL includes the self-hosted Inter font");
 ok(swJs.includes('"/fonts/jetbrains-mono-400.woff2"'), "sw.js SHELL includes the self-hosted JetBrains Mono font");
-ok(swJs.includes("/fonts/press-start-2p-400.woff2"), "sw.js SHELL includes the self-hosted Press Start 2P (MK1300 theme)");
-ok(swJs.includes("/fonts/vt323-400.woff2"), "sw.js SHELL includes the self-hosted VT323 (MK1300 theme)");
+ok(swJs.includes("/fonts/press-start-2p-400.woff2"), "sw.js SHELL includes the self-hosted Press Start 2P (Retri CRT theme)");
+ok(swJs.includes("/fonts/vt323-400.woff2"), "sw.js SHELL includes the self-hosted VT323 (Retri CRT theme)");
 const offlineHtml = readFileSync(join(root, "public/offline.html"), "utf8");
 ok(offlineHtml.includes('<script src="/theme-init.js" defer></script>'), "offline.html loads theme-init.js deferred");
 ok(offlineHtml.includes("viewport-fit=cover"), "offline.html covers the notch (viewport-fit=cover)");

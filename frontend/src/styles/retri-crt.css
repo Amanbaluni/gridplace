@@ -1,9 +1,9 @@
-/* MK1300 theme palettes (generated from the MK1300v2 site tokens,
+/* Retri CRT theme palettes (generated from the MK1300v2 site tokens,
    https://kicktroll.github.io/mk1300v2_RGB/style.css): dark = the site's own
    neon-on-deep values; light = inverted derivation (solar maps its native
    light values). Hand-written design rules follow the generated blocks. */
 
-html[data-theme="mk1300"][data-mode="light"][data-palette="mk-cyberpunk"] {
+html[data-theme="retri-crt"][data-mode="light"][data-palette="crt-cyberpunk"] {
   color-scheme: light;
   --bg: #f9f4ff;
   --board: #fdfcff;
@@ -71,7 +71,7 @@ html[data-theme="mk1300"][data-mode="light"][data-palette="mk-cyberpunk"] {
   --dur-4: 500ms;
 }
 
-html[data-theme="mk1300"][data-mode="dark"][data-palette="mk-cyberpunk"] {
+html[data-theme="retri-crt"][data-mode="dark"][data-palette="crt-cyberpunk"] {
   color-scheme: dark;
   --bg: #151320;
   --board: #0e0820;
@@ -139,7 +139,7 @@ html[data-theme="mk1300"][data-mode="dark"][data-palette="mk-cyberpunk"] {
   --dur-4: 500ms;
 }
 
-html[data-theme="mk1300"][data-mode="light"][data-palette="mk-matrix"] {
+html[data-theme="retri-crt"][data-mode="light"][data-palette="crt-matrix"] {
   color-scheme: light;
   --bg: #b8ffca;
   --board: #eaffef;
@@ -207,7 +207,7 @@ html[data-theme="mk1300"][data-mode="light"][data-palette="mk-matrix"] {
   --dur-4: 500ms;
 }
 
-html[data-theme="mk1300"][data-mode="dark"][data-palette="mk-matrix"] {
+html[data-theme="retri-crt"][data-mode="dark"][data-palette="crt-matrix"] {
   color-scheme: dark;
   --bg: #0f140f;
   --board: #000d00;
@@ -275,7 +275,7 @@ html[data-theme="mk1300"][data-mode="dark"][data-palette="mk-matrix"] {
   --dur-4: 500ms;
 }
 
-html[data-theme="mk1300"][data-mode="light"][data-palette="mk-synthwave"] {
+html[data-theme="retri-crt"][data-mode="light"][data-palette="crt-synthwave"] {
   color-scheme: light;
   --bg: #feeeff;
   --board: #fffaff;
@@ -343,7 +343,7 @@ html[data-theme="mk1300"][data-mode="light"][data-palette="mk-synthwave"] {
   --dur-4: 500ms;
 }
 
-html[data-theme="mk1300"][data-mode="dark"][data-palette="mk-synthwave"] {
+html[data-theme="retri-crt"][data-mode="dark"][data-palette="crt-synthwave"] {
   color-scheme: dark;
   --bg: #2b0b3d;
   --board: #1a062d;
@@ -411,7 +411,7 @@ html[data-theme="mk1300"][data-mode="dark"][data-palette="mk-synthwave"] {
   --dur-4: 500ms;
 }
 
-html[data-theme="mk1300"][data-mode="light"][data-palette="mk-solar"] {
+html[data-theme="retri-crt"][data-mode="light"][data-palette="crt-solar"] {
   color-scheme: light;
   --bg: #fffcf0;
   --board: #ebe4cf;
@@ -479,7 +479,7 @@ html[data-theme="mk1300"][data-mode="light"][data-palette="mk-solar"] {
   --dur-4: 500ms;
 }
 
-html[data-theme="mk1300"][data-mode="dark"][data-palette="mk-solar"] {
+html[data-theme="retri-crt"][data-mode="dark"][data-palette="crt-solar"] {
   color-scheme: dark;
   --bg: #2b1a10;
   --board: #3d2417;
@@ -547,58 +547,115 @@ html[data-theme="mk1300"][data-mode="dark"][data-palette="mk-solar"] {
   --dur-4: 500ms;
 }
 
-/* MK1300 design rules (hand-written): pixel type, scanlines, hard glow.
-   Scoped to the mk1300 theme; Paper is untouched. Square corners and hard
+/* Retri CRT design rules (hand-written): pixel type, scanlines, hard glow.
+   Scoped to the retri-crt theme; Paper is untouched. Square corners and hard
    offset shadows come from the token blocks above (--r-*: 0, --shadow*). */
 
 /* Square corners everywhere in this theme: much of shell.css/board-canvas.css
    hard-codes radii (board frame, toast, segmented controls, badges), so the
    --r-* tokens alone are not enough. :where keeps specificity at the attribute
    level; palette discs keep their circular shape (owner decision, all themes). */
-html[data-theme="mk1300"] :where(body *) {
+html[data-theme="retri-crt"] :where(body *) {
   border-radius: 0;
 }
-html[data-theme="mk1300"] .palette-swatch {
+html[data-theme="retri-crt"] .palette-swatch {
   border-radius: 50%;
 }
 
 /* Scanline overlay over the whole app (the site's signature CRT layer). */
-html[data-theme="mk1300"] .shell-root::after {
+html[data-theme="retri-crt"] .shell-root::after {
   content: ""; position: fixed; inset: 0; z-index: 120; pointer-events: none;
   background: repeating-linear-gradient(0deg, transparent 0 2px, rgba(0, 0, 0, 0.18) 2px 3px);
 }
 /* Light modes: the same stripes read as grunge on pale surfaces — halve them. */
-html[data-theme="mk1300"][data-mode="light"] .shell-root::after {
+html[data-theme="retri-crt"][data-mode="light"] .shell-root::after {
   background: repeating-linear-gradient(0deg, transparent 0 2px, rgba(0, 0, 0, 0.09) 2px 3px);
 }
 
 /* Arcade label treatment: uppercase, tracked-out labels and nav text. */
-html[data-theme="mk1300"] .side-label,
-html[data-theme="mk1300"] .nav-text,
-html[data-theme="mk1300"] .section-head h3 {
+html[data-theme="retri-crt"] .side-label,
+html[data-theme="retri-crt"] .nav-text,
+html[data-theme="retri-crt"] .section-head h3 {
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
-html[data-theme="mk1300"] [data-slot="button"] {
+html[data-theme="retri-crt"] [data-slot="button"] {
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
 
 /* Pixel display type for brand/titles/figures (VT323 carries body text via --font). */
-html[data-theme="mk1300"] .brand-name,
-html[data-theme="mk1300"] .modal-title {
+html[data-theme="retri-crt"] .brand-name,
+html[data-theme="retri-crt"] .modal-title {
   font-family: var(--font-display);
 }
-html[data-theme="mk1300"] .brand-name { font-size: 11px; letter-spacing: 0.04em; }
-html[data-theme="mk1300"] .modal-title { font-size: 13px; }
-html[data-theme="mk1300"] .insp-name {
+html[data-theme="retri-crt"] .brand-name { font-size: 11px; letter-spacing: 0.04em; }
+html[data-theme="retri-crt"] .modal-title { font-size: 13px; }
+html[data-theme="retri-crt"] .insp-name {
   font-family: var(--font-display);
   font-size: 14px;
   line-height: 1.5;
   text-shadow: 0 0 12px color-mix(in srgb, var(--accent) 45%, transparent);
 }
-html[data-theme="mk1300"] .ov-progress-value {
+html[data-theme="retri-crt"] .ov-progress-value {
   font-family: var(--font-display);
   font-size: 20px;
   text-shadow: 0 0 18px color-mix(in srgb, var(--accent) 40%, transparent);
 }
+
+/* Type scale: VT323's x-height renders ~30% smaller than Inter at the same px
+   size, so every VT323 tier is bumped x1.35 (micro 10.5->14, secondary
+   11.5->15.5, body 12.5-13->17-17.5, emphasis 15->20) keeping the Paper
+   hierarchy ratios. Press Start 2P display sizes above are unchanged — that
+   face is already large and bold at its sizes. */
+html[data-theme="retri-crt"] .shell-root { font-size: 17px; }
+html[data-theme="retri-crt"] .toast { font-size: 17px; }
+html[data-theme="retri-crt"] .toast-action { font-size: 16px; }
+html[data-theme="retri-crt"] .side-search { font-size: 16px; }
+html[data-theme="retri-crt"] .nav-item { font-size: 17.5px; }
+html[data-theme="retri-crt"] .nav-count { font-size: 14px; }
+html[data-theme="retri-crt"] .side-label { font-size: 16px; }
+html[data-theme="retri-crt"] .side-meta { font-size: 15px; }
+html[data-theme="retri-crt"] .activity-title { font-size: 16.5px; }
+html[data-theme="retri-crt"] .activity-meta { font-size: 14.5px; }
+html[data-theme="retri-crt"] .activity-empty { font-size: 15.5px; }
+html[data-theme="retri-crt"] .activity-section .activity-title { font-size: 17px; }
+html[data-theme="retri-crt"] .activity-section .activity-meta { font-size: 15px; }
+html[data-theme="retri-crt"] .side-storage-note { font-size: 15.5px; }
+html[data-theme="retri-crt"] .side-value { font-size: 14.5px; }
+html[data-theme="retri-crt"] .shell-seg button { font-size: 16.5px; }
+html[data-theme="retri-crt"] .mode-seg button { font-size: 16.5px; }
+html[data-theme="retri-crt"] .context-action { font-size: 17px; }
+html[data-theme="retri-crt"] .seed-label { font-size: 15px; }
+html[data-theme="retri-crt"] .appearance-note { font-size: 15.5px; }
+html[data-theme="retri-crt"] .inspector-empty { font-size: 17px; }
+html[data-theme="retri-crt"] .insp-empty h3 { font-size: 20px; }
+html[data-theme="retri-crt"] .insp-badge { font-size: 14.5px; }
+html[data-theme="retri-crt"] .insp-updated { font-size: 15px; }
+html[data-theme="retri-crt"] .insp-meta { font-size: 16.5px; }
+html[data-theme="retri-crt"] .section-head h3 { font-size: 18px; }
+html[data-theme="retri-crt"] .section-meta { font-size: 15.5px; }
+html[data-theme="retri-crt"] .section-meta .dec-num { font-size: 15px; }
+html[data-theme="retri-crt"] .ring-center strong { font-size: 24px; }
+html[data-theme="retri-crt"] .ring-center span { font-size: 13.5px; }
+html[data-theme="retri-crt"] .counts dt { font-size: 17px; }
+html[data-theme="retri-crt"] .counts dd { font-size: 17px; }
+html[data-theme="retri-crt"] .wplace-link { font-size: 17px; }
+html[data-theme="retri-crt"] .link-btn { font-size: 17px; }
+html[data-theme="retri-crt"] .colour-table thead th { font-size: 14.5px; }
+html[data-theme="retri-crt"] .colour-name { font-size: 17px; }
+html[data-theme="retri-crt"] .colour-hex { font-size: 13.5px; }
+html[data-theme="retri-crt"] .colour-total { font-size: 14.5px; }
+html[data-theme="retri-crt"] .colour-rem { font-size: 15.5px; }
+html[data-theme="retri-crt"] .muted-note { font-size: 16.5px; }
+html[data-theme="retri-crt"] .ov-progress-label { font-size: 17px; }
+html[data-theme="retri-crt"] .ov-progress-meta { font-size: 15px; }
+html[data-theme="retri-crt"] .ov-progress-meta .dec-num { font-size: 14.5px; }
+html[data-theme="retri-crt"] .ov-legend-line { font-size: 13.5px; }
+html[data-theme="retri-crt"] .ov-num { font-size: 20px; }
+html[data-theme="retri-crt"] .ov-lbl { font-size: 15px; }
+html[data-theme="retri-crt"] .focus-exit { font-size: 17px; }
+html[data-theme="retri-crt"] .zoom-reset { font-size: 15px; }
+html[data-theme="retri-crt"] kbd { font-size: 13px; }
+html[data-theme="retri-crt"] :where(input, select, textarea) { font-size: 17px; }
+html[data-theme="retri-crt"] [data-slot="button"] { font-size: 16.5px; }

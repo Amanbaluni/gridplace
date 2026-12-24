@@ -7,19 +7,24 @@
 // the device scheme. Standalone: both pages are served under CSP script-src 'self', so no
 // imports and no inline script.
 (function () {
-  var THEMES = ["paper", "mk1300"];
-  var PALETTES = ["paper", "attio", "handled", "royal-copenhagen", "mk-cyberpunk", "mk-matrix", "mk-synthwave", "mk-solar"];
+  var THEMES = ["paper", "retri-crt"];
+  var PALETTES = ["paper", "attio", "handled", "royal-copenhagen", "crt-cyberpunk", "crt-matrix", "crt-synthwave", "crt-solar"];
   var PALETTE_THEME = {
     paper: "paper", attio: "paper", handled: "paper", "royal-copenhagen": "paper",
-    "mk-cyberpunk": "mk1300", "mk-matrix": "mk1300", "mk-synthwave": "mk1300", "mk-solar": "mk1300",
+    "crt-cyberpunk": "retri-crt", "crt-matrix": "retri-crt", "crt-synthwave": "retri-crt", "crt-solar": "retri-crt",
   };
   var MODES = ["auto", "light", "dark"];
   var LEGACY_ACCENT_THEMES = { cobalt: "paper", ember: "handled", moss: "attio", plum: "royal-copenhagen" };
+  var LEGACY_THEME_IDS = { mk1300: "retri-crt" };
+  var LEGACY_PALETTE_IDS = {
+    "mk-cyberpunk": "crt-cyberpunk", "mk-matrix": "crt-matrix",
+    "mk-synthwave": "crt-synthwave", "mk-solar": "crt-solar",
+  };
   var BG_BY_PALETTE = {
     paper: ["#f2f1ec", "#121215"], attio: ["#fafafb", "#161718"], handled: ["#f5f5f4", "#181616"],
     "royal-copenhagen": ["#f2f1f1", "#141414"],
-    "mk-cyberpunk": ["#f9f4ff", "#151320"], "mk-matrix": ["#b8ffca", "#0f140f"],
-    "mk-synthwave": ["#feeeff", "#2b0b3d"], "mk-solar": ["#fffcf0", "#2b1a10"],
+    "crt-cyberpunk": ["#f9f4ff", "#151320"], "crt-matrix": ["#b8ffca", "#0f140f"],
+    "crt-synthwave": ["#feeeff", "#2b0b3d"], "crt-solar": ["#fffcf0", "#2b1a10"],
   };
   var theme = null;
   var palette = null;
@@ -28,15 +33,17 @@
     var raw = window.localStorage.getItem("gridplace-theme");
     var value = raw ? JSON.parse(raw) : null;
     if (value && typeof value === "object" && !Array.isArray(value)) {
-      if (THEMES.indexOf(value.theme) !== -1) theme = value.theme;
-      if (PALETTES.indexOf(value.palette) !== -1 && (!theme || PALETTE_THEME[value.palette] === theme)) palette = value.palette;
+      var storedTheme = LEGACY_THEME_IDS[value.theme] || value.theme;
+      var storedPalette = LEGACY_PALETTE_IDS[value.palette] || value.palette;
+      if (THEMES.indexOf(storedTheme) !== -1) theme = storedTheme;
+      if (PALETTES.indexOf(storedPalette) !== -1 && (!theme || PALETTE_THEME[storedPalette] === theme)) palette = storedPalette;
       else if (LEGACY_ACCENT_THEMES[value.accent] && (!theme || theme === "paper")) palette = LEGACY_ACCENT_THEMES[value.accent];
-      else if (PALETTES.indexOf(value.theme) !== -1) palette = value.theme;
+      else if (PALETTES.indexOf(storedTheme) !== -1) palette = storedTheme;
       if (MODES.indexOf(value.mode) !== -1) modeSetting = value.mode;
     }
   } catch { /* corrupt/unavailable storage: defaults above */ }
   if (!theme) theme = palette ? PALETTE_THEME[palette] : "paper";
-  if (!palette || PALETTE_THEME[palette] !== theme) palette = theme === "mk1300" ? "mk-cyberpunk" : "paper";
+  if (!palette || PALETTE_THEME[palette] !== theme) palette = theme === "retri-crt" ? "crt-cyberpunk" : "paper";
   var mode = modeSetting;
   if (mode !== "light" && mode !== "dark") {
     var dark = false;

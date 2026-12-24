@@ -28,7 +28,7 @@
   font-display: swap;
   src: url("/fonts/jetbrains-mono-600.woff2") format("woff2");
 }
-/* MK1300 theme fonts (Press Start 2P display + VT323 terminal body), self-hosted OFL. */
+/* Retri CRT theme fonts (Press Start 2P display + VT323 terminal body), self-hosted OFL. */
 @font-face {
   font-family: "Press Start 2P";
   font-style: normal;
