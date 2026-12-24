@@ -109,6 +109,7 @@ p { color: var(--muted); }
 
 
 
+
 /* Generated palette subsets (hex-exact vs palettes.css; offline.css parity is gated). */
 
 html[data-theme="paper"][data-mode="light"][data-palette="attio"] {
