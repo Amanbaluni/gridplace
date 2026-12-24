@@ -28,6 +28,21 @@
   font-display: swap;
   src: url("/fonts/jetbrains-mono-600.woff2") format("woff2");
 }
+/* MK1300 theme fonts (Press Start 2P display + VT323 terminal body), self-hosted OFL. */
+@font-face {
+  font-family: "Press Start 2P";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/press-start-2p-400.woff2") format("woff2");
+}
+@font-face {
+  font-family: "VT323";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/vt323-400.woff2") format("woff2");
+}
 
 /* ---------- design tokens: the semantic contract ---------- */
 /* This file holds the contract names, base element rules and the :root fallback. The fallback is the

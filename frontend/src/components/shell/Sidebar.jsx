@@ -15,7 +15,7 @@ export default function Sidebar({
   artsCount, comparing, changedCount, isPanelOpen, drawerOpen,
   activityEntries, freshId, onActivityJump,
   storage,
-  modeSetting, palette, onModeChange, onPaletteChange,
+  modeSetting, theme, palette, onModeChange, onThemeChange, onPaletteChange,
   onSearch, onToggleArts, onToggleCompare, onFiles, onStats, onBrandHome, onCloseDrawer, onToolsClick, artsBtnRef,
 }) {
   const [appearanceOpen, setAppearanceOpen] = useState(false);
@@ -172,6 +172,8 @@ export default function Sidebar({
           anchorRef={appearanceBtnRef}
           modeSetting={modeSetting}
           onModeChange={onModeChange}
+          theme={theme}
+          onThemeChange={onThemeChange}
           palette={palette}
           onPaletteChange={onPaletteChange}
         />,

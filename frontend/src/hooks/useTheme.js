@@ -59,7 +59,8 @@ export function useTheme() {
     setPalette: (palette) => setPref({ palette }),
     setModeSetting: (mode) => setPref({ mode }),
     palette: pref.palette,
-    cyclePalette: () => setPref({ palette: nextPalette(pref.palette) }),
+    setTheme: (theme) => setPref({ theme }),
+    cyclePalette: () => setPref({ palette: nextPalette(pref.palette, pref.theme) }),
     cycleMode: () => setPref({ mode: nextModeSetting(pref.mode) }),
   };
 }

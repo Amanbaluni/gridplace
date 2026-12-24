@@ -290,6 +290,8 @@ html.focus-mode .toast { bottom: calc(20px + env(safe-area-inset-bottom)); }
   animation: cardIn 0.24s var(--spring) both;
 }
 .appearance-note { margin-top: 12px; font-size: 11.5px; color: var(--muted); }
+.theme-row-wrap { margin-top: 14px; }
+.theme-row-wrap .mode-seg { margin-top: 8px; }
 .palette-row { margin-top: 14px; }
 .palette-grid { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .palette-swatch {

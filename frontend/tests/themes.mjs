@@ -34,7 +34,7 @@ eq(parsePref('{"v":2,"theme":"paper","mode":"dark","accent":"ember"}'), { theme:
 eq(parsePref('{"v":2,"theme":"paper","mode":"dark","accent":"neon"}'), { theme: "paper", mode: "dark", palette: "paper" }, "unknown accent falls back to paper palette, valid fields kept");
 eq(parsePref('{"v":3,"theme":"attio","mode":"light"}'), { theme: "paper", mode: "light", palette: "attio" }, "v3 theme-as-palette migrates to the palette dimension");
 eq(parsePref('{"v":4,"theme":"paper","mode":"dark","palette":"handled"}'), { theme: "paper", mode: "dark", palette: "handled" }, "v4 pref parses");
-for (const theme of THEMES) for (const mode of MODES) for (const { id: palette } of PALETTES) {
+for (const { theme, id: palette } of PALETTES) for (const mode of MODES) {
   eq(parsePref(serializePref({ theme, mode, palette })), { theme, mode, palette }, `roundtrip ${theme}/${palette}/${mode}`);
 }
 eq(JSON.parse(serializePref({ theme: "paper", mode: "dark", palette: "attio" })).v, 4, "serialized pref carries v:4");
@@ -47,9 +47,11 @@ eq(resolveMode("light", true), "light", "light + dark OS -> light (forced)");
 eq(resolveMode("dark", false), "dark", "dark + light OS -> dark (forced)");
 eq(resolveMode("dark", true), "dark", "dark + dark OS -> dark");
 eq(resolveMode("bogus", true), "dark", "unknown setting follows the device");
-eq(nextPalette("paper"), "attio", "palette registry: nextPalette cycles to the next palette");
-eq(nextPalette("royal-copenhagen"), "paper", "palette cycle wraps to the first palette");
-eq(nextPalette("bogus"), "paper", "unknown palette cycles to the first palette");
+eq(nextPalette("paper", "paper"), "attio", "palette registry: nextPalette cycles within the theme");
+eq(nextPalette("royal-copenhagen", "paper"), "paper", "palette cycle wraps within the theme");
+eq(nextPalette("bogus", "paper"), "paper", "unknown palette cycles to the theme's first palette");
+eq(nextPalette("mk-cyberpunk", "mk1300"), "mk-matrix", "mk1300 palettes cycle within mk1300");
+eq(nextPalette("mk-solar", "mk1300"), "mk-cyberpunk", "mk1300 palette cycle wraps within mk1300");
 eq(nextModeSetting("auto"), "light", "Alt+L cycles auto -> light");
 eq(nextModeSetting("light"), "dark", "Alt+L cycles light -> dark");
 eq(nextModeSetting("dark"), "auto", "Alt+L cycles dark -> auto");
@@ -84,16 +86,22 @@ for (const match of css.matchAll(/html\[data-theme="(\w[\w-]*)"\]\[data-mode="(\
 // merge them in (keyed paper/<palette>/<mode>) before every parity/offline/contrast check.
 {
   const palettesCss = readFileSync(join(root, "src/styles/palettes.css"), "utf8");
-  for (const match of palettesCss.matchAll(/html\[data-theme="paper"\]\[data-mode="(\w+)"\]\[data-palette="([\w-]+)"\] \{([\s\S]*?)\n\}/g)) {
+  for (const match of palettesCss.matchAll(/html\[data-theme="([\w-]+)"\]\[data-mode="(\w+)"\]\[data-palette="([\w-]+)"\] \{([\s\S]*?)\n\}/g)) {
+    const vars = {};
+    for (const decl of match[4].matchAll(/(--[\w-]+):\s*([^;]+);/g)) vars[decl[1]] = decl[2].trim();
+    blocks.set(`${match[1]}/${match[3]}/${match[2]}`, vars);
+  }
+  const mkCss = readFileSync(join(root, "src/styles/mk1300.css"), "utf8");
+  for (const match of mkCss.matchAll(/html\[data-theme="mk1300"\]\[data-mode="(\w+)"\]\[data-palette="([\w-]+)"\] \{([\s\S]*?)\n\}/g)) {
     const vars = {};
     for (const decl of match[3].matchAll(/(--[\w-]+):\s*([^;]+);/g)) vars[decl[1]] = decl[2].trim();
-    blocks.set(`paper/${match[2]}/${match[1]}`, vars);
+    blocks.set(`mk1300/${match[2]}/${match[1]}`, vars);
   }
 }
 eq([...blocks.keys()].sort(), [
-  ...THEMES.flatMap((t) => [`${t}/dark`, `${t}/light`]),
-  ...PALETTES.filter((p) => p.id !== "paper").flatMap((p) => [`paper/${p.id}/dark`, `paper/${p.id}/light`]),
-].sort(), `themes.css + palettes.css define all theme/mode/palette blocks (${THEMES.length} theme x ${PALETTES.length} palettes x 2 modes)`);
+  "paper/dark", "paper/light",
+  ...PALETTES.filter((p) => p.id !== "paper").flatMap((p) => [`${p.theme}/${p.id}/dark`, `${p.theme}/${p.id}/light`]),
+].sort(), `themes.css + palettes.css + mk1300.css define all theme/mode/palette blocks (${THEMES.length} themes, ${PALETTES.length} palettes, 2 modes)`);
 const varNames = (key) => Object.keys(blocks.get(key) ?? {}).sort().join(",");
 for (const key of blocks.keys()) ok(varNames(key) === varNames("paper/light"), `${key} defines the identical var set as paper/light`);
 
@@ -118,10 +126,10 @@ for (const match of offlineCss.matchAll(/html\[data-theme="(\w[\w-]*)"\]\[data-m
   for (const decl of match[3].matchAll(/(--[\w-]+):\s*([^;]+);/g)) vars[decl[1]] = decl[2].trim();
   offlineBlocks.set(`${match[1]}/${match[2]}`, vars);
 }
-for (const match of offlineCss.matchAll(/html\[data-theme="paper"\]\[data-mode="(\w+)"\]\[data-palette="([\w-]+)"\] \{([\s\S]*?)\n\}/g)) {
+for (const match of offlineCss.matchAll(/html\[data-theme="([\w-]+)"\]\[data-mode="(\w+)"\]\[data-palette="([\w-]+)"\] \{([\s\S]*?)\n\}/g)) {
   const vars = {};
-  for (const decl of match[3].matchAll(/(--[\w-]+):\s*([^;]+);/g)) vars[decl[1]] = decl[2].trim();
-  offlineBlocks.set(`paper/${match[2]}/${match[1]}`, vars);
+  for (const decl of match[4].matchAll(/(--[\w-]+):\s*([^;]+);/g)) vars[decl[1]] = decl[2].trim();
+  offlineBlocks.set(`${match[1]}/${match[3]}/${match[2]}`, vars);
 }
 eq([...offlineBlocks.keys()].sort(), [...blocks.keys()].sort(), `offline.css defines all theme/mode/palette blocks (${THEMES.length} theme x ${PALETTES.length} palettes x 2 modes)`);
 // Explicit paper offline parity (the loop below checks every offline var against themes.css):
@@ -146,13 +154,13 @@ ok(themeInitJs.includes("src/theme/themeStore.js"), "theme-init.js header names 
 const swJs = readFileSync(join(root, "public/sw.js"), "utf8");
 ok(swJs.includes('"/theme-init.js"'), "sw.js SHELL includes /theme-init.js");
 ok(swJs.includes('"/apple-touch-icon.png"'), "sw.js SHELL includes /apple-touch-icon.png");
-ok(swJs.includes("gridplace-v13"), "sw.js cache bumped to gridplace-v13 (offline.css palette selectors changed)");
-ok(!swJs.includes("gridplace-v12"), "sw.js no longer uses gridplace-v12");
+ok(swJs.includes("gridplace-v14"), "sw.js cache bumped to gridplace-v14 (MK1300 theme + offline palette blocks)");
+ok(!swJs.includes("gridplace-v13"), "sw.js no longer uses gridplace-v13");
 ok(!swJs.includes("gridplace-v9"), "sw.js no longer uses gridplace-v9");
 ok(swJs.includes('"/fonts/inter-var.woff2"'), "sw.js SHELL includes the self-hosted Inter font");
 ok(swJs.includes('"/fonts/jetbrains-mono-400.woff2"'), "sw.js SHELL includes the self-hosted JetBrains Mono font");
-ok(!swJs.includes("press-start"), "sw.js SHELL no longer includes Press Start 2P");
-ok(!swJs.includes("vt323"), "sw.js SHELL no longer includes VT323");
+ok(swJs.includes("/fonts/press-start-2p-400.woff2"), "sw.js SHELL includes the self-hosted Press Start 2P (MK1300 theme)");
+ok(swJs.includes("/fonts/vt323-400.woff2"), "sw.js SHELL includes the self-hosted VT323 (MK1300 theme)");
 const offlineHtml = readFileSync(join(root, "public/offline.html"), "utf8");
 ok(offlineHtml.includes('<script src="/theme-init.js" defer></script>'), "offline.html loads theme-init.js deferred");
 ok(offlineHtml.includes("viewport-fit=cover"), "offline.html covers the notch (viewport-fit=cover)");

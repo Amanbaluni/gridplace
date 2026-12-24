@@ -7,27 +7,36 @@
 // the device scheme. Standalone: both pages are served under CSP script-src 'self', so no
 // imports and no inline script.
 (function () {
-  var THEMES = ["paper"];
-  var PALETTES = ["paper", "attio", "handled", "royal-copenhagen"];
+  var THEMES = ["paper", "mk1300"];
+  var PALETTES = ["paper", "attio", "handled", "royal-copenhagen", "mk-cyberpunk", "mk-matrix", "mk-synthwave", "mk-solar"];
+  var PALETTE_THEME = {
+    paper: "paper", attio: "paper", handled: "paper", "royal-copenhagen": "paper",
+    "mk-cyberpunk": "mk1300", "mk-matrix": "mk1300", "mk-synthwave": "mk1300", "mk-solar": "mk1300",
+  };
   var MODES = ["auto", "light", "dark"];
   var LEGACY_ACCENT_THEMES = { cobalt: "paper", ember: "handled", moss: "attio", plum: "royal-copenhagen" };
   var BG_BY_PALETTE = {
-    paper: ["#f2f1ec", "#121215"], attio: ["#fafafb", "#161718"], handled: ["#f5f5f4", "#090807"],
-    "royal-copenhagen": ["#f2f1f1", "#000000"],
+    paper: ["#f2f1ec", "#121215"], attio: ["#fafafb", "#161718"], handled: ["#f5f5f4", "#181616"],
+    "royal-copenhagen": ["#f2f1f1", "#141414"],
+    "mk-cyberpunk": ["#f9f4ff", "#151320"], "mk-matrix": ["#b8ffca", "#0f140f"],
+    "mk-synthwave": ["#feeeff", "#2b0b3d"], "mk-solar": ["#fffcf0", "#2b1a10"],
   };
-  var theme = "paper";
-  var palette = "paper";
+  var theme = null;
+  var palette = null;
   var modeSetting = "auto";
   try {
     var raw = window.localStorage.getItem("gridplace-theme");
     var value = raw ? JSON.parse(raw) : null;
     if (value && typeof value === "object" && !Array.isArray(value)) {
-      if (PALETTES.indexOf(value.palette) !== -1) palette = value.palette;
-      else if (LEGACY_ACCENT_THEMES[value.accent] && (value.theme === "paper" || THEMES.indexOf(value.theme) === -1)) palette = LEGACY_ACCENT_THEMES[value.accent];
+      if (THEMES.indexOf(value.theme) !== -1) theme = value.theme;
+      if (PALETTES.indexOf(value.palette) !== -1 && (!theme || PALETTE_THEME[value.palette] === theme)) palette = value.palette;
+      else if (LEGACY_ACCENT_THEMES[value.accent] && (!theme || theme === "paper")) palette = LEGACY_ACCENT_THEMES[value.accent];
       else if (PALETTES.indexOf(value.theme) !== -1) palette = value.theme;
       if (MODES.indexOf(value.mode) !== -1) modeSetting = value.mode;
     }
   } catch { /* corrupt/unavailable storage: defaults above */ }
+  if (!theme) theme = palette ? PALETTE_THEME[palette] : "paper";
+  if (!palette || PALETTE_THEME[palette] !== theme) palette = theme === "mk1300" ? "mk-cyberpunk" : "paper";
   var mode = modeSetting;
   if (mode !== "light" && mode !== "dark") {
     var dark = false;

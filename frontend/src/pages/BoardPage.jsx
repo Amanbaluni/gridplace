@@ -166,7 +166,7 @@ export default function BoardPage() {
   const [ctxMenu, setCtxMenu] = useState(null);                // art context menu { id, x, y }
   const [dropActive, setDropActive] = useState(false);         // window-level file drag overlay
   const [droppedFiles, setDroppedFiles] = useState(null);      // files dropped/pasted anywhere -> Upload dialog
-  const { modeSetting, setModeSetting, cycleMode, palette, setPalette, cyclePalette } = useTheme();
+  const { modeSetting, setModeSetting, cycleMode, theme, setTheme, palette, setPalette, cyclePalette } = useTheme();
   const [isShowingChanges, setIsShowingChanges] = useState(false);
   // Arts whose pixels changed since their last stats check, from the scheduler's
   // Worker ETag polls (the blend tracker cannot report this — tainted canvases).
@@ -715,7 +715,9 @@ export default function BoardPage() {
     { id: "mode-light", label: "Use light appearance", group: "Appearance & data", icon: Sun, isOn: modeSetting === "light", run: () => setModeSetting("light") },
     { id: "mode-auto", label: "Use auto appearance", group: "Appearance & data", icon: Monitor, isOn: modeSetting === "auto", run: () => setModeSetting("auto") },
     { id: "mode-dark", label: "Use dark appearance", group: "Appearance & data", icon: Moon, isOn: modeSetting === "dark", run: () => setModeSetting("dark") },
-    ...PALETTES.map((p) => ({ id: `palette-${p.id}`, label: `Palette · ${p.label}`, group: "Appearance & data", icon: Palette, isOn: palette === p.id, run: () => setPalette(p.id) })),
+    { id: "theme-paper", label: "Theme · Paper", group: "Appearance & data", icon: Palette, isOn: theme === "paper", run: () => setTheme("paper") },
+    { id: "theme-mk1300", label: "Theme · MK1300", group: "Appearance & data", icon: Palette, isOn: theme === "mk1300", run: () => setTheme("mk1300") },
+    ...PALETTES.filter((p) => p.theme === theme).map((p) => ({ id: `palette-${p.id}`, label: `Palette · ${p.label}`, group: "Appearance & data", icon: Palette, isOn: palette === p.id, run: () => setPalette(p.id) })),
     { id: "export", label: "Export board", group: "Appearance & data", icon: FolderOpen, run: () => { firstToolUse(); void exportBackup(); } },
     { id: "import", label: "Import backup", group: "Appearance & data", icon: FolderOpen, run: () => { firstToolUse(); setIsDataOpen(true); } },
     { id: "focus", label: "Expand board to window", group: "View", shortcut: "F", icon: Minimize2, isOn: windowFocus, run: toggleWindowFocus },
@@ -763,6 +765,8 @@ export default function BoardPage() {
           storage={storageSummary}
           modeSetting={modeSetting}
           onModeChange={setModeSetting}
+          theme={theme}
+          onThemeChange={setTheme}
           palette={palette}
           onPaletteChange={setPalette}
           onSearch={() => setPaletteOpen(true)}

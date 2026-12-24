@@ -1,10 +1,8 @@
 import { useEffect, useRef } from "react";
 import { Monitor, Moon, Sun, X } from "lucide-react";
-import { PALETTES } from "../../theme/themeStore.js";
+import { PALETTES, THEMES, THEME_LABELS } from "../../theme/themeStore.js";
 import { useBackLayer } from "../../hooks/useBackLayer.js";
 import { useLatest } from "../../hooks/useLatest.js";
-import { cn } from "../../lib/utils.js";
-
 // Appearance popover card (prototype): docked beside its sidebar nav trigger,
 // origin-aware placement recomputed on open/resize. Closes on outside press,
 // Esc/Back (via backStack layer), or its close button; focus returns to the
@@ -16,10 +14,12 @@ const MODES = [
   { id: "dark", label: "Dark", Icon: Moon },
 ];
 
-export default function AppearanceCard({ open, onClose, onCloseQuiet, anchorRef, modeSetting, onModeChange, palette, onPaletteChange }) {
+export default function AppearanceCard({ open, onClose, onCloseQuiet, anchorRef, modeSetting, onModeChange, theme, onThemeChange, palette, onPaletteChange }) {
   const cardRef = useRef(null);
   const modeRefs = useRef([]);
   const paletteRefs = useRef([]);
+  const themeRefs = useRef([]);
+  const visiblePalettes = PALETTES.filter((p) => p.theme === theme);
   const onCloseQuietRef = useLatest(onCloseQuiet);
 
   useBackLayer(open, onClose);
@@ -102,7 +102,7 @@ export default function AppearanceCard({ open, onClose, onCloseQuiet, anchorRef,
     if (next === null) return;
     e.preventDefault();
     items[next]?.focus();
-    onPaletteChange(PALETTES[next].id);
+    onPaletteChange(visiblePalettes[next].id);
   };
 
   return (
@@ -134,10 +134,43 @@ export default function AppearanceCard({ open, onClose, onCloseQuiet, anchorRef,
           );
         })}
       </div>
+      <div className="theme-row-wrap">
+        <span className="side-label" id="themeLabel">Theme</span>
+        <div className="mode-seg" role="radiogroup" aria-labelledby="themeLabel" onKeyDown={(e) => {
+          const items = themeRefs.current.filter(Boolean);
+          const idx = items.indexOf(document.activeElement);
+          if (idx < 0) return;
+          let next = null;
+          if (e.key === "ArrowRight" || e.key === "ArrowDown") next = (idx + 1) % items.length;
+          else if (e.key === "ArrowLeft" || e.key === "ArrowUp") next = (idx - 1 + items.length) % items.length;
+          else if (e.key === "Home") next = 0;
+          else if (e.key === "End") next = items.length - 1;
+          if (next === null) return;
+          e.preventDefault();
+          items[next]?.focus();
+          onThemeChange(THEMES[next]);
+        }}>
+          {THEMES.map((t, i) => (
+            <button
+              key={t}
+              ref={(el) => { themeRefs.current[i] = el; }}
+              type="button"
+              role="radio"
+              tabIndex={theme === t ? 0 : -1}
+              aria-checked={theme === t}
+              aria-label={THEME_LABELS[t]}
+              data-testid={`theme-${t}`}
+              onClick={() => onThemeChange(t)}
+            >
+              {THEME_LABELS[t]}
+            </button>
+          ))}
+        </div>
+      </div>
       <div className="palette-row">
         <span className="side-label" id="paletteLabel">Palette</span>
         <div className="palette-grid" role="radiogroup" aria-labelledby="paletteLabel" onKeyDown={onPaletteKeyDown}>
-          {PALETTES.map((p, i) => (
+          {visiblePalettes.map((p, i) => (
             <button
               key={p.id}
               ref={(el) => {
@@ -160,7 +193,7 @@ export default function AppearanceCard({ open, onClose, onCloseQuiet, anchorRef,
           ))}
         </div>
       </div>
-      <p className="appearance-note">Whole-app palettes from maxibestof.one</p>
+      <p className="appearance-note">{theme === "mk1300" ? "Palettes from the MK1300v2 configurator" : "Whole-app palettes from maxibestof.one"}</p>
     </div>
   );
 }

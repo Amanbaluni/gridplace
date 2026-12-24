@@ -1,23 +1,31 @@
-// Global theme preference: one palette + one mode for the whole board (no per-palette mode memory).
+// Global preference: one theme + one mode + one palette for the whole board.
 // Pure helpers (parsePref/resolveMode) are Node-testable like board/model/memory.js;
 // the storage + subscription core mirrors the save-state store in services/persistence.js.
 //
-// Palettes are whole-app token sets: "paper" is hand-authored in themes.css; the rest are
-// generated into styles/palettes.css from source hexes at maxibestof.one/colors/palettes
-// (each palette's swatch below is its source hex list, first entries are bg/ink/accent).
+// Structure: THEME (paper | mk1300) × MODE (light/dark/auto) × PALETTE (colour scheme
+// inside the theme — palettes are not themes; every theme carries its own palette set).
+// Paper's palettes are generated into styles/palettes.css from maxibestof.one source
+// hexes; MK1300's live in styles/mk1300.css from the MK1300v2 site's own themes.
+// Each palette's swatch is its standardised 4-role set [bg, ink, accent, secondary].
 
 // Owner cap: at most 4 palettes in the picker (Paper default + 3 from maxibestof.one).
 // Each swatch is the palette's standardised 4-role colour set [bg, ink, accent, secondary]
 // in conic order — every palette defines exactly these four roles (see gen-palettes derivation).
 export const PALETTES = [
-  { id: "paper", label: "Paper", swatch: ["#f2f1ec", "#17181c", "#2a56c6", "#0e7c57"] },
-  { id: "attio", label: "Attio", swatch: ["#fafafb", "#1c1d1f", "#006699", "#007d53"] },
-  { id: "handled", label: "Handled", swatch: ["#f5f5f4", "#0c0a09", "#ff4b16", "#97daff"] },
-  { id: "royal-copenhagen", label: "Royal Copenhagen", swatch: ["#f2f1f1", "#000000", "#000aa0", "#6d72c4"] },
+  { id: "paper", label: "Paper", theme: "paper", swatch: ["#f2f1ec", "#17181c", "#2a56c6", "#0e7c57"] },
+  { id: "attio", label: "Attio", theme: "paper", swatch: ["#fafafb", "#1c1d1f", "#006699", "#007d53"] },
+  { id: "handled", label: "Handled", theme: "paper", swatch: ["#f5f5f4", "#0c0a09", "#ff4b16", "#97daff"] },
+  { id: "royal-copenhagen", label: "Royal Copenhagen", theme: "paper", swatch: ["#f2f1f1", "#000000", "#000aa0", "#6d72c4"] },
+  { id: "mk-cyberpunk", label: "Cyberpunk", theme: "mk1300", swatch: ["#060412", "#e8d8ff", "#ff2d78", "#00f5ff"] },
+  { id: "mk-matrix", label: "Matrix", theme: "mk1300", swatch: ["#000500", "#00ff41", "#00ff41", "#008f11"] },
+  { id: "mk-synthwave", label: "Synthwave", theme: "mk1300", swatch: ["#2b0b3d", "#fbc1ff", "#ff00ff", "#00ffff"] },
+  { id: "mk-solar", label: "Solar", theme: "mk1300", swatch: ["#fffcf0", "#4e342e", "#ff6f00", "#ffab40"] },
 ];
-// One theme (Paper) owns the palettes: a palette is a colour-scheme dimension inside the
-// theme (data-palette), exactly as the single-colour accent dimension worked before it.
-export const THEMES = ["paper"];
+export const THEMES = ["paper", "mk1300"];
+export const THEME_LABELS = { paper: "Paper", mk1300: "MK1300" };
+export function defaultPaletteFor(theme) {
+  return PALETTES.find((p) => p.theme === theme)?.id ?? "paper";
+}
 export const MODES = ["auto", "light", "dark"];
 export const DEFAULT_PREF = { theme: "paper", mode: "auto", palette: "paper" };
 const THEME_STORAGE_KEY = "gridplace-theme";
@@ -34,25 +42,31 @@ export function parsePref(raw) {
     try { value = JSON.parse(raw); } catch { value = null; }
   }
   if (!value || typeof value !== "object" || Array.isArray(value)) return { ...DEFAULT_PREF };
-  // Palette resolution across pref generations:
-  // - v4: `palette` field wins when valid.
-  // - v3: the palette was stored in `theme` (palettes were themes then) — a non-paper
-  //   theme value names the palette; the theme itself is always "paper" now.
+  // Theme/palette resolution across pref generations:
+  // - v4: `theme` + `palette` fields win when valid and consistent (a palette from
+  //   another theme falls back to that theme's default palette).
+  // - v3: the palette was stored in `theme` (palettes were themes then) — a palette-id
+  //   theme value names the palette, and the palette's own theme becomes the theme.
   // - v2: `theme:"paper"` + legacy single-colour `accent` migrates to its closest palette.
+  const byId = (id) => PALETTES.find((p) => p.id === id);
+  let theme = THEMES.includes(value.theme) ? value.theme : null;
   let palette = null;
-  if (PALETTES.some((p) => p.id === value.palette)) palette = value.palette;
-  else if (LEGACY_ACCENT_THEMES[value.accent] && (value.theme === "paper" || !THEMES.includes(value.theme))) palette = LEGACY_ACCENT_THEMES[value.accent];
-  else if (PALETTES.some((p) => p.id === value.theme)) palette = value.theme;
+  if (byId(value.palette) && (!theme || byId(value.palette).theme === theme)) palette = value.palette;
+  else if (LEGACY_ACCENT_THEMES[value.accent] && (!theme || theme === "paper")) palette = LEGACY_ACCENT_THEMES[value.accent];
+  else if (byId(value.theme)) palette = value.theme;
+  if (!theme) theme = palette ? byId(palette).theme : DEFAULT_PREF.theme;
+  if (!palette || byId(palette).theme !== theme) palette = defaultPaletteFor(theme);
   return {
-    theme: "paper",
+    theme,
     mode: MODES.includes(value.mode) ? value.mode : DEFAULT_PREF.mode,
-    palette: palette ?? DEFAULT_PREF.palette,
+    palette,
   };
 }
 
 // Fast-cycle helpers for the Alt+T / Alt+L shortcuts (pure, tested).
-export function nextPalette(palette) {
-  const ids = PALETTES.map((p) => p.id);
+export function nextPalette(palette, theme) {
+  const ids = PALETTES.filter((p) => p.theme === theme).map((p) => p.id);
+  if (!ids.length) return palette;
   const i = ids.indexOf(palette);
   return ids[(i + 1) % ids.length];
 }

@@ -1,0 +1,604 @@
+/* MK1300 theme palettes (generated from the MK1300v2 site tokens,
+   https://kicktroll.github.io/mk1300v2_RGB/style.css): dark = the site's own
+   neon-on-deep values; light = inverted derivation (solar maps its native
+   light values). Hand-written design rules follow the generated blocks. */
+
+html[data-theme="mk1300"][data-mode="light"][data-palette="mk-cyberpunk"] {
+  color-scheme: light;
+  --bg: #f9f4ff;
+  --board: #fdfcff;
+  --surface: #fdfcff;
+  --surface-2: #ece8f3;
+  --surface-3: #dbd7e3;
+  --ink: #060412;
+  --ink-2: #4a4754;
+  --muted: #696673;
+  --faint: #aba7b3;
+  --backdrop: rgba(6, 4, 18, 0.38);
+  --line: rgba(255, 45, 120, 0.3);
+  --line-strong: rgba(255, 45, 120, 0.55);
+  --accent: #ff2d78;
+  --accent-hi: #026e78;
+  --accent-ink: #2e0816;
+  --accent-soft: #f9e0f2;
+  --accent-on-soft: #046470;
+  --accent-on-soft-hi: #036f7b;
+  --changed: #9a5a06;
+  --changed-soft: #f7ecd7;
+  --danger: #bf2b23;
+  --danger-soft: #f9e3e0;
+  --warn: #8a5a08;
+  --warn-soft: #f7ecd2;
+  --ok: #0e7c57;
+  --ok-soft: #e0f1e8;
+  --focus: #026e78;
+  --changed-on-soft: #9a5a06;
+  --danger-on-soft: #bf2b23;
+  --warn-on-soft: #8a5a08;
+  --ok-on-soft: #0a6547;
+  --r-card: 0px;
+  --r-sheet: 0px;
+  --r-ctl: 0px;
+  --r-pill: 0px;
+  --r-chip: 0px;
+  --shadow: 0 0 24px rgba(255, 45, 120, 0.18), 6px 6px 0 rgba(6, 4, 18, 0.22);
+  --shadow-sm: 3px 3px 0 rgba(6, 4, 18, 0.2);
+  --shadow-hover: inset 0 0 0 1px rgba(255, 45, 120, 0.7);
+  --shadow-drag: 6px 6px 0 rgba(6, 4, 18, 0.28), 0 0 18px rgba(0, 245, 255, 0.3);
+  --shadow-tile: 4px 4px 0 rgba(6, 4, 18, 0.22);
+  --shadow-tile-hover: 5px 5px 0 rgba(6, 4, 18, 0.26), 0 0 12px rgba(255, 45, 120, 0.2);
+  --toast-bg: #060412;
+  --toast-fg: #f9f4ff;
+  --toast-accent: #026e78;
+  --tile-hairline: rgba(6, 4, 18, 0.13);
+  --font: "VT323", monospace;
+  --font-display: "Press Start 2P", monospace;
+  --font-mono: "VT323", monospace;
+  --board-line: rgba(6, 4, 18, 0.1);
+  --outline-w: 2px;
+  --m-press: 120ms;
+  --m-hover: 180ms;
+  --m-panel: 280ms;
+  --m-dialog: 300ms;
+  --m-pause: 2600ms;
+  --m-slow: 700ms;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --spring: cubic-bezier(0.34, 1.35, 0.64, 1);
+  --dur-1: 120ms;
+  --dur-2: 200ms;
+  --dur-3: 320ms;
+  --dur-4: 500ms;
+}
+
+html[data-theme="mk1300"][data-mode="dark"][data-palette="mk-cyberpunk"] {
+  color-scheme: dark;
+  --bg: #151320;
+  --board: #0e0820;
+  --surface: #110d22;
+  --surface-2: #221e31;
+  --surface-3: #322f41;
+  --ink: #e8d8ff;
+  --ink-2: #b3a7c7;
+  --muted: #8e84a0;
+  --faint: #585267;
+  --backdrop: rgba(2, 2, 10, .72);
+  --line: rgba(255, 45, 120, 0.28);
+  --line-strong: rgba(255, 45, 120, 0.55);
+  --accent: #ff4286;
+  --accent-hi: #1af6ff;
+  --accent-ink: #2e0c18;
+  --accent-soft: rgba(255, 45, 120, 0.16);
+  --accent-on-soft: #ff5491;
+  --accent-on-soft-hi: #ff629a;
+  --changed: #e8a63d;
+  --changed-soft: rgba(232, 166, 61, .13);
+  --danger: #ff6a5e;
+  --danger-soft: rgba(255, 106, 94, .13);
+  --warn: #e8a63d;
+  --warn-soft: rgba(232, 166, 61, .13);
+  --ok: #35c48d;
+  --ok-soft: rgba(53, 196, 141, .13);
+  --focus: #1af6ff;
+  --changed-on-soft: #e8a63d;
+  --danger-on-soft: #ff6a5e;
+  --warn-on-soft: #e8a63d;
+  --ok-on-soft: #35c48d;
+  --r-card: 0px;
+  --r-sheet: 0px;
+  --r-ctl: 0px;
+  --r-pill: 0px;
+  --r-chip: 0px;
+  --shadow: 0 0 24px rgba(255, 45, 120, 0.28), 6px 6px 0 rgba(0, 0, 0, .5);
+  --shadow-sm: 3px 3px 0 rgba(255, 45, 120, 0.3);
+  --shadow-hover: inset 0 0 0 1px rgba(255, 45, 120, 0.8);
+  --shadow-drag: 6px 6px 0 rgba(0, 0, 0, .55), 0 0 18px rgba(0, 245, 255, 0.35);
+  --shadow-tile: 4px 4px 0 rgba(0, 0, 0, .5);
+  --shadow-tile-hover: 5px 5px 0 rgba(0, 0, 0, .55), 0 0 12px rgba(255, 45, 120, 0.25);
+  --toast-bg: #0e0820;
+  --toast-fg: #e8d8ff;
+  --toast-accent: #00f5ff;
+  --tile-hairline: rgba(0, 245, 255, 0.25);
+  --font: "VT323", monospace;
+  --font-display: "Press Start 2P", monospace;
+  --font-mono: "VT323", monospace;
+  --board-line: rgba(0, 245, 255, 0.13);
+  --outline-w: 2px;
+  --m-press: 120ms;
+  --m-hover: 180ms;
+  --m-panel: 280ms;
+  --m-dialog: 300ms;
+  --m-pause: 2600ms;
+  --m-slow: 700ms;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --spring: cubic-bezier(0.34, 1.35, 0.64, 1);
+  --dur-1: 120ms;
+  --dur-2: 200ms;
+  --dur-3: 320ms;
+  --dur-4: 500ms;
+}
+
+html[data-theme="mk1300"][data-mode="light"][data-palette="mk-matrix"] {
+  color-scheme: light;
+  --bg: #b8ffca;
+  --board: #eaffef;
+  --surface: #eaffef;
+  --surface-2: #aef3c0;
+  --surface-3: #a2e1b2;
+  --ink: #000500;
+  --ink-2: #334b39;
+  --muted: #4b6b52;
+  --faint: #7daf89;
+  --backdrop: rgba(0, 5, 0, 0.38);
+  --line: rgba(0, 255, 65, 0.3);
+  --line-strong: rgba(0, 255, 65, 0.55);
+  --accent: #00ff41;
+  --accent-hi: #006b0d;
+  --accent-ink: #002e0c;
+  --accent-soft: #a5ffbc;
+  --accent-on-soft: #00660c;
+  --accent-on-soft-hi: #00710d;
+  --changed: #9a5a06;
+  --changed-soft: #f7ecd7;
+  --danger: #bf2b23;
+  --danger-soft: #f9e3e0;
+  --warn: #8a5a08;
+  --warn-soft: #f7ecd2;
+  --ok: #0e7c57;
+  --ok-soft: #e0f1e8;
+  --focus: #006b0d;
+  --changed-on-soft: #9a5a06;
+  --danger-on-soft: #bf2b23;
+  --warn-on-soft: #8a5a08;
+  --ok-on-soft: #0a6547;
+  --r-card: 0px;
+  --r-sheet: 0px;
+  --r-ctl: 0px;
+  --r-pill: 0px;
+  --r-chip: 0px;
+  --shadow: 0 0 24px rgba(0, 255, 65, 0.18), 6px 6px 0 rgba(0, 5, 0, 0.22);
+  --shadow-sm: 3px 3px 0 rgba(0, 5, 0, 0.2);
+  --shadow-hover: inset 0 0 0 1px rgba(0, 255, 65, 0.7);
+  --shadow-drag: 6px 6px 0 rgba(0, 5, 0, 0.28), 0 0 18px rgba(0, 143, 17, 0.3);
+  --shadow-tile: 4px 4px 0 rgba(0, 5, 0, 0.22);
+  --shadow-tile-hover: 5px 5px 0 rgba(0, 5, 0, 0.26), 0 0 12px rgba(0, 255, 65, 0.2);
+  --toast-bg: #000500;
+  --toast-fg: #b8ffca;
+  --toast-accent: #006b0d;
+  --tile-hairline: rgba(0, 5, 0, 0.13);
+  --font: "VT323", monospace;
+  --font-display: "Press Start 2P", monospace;
+  --font-mono: "VT323", monospace;
+  --board-line: rgba(0, 5, 0, 0.1);
+  --outline-w: 2px;
+  --m-press: 120ms;
+  --m-hover: 180ms;
+  --m-panel: 280ms;
+  --m-dialog: 300ms;
+  --m-pause: 2600ms;
+  --m-slow: 700ms;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --spring: cubic-bezier(0.34, 1.35, 0.64, 1);
+  --dur-1: 120ms;
+  --dur-2: 200ms;
+  --dur-3: 320ms;
+  --dur-4: 500ms;
+}
+
+html[data-theme="mk1300"][data-mode="dark"][data-palette="mk-matrix"] {
+  color-scheme: dark;
+  --bg: #0f140f;
+  --board: #000d00;
+  --surface: #001500;
+  --surface-2: #122512;
+  --surface-3: #243624;
+  --ink: #00ff41;
+  --ink-2: #04c434;
+  --muted: #069f2d;
+  --faint: #0a5f1f;
+  --backdrop: rgba(2, 2, 10, .72);
+  --line: rgba(0, 255, 65, 0.28);
+  --line-strong: rgba(0, 255, 65, 0.55);
+  --accent: #1aff54;
+  --accent-hi: #4bb057;
+  --accent-ink: #052e0f;
+  --accent-soft: rgba(0, 255, 65, 0.16);
+  --accent-on-soft: #30ff65;
+  --accent-on-soft-hi: #40ff71;
+  --changed: #e8a63d;
+  --changed-soft: rgba(232, 166, 61, .13);
+  --danger: #ff6a5e;
+  --danger-soft: rgba(255, 106, 94, .13);
+  --warn: #e8a63d;
+  --warn-soft: rgba(232, 166, 61, .13);
+  --ok: #35c48d;
+  --ok-soft: rgba(53, 196, 141, .13);
+  --focus: #4bb057;
+  --changed-on-soft: #e8a63d;
+  --danger-on-soft: #ff6a5e;
+  --warn-on-soft: #e8a63d;
+  --ok-on-soft: #35c48d;
+  --r-card: 0px;
+  --r-sheet: 0px;
+  --r-ctl: 0px;
+  --r-pill: 0px;
+  --r-chip: 0px;
+  --shadow: 0 0 24px rgba(0, 255, 65, 0.28), 6px 6px 0 rgba(0, 0, 0, .5);
+  --shadow-sm: 3px 3px 0 rgba(0, 255, 65, 0.3);
+  --shadow-hover: inset 0 0 0 1px rgba(0, 255, 65, 0.8);
+  --shadow-drag: 6px 6px 0 rgba(0, 0, 0, .55), 0 0 18px rgba(0, 143, 17, 0.35);
+  --shadow-tile: 4px 4px 0 rgba(0, 0, 0, .5);
+  --shadow-tile-hover: 5px 5px 0 rgba(0, 0, 0, .55), 0 0 12px rgba(0, 255, 65, 0.25);
+  --toast-bg: #000d00;
+  --toast-fg: #00ff41;
+  --toast-accent: #008f11;
+  --tile-hairline: rgba(0, 143, 17, 0.25);
+  --font: "VT323", monospace;
+  --font-display: "Press Start 2P", monospace;
+  --font-mono: "VT323", monospace;
+  --board-line: rgba(0, 143, 17, 0.13);
+  --outline-w: 2px;
+  --m-press: 120ms;
+  --m-hover: 180ms;
+  --m-panel: 280ms;
+  --m-dialog: 300ms;
+  --m-pause: 2600ms;
+  --m-slow: 700ms;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --spring: cubic-bezier(0.34, 1.35, 0.64, 1);
+  --dur-1: 120ms;
+  --dur-2: 200ms;
+  --dur-3: 320ms;
+  --dur-4: 500ms;
+}
+
+html[data-theme="mk1300"][data-mode="light"][data-palette="mk-synthwave"] {
+  color-scheme: light;
+  --bg: #feeeff;
+  --board: #fffaff;
+  --surface: #fffaff;
+  --surface-2: #f3e2f5;
+  --surface-3: #e5d2e8;
+  --ink: #2b0b3d;
+  --ink-2: #664a73;
+  --muted: #775d83;
+  --faint: #baa5c1;
+  --backdrop: rgba(43, 11, 61, 0.38);
+  --line: rgba(255, 0, 255, 0.3);
+  --line-strong: rgba(255, 0, 255, 0.55);
+  --accent: #ff00ff;
+  --accent-hi: #146d84;
+  --accent-ink: #2e002e;
+  --accent-soft: #fed6ff;
+  --accent-on-soft: #1c6181;
+  --accent-on-soft-hi: #1a6a89;
+  --changed: #9a5a06;
+  --changed-soft: #f7ecd7;
+  --danger: #bf2b23;
+  --danger-soft: #f9e3e0;
+  --warn: #8a5a08;
+  --warn-soft: #f7ecd2;
+  --ok: #0e7c57;
+  --ok-soft: #e0f1e8;
+  --focus: #146d84;
+  --changed-on-soft: #9a5a06;
+  --danger-on-soft: #bf2b23;
+  --warn-on-soft: #8a5a08;
+  --ok-on-soft: #0a6547;
+  --r-card: 0px;
+  --r-sheet: 0px;
+  --r-ctl: 0px;
+  --r-pill: 0px;
+  --r-chip: 0px;
+  --shadow: 0 0 24px rgba(255, 0, 255, 0.18), 6px 6px 0 rgba(43, 11, 61, 0.22);
+  --shadow-sm: 3px 3px 0 rgba(43, 11, 61, 0.2);
+  --shadow-hover: inset 0 0 0 1px rgba(255, 0, 255, 0.7);
+  --shadow-drag: 6px 6px 0 rgba(43, 11, 61, 0.28), 0 0 18px rgba(0, 255, 255, 0.3);
+  --shadow-tile: 4px 4px 0 rgba(43, 11, 61, 0.22);
+  --shadow-tile-hover: 5px 5px 0 rgba(43, 11, 61, 0.26), 0 0 12px rgba(255, 0, 255, 0.2);
+  --toast-bg: #2b0b3d;
+  --toast-fg: #feeeff;
+  --toast-accent: #146d84;
+  --tile-hairline: rgba(43, 11, 61, 0.13);
+  --font: "VT323", monospace;
+  --font-display: "Press Start 2P", monospace;
+  --font-mono: "VT323", monospace;
+  --board-line: rgba(43, 11, 61, 0.1);
+  --outline-w: 2px;
+  --m-press: 120ms;
+  --m-hover: 180ms;
+  --m-panel: 280ms;
+  --m-dialog: 300ms;
+  --m-pause: 2600ms;
+  --m-slow: 700ms;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --spring: cubic-bezier(0.34, 1.35, 0.64, 1);
+  --dur-1: 120ms;
+  --dur-2: 200ms;
+  --dur-3: 320ms;
+  --dur-4: 500ms;
+}
+
+html[data-theme="mk1300"][data-mode="dark"][data-palette="mk-synthwave"] {
+  color-scheme: dark;
+  --bg: #2b0b3d;
+  --board: #1a062d;
+  --surface: #3d1455;
+  --surface-2: #4b2461;
+  --surface-3: #58356d;
+  --ink: #fbc1ff;
+  --ink-2: #c794cf;
+  --muted: #c08ec8;
+  --faint: #6e457b;
+  --backdrop: rgba(2, 2, 10, .72);
+  --line: rgba(255, 0, 255, 0.28);
+  --line-strong: rgba(255, 0, 255, 0.55);
+  --accent: #ff1aff;
+  --accent-hi: #1affff;
+  --accent-ink: #2e052e;
+  --accent-soft: rgba(255, 0, 255, 0.16);
+  --accent-on-soft: #fe5cff;
+  --accent-on-soft-hi: #fe5cff;
+  --changed: #e8a63d;
+  --changed-soft: rgba(232, 166, 61, .13);
+  --danger: #ff6a5e;
+  --danger-soft: rgba(255, 106, 94, .13);
+  --warn: #e8a63d;
+  --warn-soft: rgba(232, 166, 61, .13);
+  --ok: #35c48d;
+  --ok-soft: rgba(53, 196, 141, .13);
+  --focus: #1affff;
+  --changed-on-soft: #e8a63d;
+  --danger-on-soft: #ff7471;
+  --warn-on-soft: #e8a63d;
+  --ok-on-soft: #35c48d;
+  --r-card: 0px;
+  --r-sheet: 0px;
+  --r-ctl: 0px;
+  --r-pill: 0px;
+  --r-chip: 0px;
+  --shadow: 0 0 24px rgba(255, 0, 255, 0.28), 6px 6px 0 rgba(0, 0, 0, .5);
+  --shadow-sm: 3px 3px 0 rgba(255, 0, 255, 0.3);
+  --shadow-hover: inset 0 0 0 1px rgba(255, 0, 255, 0.8);
+  --shadow-drag: 6px 6px 0 rgba(0, 0, 0, .55), 0 0 18px rgba(0, 255, 255, 0.35);
+  --shadow-tile: 4px 4px 0 rgba(0, 0, 0, .5);
+  --shadow-tile-hover: 5px 5px 0 rgba(0, 0, 0, .55), 0 0 12px rgba(255, 0, 255, 0.25);
+  --toast-bg: #1a062d;
+  --toast-fg: #fbc1ff;
+  --toast-accent: #00ffff;
+  --tile-hairline: rgba(0, 255, 255, 0.25);
+  --font: "VT323", monospace;
+  --font-display: "Press Start 2P", monospace;
+  --font-mono: "VT323", monospace;
+  --board-line: rgba(0, 255, 255, 0.13);
+  --outline-w: 2px;
+  --m-press: 120ms;
+  --m-hover: 180ms;
+  --m-panel: 280ms;
+  --m-dialog: 300ms;
+  --m-pause: 2600ms;
+  --m-slow: 700ms;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --spring: cubic-bezier(0.34, 1.35, 0.64, 1);
+  --dur-1: 120ms;
+  --dur-2: 200ms;
+  --dur-3: 320ms;
+  --dur-4: 500ms;
+}
+
+html[data-theme="mk1300"][data-mode="light"][data-palette="mk-solar"] {
+  color-scheme: light;
+  --bg: #fffcf0;
+  --board: #ebe4cf;
+  --surface: #ebe4cf;
+  --surface-2: #f5f0e1;
+  --surface-3: #eae4d9;
+  --ink: #4e342e;
+  --ink-2: #806c64;
+  --muted: #7a665e;
+  --faint: #c6bcb2;
+  --backdrop: rgba(78, 52, 46, 0.38);
+  --line: rgba(255, 111, 0, 0.3);
+  --line-strong: rgba(255, 111, 0, 0.55);
+  --accent: #ff6f00;
+  --accent-hi: #91612f;
+  --accent-ink: #2e1400;
+  --accent-soft: #ffeed8;
+  --accent-on-soft: #8a5c34;
+  --accent-on-soft-hi: #906135;
+  --changed: #9a5a06;
+  --changed-soft: #f7ecd7;
+  --danger: #bf2b23;
+  --danger-soft: #f9e3e0;
+  --warn: #8a5a08;
+  --warn-soft: #f7ecd2;
+  --ok: #0e7c57;
+  --ok-soft: #e0f1e8;
+  --focus: #91612f;
+  --changed-on-soft: #91560b;
+  --danger-on-soft: #bf2b23;
+  --warn-on-soft: #8a5a08;
+  --ok-on-soft: #0a6547;
+  --r-card: 0px;
+  --r-sheet: 0px;
+  --r-ctl: 0px;
+  --r-pill: 0px;
+  --r-chip: 0px;
+  --shadow: 0 0 24px rgba(255, 111, 0, 0.18), 6px 6px 0 rgba(78, 52, 46, 0.22);
+  --shadow-sm: 3px 3px 0 rgba(78, 52, 46, 0.2);
+  --shadow-hover: inset 0 0 0 1px rgba(255, 111, 0, 0.7);
+  --shadow-drag: 6px 6px 0 rgba(78, 52, 46, 0.28), 0 0 18px rgba(255, 171, 64, 0.3);
+  --shadow-tile: 4px 4px 0 rgba(78, 52, 46, 0.22);
+  --shadow-tile-hover: 5px 5px 0 rgba(78, 52, 46, 0.26), 0 0 12px rgba(255, 111, 0, 0.2);
+  --toast-bg: #4e342e;
+  --toast-fg: #fffcf0;
+  --toast-accent: #91612f;
+  --tile-hairline: rgba(78, 52, 46, 0.13);
+  --font: "VT323", monospace;
+  --font-display: "Press Start 2P", monospace;
+  --font-mono: "VT323", monospace;
+  --board-line: rgba(78, 52, 46, 0.1);
+  --outline-w: 2px;
+  --m-press: 120ms;
+  --m-hover: 180ms;
+  --m-panel: 280ms;
+  --m-dialog: 300ms;
+  --m-pause: 2600ms;
+  --m-slow: 700ms;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --spring: cubic-bezier(0.34, 1.35, 0.64, 1);
+  --dur-1: 120ms;
+  --dur-2: 200ms;
+  --dur-3: 320ms;
+  --dur-4: 500ms;
+}
+
+html[data-theme="mk1300"][data-mode="dark"][data-palette="mk-solar"] {
+  color-scheme: dark;
+  --bg: #2b1a10;
+  --board: #3d2417;
+  --surface: #4a2c1c;
+  --surface-2: #573b2c;
+  --surface-3: #634a3c;
+  --ink: #ffe9d2;
+  --ink-2: #cab5a2;
+  --muted: #c1ac99;
+  --faint: #6f5c4e;
+  --backdrop: rgba(2, 2, 10, .72);
+  --line: rgba(255, 111, 0, 0.28);
+  --line-strong: rgba(255, 111, 0, 0.55);
+  --accent: #ff7d1a;
+  --accent-hi: #ffb353;
+  --accent-ink: #2e1705;
+  --accent-soft: rgba(255, 111, 0, 0.16);
+  --accent-on-soft: #ff994a;
+  --accent-on-soft-hi: #ff9a4b;
+  --changed: #e8a63d;
+  --changed-soft: rgba(232, 166, 61, .13);
+  --danger: #ff6a5e;
+  --danger-soft: rgba(255, 106, 94, .13);
+  --warn: #e8a63d;
+  --warn-soft: rgba(232, 166, 61, .13);
+  --ok: #35c48d;
+  --ok-soft: rgba(53, 196, 141, .13);
+  --focus: #ffb353;
+  --changed-on-soft: #e8a63d;
+  --danger-on-soft: #ff8d7e;
+  --warn-on-soft: #e8a63d;
+  --ok-on-soft: #35c48d;
+  --r-card: 0px;
+  --r-sheet: 0px;
+  --r-ctl: 0px;
+  --r-pill: 0px;
+  --r-chip: 0px;
+  --shadow: 0 0 24px rgba(255, 111, 0, 0.28), 6px 6px 0 rgba(0, 0, 0, .5);
+  --shadow-sm: 3px 3px 0 rgba(255, 111, 0, 0.3);
+  --shadow-hover: inset 0 0 0 1px rgba(255, 111, 0, 0.8);
+  --shadow-drag: 6px 6px 0 rgba(0, 0, 0, .55), 0 0 18px rgba(255, 171, 64, 0.35);
+  --shadow-tile: 4px 4px 0 rgba(0, 0, 0, .5);
+  --shadow-tile-hover: 5px 5px 0 rgba(0, 0, 0, .55), 0 0 12px rgba(255, 111, 0, 0.25);
+  --toast-bg: #3d2417;
+  --toast-fg: #ffe9d2;
+  --toast-accent: #ffab40;
+  --tile-hairline: rgba(255, 171, 64, 0.25);
+  --font: "VT323", monospace;
+  --font-display: "Press Start 2P", monospace;
+  --font-mono: "VT323", monospace;
+  --board-line: rgba(255, 171, 64, 0.13);
+  --outline-w: 2px;
+  --m-press: 120ms;
+  --m-hover: 180ms;
+  --m-panel: 280ms;
+  --m-dialog: 300ms;
+  --m-pause: 2600ms;
+  --m-slow: 700ms;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --spring: cubic-bezier(0.34, 1.35, 0.64, 1);
+  --dur-1: 120ms;
+  --dur-2: 200ms;
+  --dur-3: 320ms;
+  --dur-4: 500ms;
+}
+
+/* MK1300 design rules (hand-written): pixel type, scanlines, hard glow.
+   Scoped to the mk1300 theme; Paper is untouched. Square corners and hard
+   offset shadows come from the token blocks above (--r-*: 0, --shadow*). */
+
+/* Square corners everywhere in this theme: much of shell.css/board-canvas.css
+   hard-codes radii (board frame, toast, segmented controls, badges), so the
+   --r-* tokens alone are not enough. :where keeps specificity at the attribute
+   level; palette discs keep their circular shape (owner decision, all themes). */
+html[data-theme="mk1300"] :where(body *) {
+  border-radius: 0;
+}
+html[data-theme="mk1300"] .palette-swatch {
+  border-radius: 50%;
+}
+
+/* Scanline overlay over the whole app (the site's signature CRT layer). */
+html[data-theme="mk1300"] .shell-root::after {
+  content: ""; position: fixed; inset: 0; z-index: 120; pointer-events: none;
+  background: repeating-linear-gradient(0deg, transparent 0 2px, rgba(0, 0, 0, 0.18) 2px 3px);
+}
+/* Light modes: the same stripes read as grunge on pale surfaces — halve them. */
+html[data-theme="mk1300"][data-mode="light"] .shell-root::after {
+  background: repeating-linear-gradient(0deg, transparent 0 2px, rgba(0, 0, 0, 0.09) 2px 3px);
+}
+
+/* Arcade label treatment: uppercase, tracked-out labels and nav text. */
+html[data-theme="mk1300"] .side-label,
+html[data-theme="mk1300"] .nav-text,
+html[data-theme="mk1300"] .section-head h3 {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+html[data-theme="mk1300"] [data-slot="button"] {
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* Pixel display type for brand/titles/figures (VT323 carries body text via --font). */
+html[data-theme="mk1300"] .brand-name,
+html[data-theme="mk1300"] .modal-title {
+  font-family: var(--font-display);
+}
+html[data-theme="mk1300"] .brand-name { font-size: 11px; letter-spacing: 0.04em; }
+html[data-theme="mk1300"] .modal-title { font-size: 13px; }
+html[data-theme="mk1300"] .insp-name {
+  font-family: var(--font-display);
+  font-size: 14px;
+  line-height: 1.5;
+  text-shadow: 0 0 12px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+html[data-theme="mk1300"] .ov-progress-value {
+  font-family: var(--font-display);
+  font-size: 20px;
+  text-shadow: 0 0 18px color-mix(in srgb, var(--accent) 40%, transparent);
+}
