@@ -313,10 +313,14 @@ function Board({ arts, tracked, changedIds, flash, tree, mode, ratio, homeRatio,
   function syncOverlays(v = view.get()) {
     const o = overlay.current;
     if (o.select && o.selectId) {
-      const r = screenRect(o.selectId, v);
-      if (r) place(o.select, r);
-      // resizing a big outline on every frame of a glide is wasted work: it shows once the view settles
-      o.select.classList.toggle("gliding", view.isAnimating());
+      // While gliding the outline is visibility:hidden (.gliding), so positioning it per frame
+      // is pure waste: sync it once when the view settles (the settled frame is not animating).
+      const gliding = view.isAnimating();
+      o.select.classList.toggle("gliding", gliding);
+      if (!gliding) {
+        const r = screenRect(o.selectId, v);
+        if (r) place(o.select, r);
+      }
     }
     const id = hover.current.id;
     if (id && o.hover) {
@@ -843,6 +847,7 @@ function Board({ arts, tracked, changedIds, flash, tree, mode, ratio, homeRatio,
             selectedId={selectedId}
             register={register}
             ghost={ghostRef}
+            view={view}
           />
         </div>
 

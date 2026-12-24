@@ -155,19 +155,25 @@ export async function fetchTileEtag(fetchImpl, tx, ty) {
 // Web Crypto (Worker and Node ≥19 both provide it); FNV-1a fallback keeps the
 // function total if subtle is somehow absent — either way the value only has
 // to be stable for identical inputs and differ when any part differs.
+// The `v3:` prefix versions the fingerprint FORMAT: stored summaries from before
+// this version hold bare hashes, and the client recognizes those as legacy and
+// migrates them silently (adopt + refresh) instead of flagging every tracked art
+// as changed on the first poll after a format change. Bump the prefix (and the
+// /health contract version in index.js + the client's WORKER_CONTRACT_VERSION)
+// whenever the part derivation changes.
 export async function compositeEtag(parts) {
   const text = parts.join("\n");
   const subtle = globalThis.crypto?.subtle;
   if (subtle) {
     const digest = await subtle.digest("SHA-256", new TextEncoder().encode(text));
-    return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+    return `v3:${[...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
   }
   let hash = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
     hash ^= text.charCodeAt(i);
     hash = Math.imul(hash, 0x01000193);
   }
-  return `fnv:${(hash >>> 0).toString(16)}`;
+  return `v3:fnv:${(hash >>> 0).toString(16)}`;
 }
 
 // At most 6 upstream fetches in flight (also the Workers simultaneous-connections

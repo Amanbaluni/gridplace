@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { join, sep } from "node:path";
 import { TILE_HOST } from "../src/services/tileService.js";
 import { STATS_CONNECT_SRC } from "../src/services/artStatsConfig.js";
-import { THEMES } from "../src/theme/themeStore.js";
+import { PALETTES } from "../src/theme/themeStore.js";
 
 // Phase 7 — the parts of the security posture that can be checked without a Cloudflare deployment:
 // the headers file, the self-hosted font, no third-party font link, no React inline styles (so
@@ -77,13 +77,20 @@ const reduce = (tokens.match(/@media \(prefers-reduced-motion: reduce\) \{([\s\S
 ok(/\.animate-spin[^{]*\{[^}]*infinite/.test(reduce), "reduced motion keeps the spinner turning");
 ok(/\.art-tile\.loading::after[^{]*\{[^}]*animation:\s*none/.test(reduce), "and stills the loading sweep");
 
-// Theme hexes live only in the tokens.css fallback and themes.css; component stylesheets speak in
-// semantic tokens exclusively, so a theme restyle can never sneak a raw colour into panels/board.
+// Theme hexes live only in the tokens.css fallback, themes.css and palettes.css; component
+// stylesheets speak in semantic tokens exclusively, so a theme restyle can never sneak a raw
+// colour into panels/board.
 const componentCss = [read("src/styles/board-canvas.css"), read("src/index.css")]
   .join("\n");
-ok(!/#[0-9a-f]{3,8}\b/i.test(componentCss), "no hex colours outside tokens.css fallback + themes.css");
-const themesCss = read("src/styles/themes.css");
-ok((themesCss.match(/html\[data-theme="[^"]+"\]\[data-mode="[^"]+"\] \{/g) || []).length === THEMES.length * 2, `themes.css defines all ${THEMES.length * 2} theme/mode blocks (${THEMES.length} themes)`);
+ok(!/#[0-9a-f]{3,8}\b/i.test(componentCss), "no hex colours outside tokens.css fallback + themes.css + palettes.css");
+const themesCss = `${read("src/styles/themes.css")}\n${read("src/styles/palettes.css")}`;
+ok((themesCss.match(/html\[data-theme="[^"]+"\]\[data-mode="[^"]+"\] \{/g) || []).length === 2, "themes.css defines the 2 Paper base theme/mode blocks");
+for (const [file, theme] of [["src/styles/retri-crt.css", "retri-crt"], ["src/styles/wplace.css", "wplace"]]) {
+  const sheet = read(file);
+  const want = PALETTES.filter((p) => p.theme === theme).length * 2;
+  const found = (sheet.match(new RegExp(`html\\[data-theme="${theme}"\\]\\[data-mode="(light|dark)"\\]\\[data-palette="[^"]+"\\]`, "g")) || []).length;
+  ok(found === want, `${file} defines all ${want} ${theme} palette blocks`);
+}
 
 // CSP `style-src 'self'` covers <style> and style attributes. React's `style={{}}` would be the one
 // construct that needs 'unsafe-inline'; everything must go through a class or the CSSOM instead.
@@ -120,8 +127,11 @@ for (const path of sources) {
   }
 }
 ok(offenders.length === 0, `no markup or code-injection sinks (${offenders.join(", ") || "none"})`);
-// Tailwind arbitrary values must not smuggle hex past the confinement above.
-const hexOffenders = sources.filter((path) => /\[[^\]\n]*#[0-9a-f]{3,8}\b/i.test(readFileSync(path, "utf8")));
+// Tailwind arbitrary values must not smuggle hex past the confinement above. The one reviewed
+// exemption is the palette registry in themeStore.js: its swatch arrays hold source hexes as
+// DATA (preview strips for palettes whose token blocks live in themes.css/palettes.css), not
+// as Tailwind arbitrary utilities — the bracket regex cannot tell the two apart.
+const hexOffenders = sources.filter((path) => !path.endsWith(`${sep}theme${sep}themeStore.js`) && /\[[^\]\n]*#[0-9a-f]{3,8}\b/i.test(readFileSync(path, "utf8")));
 ok(hexOffenders.length === 0, `no arbitrary hex utilities in JSX (${hexOffenders.join(", ") || "none"})`);
 
 // getImageData confinement: the one sanctioned use is the stats path reading

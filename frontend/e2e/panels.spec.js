@@ -12,7 +12,7 @@ mkdirSync(SHOTS, { recursive: true });
 
 async function setMode(page, mode, tileCount) {
   await page.evaluate(({ m }) => {
-    localStorage.setItem("gridplace-theme", JSON.stringify({ v: 2, theme: "paper", mode: m, accent: "cobalt" }));
+    localStorage.setItem("gridplace-theme", JSON.stringify({ v: 3, theme: "paper", mode: m }));
   }, { m: mode });
   await page.reload();
   await expect(page.locator(".art-tile")).toHaveCount(tileCount);

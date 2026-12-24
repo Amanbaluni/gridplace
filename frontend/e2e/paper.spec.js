@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { FIXTURE, findGrabbableTile, openBoard, openEmptyBoard, openToolsPanel, watchErrors } from "./helpers.js";
 
-// Paper (the sole theme): the Appearance card lists Paper + accents and a
-// picked mode/accent persists; no scanline/CRT layer exists anywhere (asserted
+// Paper is the default palette: the Appearance card lists the palettes and a
+// picked mode/palette persists; no scanline/CRT layer exists anywhere (asserted
 // below, with the byte-identical interior clip as the hard gate that nothing
 // paints over an art pixel); the panel geometry and the >=44px targets
 // hold at small windows; pressed controls keep >=4.5:1 text in both modes.
@@ -11,7 +11,7 @@ test.use({ serviceWorkers: "block" });
 
 async function setMode(page, mode) {
   await page.evaluate(({ m }) => {
-    localStorage.setItem("gridplace-theme", JSON.stringify({ v: 2, theme: "paper", mode: m, accent: "cobalt" }));
+    localStorage.setItem("gridplace-theme", JSON.stringify({ v: 3, theme: "paper", mode: m }));
   }, { m: mode });
   await page.reload();
   await expect(page.locator(".art-tile")).toHaveCount(FIXTURE.arts.length);
@@ -22,32 +22,37 @@ async function setMode(page, mode) {
   await expect(page.locator("html")).toHaveAttribute("data-mode", mode);
 }
 
-test("the Appearance card lists Paper and picks persist across reload", async ({ page }) => {
+test("the Appearance card lists palettes and picks persist across reload", async ({ page }) => {
   const errors = watchErrors(page);
   await openBoard(page);
 
   await page.getByRole("button", { name: /Appearance/ }).click();
   const card = page.getByRole("dialog", { name: "Appearance" });
   await expect(card).toBeVisible();
-  await expect(card).toContainText("Paper");
+  await expect(page.getByRole("radio", { name: "Paper palette" })).toBeVisible();
   await expect(page.getByRole("radio", { name: "Dark" })).toBeVisible();
-  await expect(page.getByTestId("accent-ember")).toBeVisible();
+  await expect(page.getByTestId("palette-attio")).toBeVisible();
+  await expect(page.getByTestId("palette-handled")).toBeVisible();
+  await expect(page.getByTestId("palette-royal-copenhagen")).toBeVisible();
 
   await page.getByRole("radio", { name: "Dark" }).click();
-  await page.getByTestId("accent-ember").click();
+  await page.getByTestId("palette-attio").click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "paper");
+  await expect(page.locator("html")).toHaveAttribute("data-palette", "attio");
   await expect(page.locator("html")).toHaveAttribute("data-mode", "dark");
-  await expect(page.locator("html")).toHaveAttribute("data-accent", "ember");
+  expect(await page.evaluate(() => document.documentElement.dataset.accent), "no data-accent remains").toBeUndefined();
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("gridplace-theme")));
-  expect(stored.theme, "the theme choice is saved on this device").toBe("paper");
+  expect(stored.v, "pref is v4").toBe(4);
+  expect(stored.theme, "the theme stays paper").toBe("paper");
+  expect(stored.palette, "the palette choice is saved on this device").toBe("attio");
   expect(stored.mode, "the mode choice is saved on this device").toBe("dark");
-  expect(stored.accent, "the accent choice is saved on this device").toBe("ember");
+  expect(stored.accent, "no single-colour accent field anymore").toBeUndefined();
 
   await page.reload();
   await expect(page.locator(".art-tile")).toHaveCount(FIXTURE.arts.length);
   await expect(page.locator("html")).toHaveAttribute("data-theme", "paper");
+  await expect(page.locator("html")).toHaveAttribute("data-palette", "attio");
   await expect(page.locator("html")).toHaveAttribute("data-mode", "dark");
-  await expect(page.locator("html")).toHaveAttribute("data-accent", "ember");
   expect(errors).toEqual([]);
 });
 
@@ -296,7 +301,7 @@ test.describe("reduced motion", () => {
   test("there is no CRT blink in Paper", async ({ page }) => {
     const errors = watchErrors(page);
     await openEmptyBoard(page);
-    await page.evaluate(() => localStorage.setItem("gridplace-theme", JSON.stringify({ v: 2, theme: "paper", mode: "dark", accent: "cobalt" })));
+    await page.evaluate(() => localStorage.setItem("gridplace-theme", JSON.stringify({ v: 3, theme: "paper", mode: "dark" })));
     await page.reload();
     await expect(page.locator(".board-empty-title")).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "paper");

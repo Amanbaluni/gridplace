@@ -102,8 +102,11 @@ export default function StatsView({ art, data, updatedAt, isChanged, onRefresh, 
     onRefresh?.();
   };
 
-  const unpaintedOnly = data.completed === 0;
-  const fullyDone = total > 0 && data.completed >= total;
+  // The colour table shows whenever anything is painted on the template area — even if
+  // nothing placed is correct yet (completed === 0 but incorrect > 0: the table lists what
+  // the template needs, with every Left still full). The message replaces the table only
+  // when the whole area is transparent (nothing painted at all).
+  const nothingPainted = data.completed === 0 && data.incorrect === 0;
 
   return (
     <div ref={rootRef} className="stats-view" data-variant={variant}>
@@ -181,12 +184,11 @@ export default function StatsView({ art, data, updatedAt, isChanged, onRefresh, 
           </div>
         </div>
 
-        {unpaintedOnly ? (
+        {nothingPainted ? (
           <div className="colour-scroll colour-empty"><p className="muted-note">Nothing painted yet. The first check will list the colours you need.</p></div>
-        ) : fullyDone ? (
-          <div className="colour-scroll colour-empty"><p className="muted-note">Every pixel is painted. There are no colours left to mix.</p></div>
         ) : (
           <>
+            {remainingSegs.length > 0 && (
             <div className="stack-bar" aria-hidden="true" onPointerLeave={() => setSegHl(null)}>
               {remainingSegs.map((r, i) => (
                 <span
@@ -201,6 +203,7 @@ export default function StatsView({ art, data, updatedAt, isChanged, onRefresh, 
                 />
               ))}
             </div>
+            )}
             <div className="colour-scroll">
               <table className="colour-table" aria-label="Colours">
                 <thead><tr><th scope="col">Colour</th><th scope="col">Total</th><th scope="col">Left</th></tr></thead>

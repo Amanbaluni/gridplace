@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
+import { detectDeviceClass } from "../board/model/memory.js";
 
-// Two shared IntersectionObservers for the whole board (on screen, and a 25% margin around it). A
+// Two shared IntersectionObservers for the whole board (on screen, and a tiered margin around it). A
 // per-art observer meant up to 100 observers and 100 React updates; this shares the browser work.
 // `useNearScreen` turns them into one number:
 //   2 = on screen, 1 = just off screen (within the margin), 0 = far away
@@ -8,7 +9,7 @@ import { useEffect, useState } from "react";
 // The store is a factory so tests can inject a fake IntersectionObserver; the app shares the default
 // instance, because the whole point is one pair of observers for every art.
 
-export function createNearScreen({ Observer = globalThis.IntersectionObserver } = {}) {
+export function createNearScreen({ Observer = globalThis.IntersectionObserver, marginPct = 25 } = {}) {
   const records = new Map();   // element -> { near, onScreen, set }
   let nearObserver = null;
   let onScreenObserver = null;
@@ -21,7 +22,7 @@ export function createNearScreen({ Observer = globalThis.IntersectionObserver } 
         if (margin) record.near = entry.isIntersecting; else record.onScreen = entry.isIntersecting;
         record.set(record.onScreen ? 2 : record.near ? 1 : 0);
       }
-    }, { rootMargin: margin ? "25%" : "0px" });
+    }, { rootMargin: margin ? `${marginPct}%` : "0px" });
   }
 
   // Starts watching `element` and reports levels through `setLevel`. Returns a function that stops.
@@ -48,7 +49,10 @@ export function createNearScreen({ Observer = globalThis.IntersectionObserver } 
   return { observe, size: () => records.size };
 }
 
-const shared = createNearScreen();
+// Upper-tier devices preload a wider ring (60%) so arts revealed by a glide are already
+// painted when they arrive; base tier keeps 25%. Either way the margin stays ahead of the
+// cull margin (40% of the larger window axis), so nothing visible-but-culled-in is blank.
+const shared = createNearScreen({ marginPct: detectDeviceClass().tier === "upper" ? 60 : 25 });
 
 // Where `ref`'s element is relative to the screen. Far arts skip refreshing; they catch up as soon as
 // they come back.

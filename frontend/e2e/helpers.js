@@ -31,7 +31,7 @@ export async function stubStatsFixture(page) {
     const url = new URL(route.request().url());
     const cors = { "access-control-allow-origin": "*" };
     if (url.pathname === "/health") {
-      await route.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify({ ok: true, version: 2 }) });
+      await route.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify({ ok: true, version: 3 }) });
       return;
     }
     if (url.pathname === "/hashes") {

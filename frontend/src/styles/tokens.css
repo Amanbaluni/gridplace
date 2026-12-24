@@ -28,6 +28,29 @@
   font-display: swap;
   src: url("/fonts/jetbrains-mono-600.woff2") format("woff2");
 }
+/* Retri CRT theme fonts (Press Start 2P display + VT323 terminal body), self-hosted OFL. */
+@font-face {
+  font-family: "Press Start 2P";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/press-start-2p-400.woff2") format("woff2");
+}
+@font-face {
+  font-family: "VT323";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/vt323-400.woff2") format("woff2");
+}
+/* Wplace theme display face (Pixelify Sans, from wplace's pixel-ui), self-hosted OFL. */
+@font-face {
+  font-family: "Pixelify Sans";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/pixelify-sans-var.woff2") format("woff2");
+}
 
 /* ---------- design tokens: the semantic contract ---------- */
 /* This file holds the contract names, base element rules and the :root fallback. The fallback is the
@@ -43,7 +66,6 @@
   --line: #e3e1d8; --line-strong: #cdc9bc;
   --accent: #2a56c6; --accent-hi: #1e43a8; --accent-ink: #ffffff; --accent-soft: #e5ebfb;
   --accent-on-soft: #1e43a8; --accent-on-soft-hi: #2a56c6;
-  --accent-cobalt: #2a56c6; --accent-ember: #cf3d1e; --accent-moss: #3c7a3a; --accent-plum: #7b3fa6;
   --changed: #9a5a06; --changed-soft: #f7ecd7;
   --danger: #bf2b23; --danger-soft: #f9e3e0;
   --warn: #8a5a08; --warn-soft: #f7ecd2;

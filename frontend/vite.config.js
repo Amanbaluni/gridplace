@@ -28,7 +28,7 @@ function statsDevMiddleware() {
         if (req.method !== "GET") return methodNotAllowed(res);
         res.setHeader("Content-Type", "application/json");
         res.setHeader("Access-Control-Allow-Origin", "*");
-        res.end(JSON.stringify({ ok: true, version: 2 }));
+        res.end(JSON.stringify({ ok: true, version: 3 }));
       });
       server.middlewares.use("/art", async (req, res, next) => {
         if (req.method !== "GET") return methodNotAllowed(res);

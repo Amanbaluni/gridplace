@@ -1,8 +1,8 @@
 /* ---------- themes: the only place theme hexes live (plus the paper-light fallback in tokens.css) ---------- */
-/* Paper only (prototype rebuild): two base blocks (light/dark) defining the IDENTICAL variable
-   set — tests/themes.mjs fails until a future skin block matches it — plus accent override
-   blocks ([data-accent]) that swap only the accent variables. Components use semantic tokens
-   only (Tailwind utilities mapped in src/index.css). */
+/* Paper (the default palette): two base blocks (light/dark) defining the IDENTICAL variable
+   set — tests/themes.mjs fails until a future skin block matches it. Whole-app palettes
+   beyond Paper live in palettes.css (generated from maxibestof.one source hexes, same token
+   set). Components use semantic tokens only (Tailwind utilities mapped in src/index.css). */
 
 html[data-theme="paper"][data-mode="light"] {
   color-scheme: light;
@@ -13,7 +13,6 @@ html[data-theme="paper"][data-mode="light"] {
   --line: #e3e1d8; --line-strong: #cdc9bc;
   --accent: #2a56c6; --accent-hi: #1e43a8; --accent-ink: #ffffff; --accent-soft: #e5ebfb;
   --accent-on-soft: #1e43a8; --accent-on-soft-hi: #2a56c6;
-  --accent-cobalt: #2a56c6; --accent-ember: #cf3d1e; --accent-moss: #3c7a3a; --accent-plum: #7b3fa6;
   --changed: #9a5a06; --changed-soft: #f7ecd7;
   --danger: #bf2b23; --danger-soft: #f9e3e0;
   --warn: #8a5a08; --warn-soft: #f7ecd2;
@@ -47,7 +46,6 @@ html[data-theme="paper"][data-mode="dark"] {
   --line: #2b2b31; --line-strong: #3d3d45;
   --accent: #8aa8ff; --accent-hi: #aac1ff; --accent-ink: #07102a; --accent-soft: rgba(112, 148, 255, .16);
   --accent-on-soft: #aac1ff; --accent-on-soft-hi: #c3d2ff;
-  --accent-cobalt: #8aa8ff; --accent-ember: #f26643; --accent-moss: #7fc879; --accent-plum: #c58cf0;
   --changed: #e8a63d; --changed-soft: rgba(232, 166, 61, .13);
   --danger: #ff6a5e; --danger-soft: rgba(255, 106, 94, .13);
   --warn: #e8a63d; --warn-soft: rgba(232, 166, 61, .13);
@@ -72,32 +70,7 @@ html[data-theme="paper"][data-mode="dark"] {
   --dur-1: 120ms; --dur-2: 200ms; --dur-3: 320ms; --dur-4: 500ms;
 }
 
-/* Accent colourways: swap only the accent variables (+ focus ring follows accent-hi).
-   Cobalt is the base value in both blocks above; these blocks cover the other three. */
-html[data-theme="paper"][data-mode="light"][data-accent="ember"] {
-  --accent: #cf3d1e; --accent-hi: #b53317; --accent-ink: #ffffff; --accent-soft: #fae7e0;
-  --accent-on-soft: #a82c14; --accent-on-soft-hi: #8f2410; --focus: #b53317;
-}
-html[data-theme="paper"][data-mode="light"][data-accent="moss"] {
-  --accent: #3c7a3a; --accent-hi: #2e5f2d; --accent-ink: #ffffff; --accent-soft: #e5f0e2;
-  --accent-on-soft: #2e5f2d; --accent-on-soft-hi: #1f4d1e; --focus: #2e5f2d;
-}
-html[data-theme="paper"][data-mode="light"][data-accent="plum"] {
-  --accent: #7b3fa6; --accent-hi: #632f8a; --accent-ink: #ffffff; --accent-soft: #f0e5f8;
-  --accent-on-soft: #632f8a; --accent-on-soft-hi: #7b3fa6; --focus: #632f8a;
-}
-html[data-theme="paper"][data-mode="dark"][data-accent="ember"] {
-  --accent: #f26643; --accent-hi: #ff8a6b; --accent-ink: #1c0d08; --accent-soft: rgba(242, 102, 67, .15);
-  --accent-on-soft: #ff8a6b; --accent-on-soft-hi: #ffa68f; --focus: #ff8a6b;
-}
-html[data-theme="paper"][data-mode="dark"][data-accent="moss"] {
-  --accent: #7fc879; --accent-hi: #9bd996; --accent-ink: #0a1a08; --accent-soft: rgba(127, 200, 121, .15);
-  --accent-on-soft: #9bd996; --accent-on-soft-hi: #b5e6b0; --focus: #9bd996;
-}
-html[data-theme="paper"][data-mode="dark"][data-accent="plum"] {
-  --accent: #c58cf0; --accent-hi: #d6a8f7; --accent-ink: #170826; --accent-soft: rgba(198, 140, 240, .15);
-  --accent-on-soft: #d6a8f7; --accent-on-soft-hi: #e4c2fa; --focus: #d6a8f7;
-}
+/* (Single-colour accent colourways were replaced by whole-app palettes — see palettes.css.) */
 
 /* Paper chrome details that belong to the skin, not the components. */
 html[data-theme="paper"] .modal-title { font-family: var(--font-display); font-weight: 650; letter-spacing: -0.018em; }

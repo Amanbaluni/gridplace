@@ -1,7 +1,10 @@
 import { expect, test } from "@playwright/test";
-import { FIXTURE, openBoard, openBoardReadable, markedByArt, refreshTiles, watchErrors } from "./helpers.js";
+import { createHash } from "node:crypto";
+import { FIXTURE, openBoard, openBoardReadable, openSeededBoard, markedByArt, refreshTiles, watchErrors } from "./helpers.js";
 import { TILE_HOST } from "../src/services/tileService.js";
-import { splitPng, solidPng, spotPng } from "./png.mjs";
+import { splitPng, solidPng, spotPng, tileBundlePng } from "./png.mjs";
+import { PALETTE_VERSION } from "../src/board/model/wplacePalette.js";
+import { reconcile } from "../src/board/model/layout/reconcile.js";
 
 // The production build registers its service worker. Once it controls the page, WebKit sends the
 // page's image requests through it before the test's route stubs see them, so a refreshed tile would
@@ -244,5 +247,122 @@ test("a single changed pixel on a 2-million-pixel art is detected end to end", a
   expect(result.points[0], "the marked pixel is where the tile changed").toEqual([1500, 500]);
   expect(result.changed.slice(0, 3), "the tile pixel was drawn 1:1 onto the art").toEqual(SPOT);
   expect(result.neighbour.slice(0, 3), "the next pixel is untouched").toEqual(BASE);
+  expect(errors).toEqual([]);
+});
+
+// Pixel baselines persist across sessions: a stats compute stores a palette-index snapshot
+// (services/baselines.js), the tracker seeds from it on reopen, and Compare toggling never
+// reseeds. So marks show changes since the last compute before the site closed, survive
+// Compare off/on, and survive a reload — not merely since Compare was pressed.
+test("marks persist across Compare toggle and across reopen (baseline since last close)", async ({ page }) => {
+  const errors = watchErrors(page);
+  const RATIO = 16 / 9;
+  const WHITE = solidPng(1000, 1000, [255, 255, 255]);
+  const arts = [{ _id: "base-0", name: "Baseline art", tx: 700, ty: 700, px: 10, py: 10, width: 300, height: 200 }];
+  const boardData = { type: "gridplace-board", version: 1, exportedAt: "2026-12-24T00:00:00.000Z", arts, layout: reconcile(null, arts, RATIO), ratio: RATIO };
+
+  let currentTile = BLACK;
+  const spansFor = (ox, oy, w, h) => {
+    const out = [];
+    for (let ty = Math.floor(oy / 1000); ty <= Math.floor((oy + h - 1) / 1000); ty++)
+      for (let tx = Math.floor(ox / 1000); tx <= Math.floor((ox + w - 1) / 1000); tx++) out.push({ tx, ty, png: currentTile });
+    return out;
+  };
+  await page.route("https://stats.fixture/**", async (route) => {
+    const url = new URL(route.request().url());
+    const cors = { "access-control-allow-origin": "*" };
+    if (url.pathname === "/health") {
+      await route.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify({ ok: true, version: 3 }) });
+      return;
+    }
+    if (url.pathname === "/hashes") {
+      const rects = (url.searchParams.get("r") ?? "").split(";").filter(Boolean).map((p) => p.split(",").map(Number));
+      const etags = rects.map(([ox, oy, w, h]) => { const x = createHash("sha256"); spansFor(ox, oy, w, h).forEach((t) => x.update(t.png)); return `v3:${x.digest("hex")}`; });
+      await route.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify({ etags }) });
+      return;
+    }
+    const [ox, oy, w, h] = url.pathname.split("/").filter(Boolean).slice(1).map(Number);
+    const tiles = spansFor(ox, oy, w, h);
+    const x = createHash("sha256"); tiles.forEach((t) => x.update(t.png));
+    const etag = `v3:${x.digest("hex")}`;
+    if (url.searchParams.get("since") === etag) { await route.fulfill({ status: 304, headers: cors }); return; }
+    await route.fulfill({ status: 200, contentType: "application/octet-stream", headers: cors, body: tileBundlePng(tiles) });
+  });
+
+  await openSeededBoard(page, { board: boardData, tile: () => currentTile });
+  await expect(page.locator(".art-tile")).toHaveCount(1);
+  await expect.poll(() => page.evaluate(() =>
+    [...document.querySelectorAll(".art-tile")].filter((t) => !t.hidden && t.classList.contains("loading")).length,
+  ), { timeout: 30_000 }).toBe(0);
+
+  // All-white template; selecting the art computes against black tiles and stores the snapshot.
+  await page.evaluate(async ([a, version]) => {
+    const indices = new Uint8Array(a.width * a.height).fill(4);
+    await new Promise((resolve, reject) => {
+      const req = indexedDB.open("gridplace-art-stats", 1);
+      req.onupgradeneeded = () => { const s = req.result.createObjectStore("snapped", { keyPath: "key" }); s.createIndex("geometry", "geometryKey", { unique: false }); };
+      req.onsuccess = () => {
+        const tx = req.result.transaction("snapped", "readwrite");
+        tx.objectStore("snapped").put({
+          key: a._id,
+          geometry: { tx: a.tx, ty: a.ty, px: a.px, py: a.py, width: a.width, height: a.height },
+          geometryKey: `${a.tx},${a.ty},${a.px},${a.py},${a.width},${a.height}`,
+          width: a.width, height: a.height, indices, palette: [4],
+          needed: new Uint32Array([a.width * a.height]),
+          algorithm: "wplace-v1", paletteVersion: version, settings: {}, createdAt: Date.now(),
+          bytes: indices.byteLength + 4096,
+        });
+        tx.oncomplete = resolve; tx.onerror = () => reject(tx.error);
+      };
+      req.onerror = () => reject(req.error);
+    });
+  }, [arts[0], PALETTE_VERSION]);
+
+  await page.locator(".art-tile").first().click();
+  await expect(page.locator(".shell-inspector")).toContainText("0.0% complete", { timeout: 20000 });
+  await page.waitForTimeout(1200);
+
+  const snapFound = await page.evaluate(async (a) => {
+    const key = `${a.tx},${a.ty},${a.px},${a.py},${a.width},${a.height}`;
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open("gridplace-art-baselines", 1);
+      req.onsuccess = () => {
+        const get = req.result.transaction("snapshots", "readonly").objectStore("snapshots").get(key);
+        get.onsuccess = () => resolve(Boolean(get.result));
+        get.onerror = () => reject(get.error);
+      };
+      req.onerror = () => reject(req.error);
+    });
+  }, arts[0]);
+  expect(snapFound, "compute stored a pixel baseline snapshot").toBe(true);
+
+  // Tiles turn white; the redraw diffs against the black baseline.
+  currentTile = WHITE;
+  await refreshTiles(page);
+  await expect.poll(() => page.evaluate(() =>
+    [...document.querySelectorAll(".art-tile")].filter((t) => !t.hidden && t.classList.contains("loading")).length,
+  ), { timeout: 30_000 }).toBe(0);
+  await page.waitForTimeout(800);
+
+  const markedRatio = async () => (await markedByArt(page))[0]?.ratio ?? 0;
+  await page.getByTestId("compare-btn").click();
+  await expect.poll(markedRatio, { timeout: 15_000 }).toBeGreaterThan(0.5);
+
+  // Off/on must NOT reseed: marks persist.
+  await page.getByTestId("compare-btn").click();
+  await page.waitForTimeout(400);
+  await page.getByTestId("compare-btn").click();
+  await page.waitForTimeout(1200);
+  expect(await markedRatio(), "marks survive a Compare off/on toggle").toBeGreaterThan(0.5);
+
+  // Reopen: tiles still white, stored baseline still black (last compute) -> marks show again.
+  await page.reload();
+  await expect(page.locator(".art-tile")).toHaveCount(1);
+  await expect.poll(() => page.evaluate(() =>
+    [...document.querySelectorAll(".art-tile")].filter((t) => !t.hidden && t.classList.contains("loading")).length,
+  ), { timeout: 30_000 }).toBe(0);
+  await page.waitForTimeout(1200);
+  await page.getByTestId("compare-btn").click();
+  await expect.poll(markedRatio, { timeout: 15_000 }).toBeGreaterThan(0.5);
   expect(errors).toEqual([]);
 });

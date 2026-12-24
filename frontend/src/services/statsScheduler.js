@@ -30,8 +30,10 @@ import { captureSnappedTemplate } from "./captureSnap.js";
 import { snapSourceFromText } from "./snapSource.js";
 import { getSnapped, isStaleRecord } from "./snappedStore.js";
 import { summaryFor, writeSummary } from "./statsSummary.js";
+import { putBaseline } from "./baselines.js";
 
-const WORKER_CONTRACT_VERSION = 2; // must match worker/src/index.js /health (dev twin too)
+const WORKER_CONTRACT_VERSION = 3; // must match worker/src/index.js /health (dev twin too)
+const ETAG_FORMAT_PREFIX = "v3:"; // fingerprint format version (must match bundle.js compositeEtag)
 const TICK_MS = 15_000; // scheduler wake cadence (due checks only)
 const MIN_INTERVAL_MS = 3 * 60_000; // per-art minimum between hash polls / triggered computes
 const MAX_HASH_TILES = 40; // mirrors the Worker's per-invocation tile cap
@@ -73,8 +75,23 @@ function freshSnapshot() {
 }
 let snapshot = freshSnapshot();
 
+function storedEtag(art) {
+  return summaryFor(art)?.bundleEtag ?? null;
+}
+
+function isLegacyEtag(etag) {
+  return !!etag && !etag.startsWith(ETAG_FORMAT_PREFIX);
+}
+
 function baselineEtag(art) {
-  return summaryFor(art)?.bundleEtag ?? firstBaselineEtag.get(art._id) ?? null;
+  const stored = storedEtag(art);
+  // Legacy fingerprint format (pre-v3 bare hashes): adopt the observed fingerprint as the
+  // baseline so a format migration doesn't mark every tracked art changed. The poll loop
+  // still enqueues a quiet refresh compute, which rewrites the summary with a v3 etag.
+  if (stored && isLegacyEtag(stored)) {
+    return observedEtag.get(art._id) ?? firstBaselineEtag.get(art._id) ?? stored;
+  }
+  return stored ?? firstBaselineEtag.get(art._id) ?? null;
 }
 
 function isChanged(art) {
@@ -245,7 +262,10 @@ async function pollDueArtsInner() {
       lastPollAt.set(art._id, at);
       pollFailures.delete(art._id);
       observeEtag(art, etags[i]);
-      if (isChanged(art)) enqueueCompute(art, { reason: "poll" });
+      const legacy = storedEtag(art);
+      if (isChanged(art) || (legacy && isLegacyEtag(legacy) && etags[i] && etags[i] !== legacy)) {
+        enqueueCompute(art, { reason: "poll" });
+      }
     });
     emit();
   }
@@ -343,6 +363,7 @@ async function runCompute(entry) {
       signal: controller.signal,
       tiles: fetched.tiles,
       etag: fetched.etag,
+      collectIndices: true,
       onProgress: (done, total) => {
         progressById.set(id, { done, total });
         emit();
@@ -350,6 +371,10 @@ async function runCompute(entry) {
     });
     if (controller.signal.aborted) return finish(null);
     writeSummary(art, result);
+    // Cross-session pixel baseline for the change tracker (services/baselines.js):
+    // refreshed on every successful compute, so on reopen the tracker seeds from the
+    // picture as of the last compute before the site closed. Fire-and-forget.
+    if (result.indices) void putBaseline(art, result.indices).catch(() => {});
     observedEtag.set(id, result.bundleEtag);
     firstBaselineEtag.delete(id);
     lastComputeAt.set(id, Date.now());
