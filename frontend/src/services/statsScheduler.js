@@ -30,6 +30,7 @@ import { captureSnappedTemplate } from "./captureSnap.js";
 import { snapSourceFromText } from "./snapSource.js";
 import { getSnapped, isStaleRecord } from "./snappedStore.js";
 import { summaryFor, writeSummary } from "./statsSummary.js";
+import { putBaseline } from "./baselines.js";
 
 const WORKER_CONTRACT_VERSION = 3; // must match worker/src/index.js /health (dev twin too)
 const ETAG_FORMAT_PREFIX = "v3:"; // fingerprint format version (must match bundle.js compositeEtag)
@@ -362,6 +363,7 @@ async function runCompute(entry) {
       signal: controller.signal,
       tiles: fetched.tiles,
       etag: fetched.etag,
+      collectIndices: true,
       onProgress: (done, total) => {
         progressById.set(id, { done, total });
         emit();
@@ -369,6 +371,10 @@ async function runCompute(entry) {
     });
     if (controller.signal.aborted) return finish(null);
     writeSummary(art, result);
+    // Cross-session pixel baseline for the change tracker (services/baselines.js):
+    // refreshed on every successful compute, so on reopen the tracker seeds from the
+    // picture as of the last compute before the site closed. Fire-and-forget.
+    if (result.indices) void putBaseline(art, result.indices).catch(() => {});
     observedEtag.set(id, result.bundleEtag);
     firstBaselineEtag.delete(id);
     lastComputeAt.set(id, Date.now());

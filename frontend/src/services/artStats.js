@@ -55,11 +55,14 @@ function bundleEtagOf(buffer) {
 
 // --- aggregation core (pure; Node tests drive addCrop with synthetic RGBA) ---
 
-export function createAggregator({ width, height, indices, palette, needed, rgbLookup = buildRgbLookup() }) {
+export function createAggregator({ width, height, indices, palette, needed, rgbLookup = buildRgbLookup(), collectIndices = false }) {
   const posOf = new Map(palette.map((id, i) => [id, i]));
   const done = new Uint32Array(palette.length);
   const incorrectByColor = new Uint32Array(palette.length);
   const unpaintedByColor = new Uint32Array(palette.length);
+  // Optional snapshot of the live picture as palette indices (255 transparent, 254 off-palette),
+  // for the change tracker's cross-session baseline (services/baselines.js). One byte per pixel.
+  const liveIndices = collectIndices ? new Uint8Array(width * height).fill(TRANSPARENT_INDEX) : null;
   let completed = 0;
   let incorrect = 0;
   let unpainted = 0;
@@ -70,16 +73,19 @@ export function createAggregator({ width, height, indices, palette, needed, rgbL
       let p = y * cropW * 4;
       let at = (artY + y) * width + artX;
       for (let x = 0; x < cropW; x++, at++, p += 4) {
+        const alpha = data[p + 3];
+        const liveIdx = alpha < 16 ? TRANSPARENT_INDEX : (rgbLookup.get((data[p] << 16) | (data[p + 1] << 8) | data[p + 2]) ?? 254);
+        if (liveIndices) liveIndices[at] = liveIdx;
         const t = indices[at];
         if (t === TRANSPARENT_INDEX) continue;
         targetPixels++;
         const pos = posOf.get(t);
-        if (data[p + 3] < 16) {
+        if (alpha < 16) {
           unpainted++;
           if (pos !== undefined) unpaintedByColor[pos]++;
           continue;
         }
-        const live = rgbLookup.get((data[p] << 16) | (data[p + 1] << 8) | data[p + 2]) ?? UNKNOWN_LIVE;
+        const live = liveIdx === 254 ? UNKNOWN_LIVE : liveIdx;
         if (live === t) {
           completed++;
           if (pos !== undefined) done[pos]++;
@@ -108,6 +114,7 @@ export function createAggregator({ width, height, indices, palette, needed, rgbL
         unpainted: unpaintedByColor[i],
         remaining: (needed?.[i] ?? 0) - done[i],
       })),
+      ...(liveIndices ? { indices: liveIndices } : {}),
     };
   }
 
@@ -167,7 +174,7 @@ export async function fetchArtBundle(art, { signal, manual = false, etag = null 
 // Full check for one art against its snapped record. Tile crops are decoded
 // and released one at a time, so peak transient memory is one tile
 // intersection (~4 MB), never the whole art as live pixels.
-export async function computeArtStats(art, record, { signal, manual = false, onProgress, tiles: prefetchedTiles, etag: prefetchedEtag } = {}) {
+export async function computeArtStats(art, record, { signal, manual = false, onProgress, tiles: prefetchedTiles, etag: prefetchedEtag, collectIndices = false } = {}) {
   const bundle = prefetchedTiles ? { tiles: prefetchedTiles, etag: prefetchedEtag ?? null } : await fetchArtBundle(art, { signal, manual });
   const tiles = bundle.tiles;
   if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
@@ -177,6 +184,7 @@ export async function computeArtStats(art, record, { signal, manual = false, onP
     indices: record.indices,
     palette: record.palette,
     needed: record.needed,
+    collectIndices,
   });
   const ox = art.tx * TILE_SIZE + art.px;
   const oy = art.ty * TILE_SIZE + art.py;
