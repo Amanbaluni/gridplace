@@ -7,11 +7,12 @@
 // the device scheme. Standalone: both pages are served under CSP script-src 'self', so no
 // imports and no inline script.
 (function () {
-  var THEMES = ["paper", "retri-crt"];
-  var PALETTES = ["paper", "attio", "handled", "royal-copenhagen", "crt-cyberpunk", "crt-matrix", "crt-synthwave", "crt-solar"];
+  var THEMES = ["paper", "retri-crt", "wplace"];
+  var PALETTES = ["paper", "attio", "handled", "royal-copenhagen", "crt-cyberpunk", "crt-matrix", "crt-synthwave", "crt-solar", "wp-winter", "wp-bubblegum", "wp-lagoon", "wp-grape"];
   var PALETTE_THEME = {
     paper: "paper", attio: "paper", handled: "paper", "royal-copenhagen": "paper",
     "crt-cyberpunk": "retri-crt", "crt-matrix": "retri-crt", "crt-synthwave": "retri-crt", "crt-solar": "retri-crt",
+    "wp-winter": "wplace", "wp-bubblegum": "wplace", "wp-lagoon": "wplace", "wp-grape": "wplace",
   };
   var MODES = ["auto", "light", "dark"];
   var LEGACY_ACCENT_THEMES = { cobalt: "paper", ember: "handled", moss: "attio", plum: "royal-copenhagen" };
@@ -25,6 +26,8 @@
     "royal-copenhagen": ["#f2f1f1", "#141414"],
     "crt-cyberpunk": ["#f9f4ff", "#151320"], "crt-matrix": ["#b8ffca", "#0f140f"],
     "crt-synthwave": ["#feeeff", "#2b0b3d"], "crt-solar": ["#fffcf0", "#2b1a10"],
+    "wp-winter": ["#e8f1fe", "#232838"], "wp-bubblegum": ["#f2effa", "#2b2834"],
+    "wp-lagoon": ["#e8f2f9", "#1e2e33"], "wp-grape": ["#ecf1fe", "#262a38"],
   };
   var theme = null;
   var palette = null;
@@ -43,7 +46,7 @@
     }
   } catch { /* corrupt/unavailable storage: defaults above */ }
   if (!theme) theme = palette ? PALETTE_THEME[palette] : "paper";
-  if (!palette || PALETTE_THEME[palette] !== theme) palette = theme === "retri-crt" ? "crt-cyberpunk" : "paper";
+  if (!palette || PALETTE_THEME[palette] !== theme) palette = theme === "retri-crt" ? "crt-cyberpunk" : theme === "wplace" ? "wp-winter" : "paper";
   var mode = modeSetting;
   if (mode !== "light" && mode !== "dark") {
     var dark = false;

@@ -43,6 +43,14 @@
   font-display: swap;
   src: url("/fonts/vt323-400.woff2") format("woff2");
 }
+/* Wplace theme display face (Pixelify Sans, from wplace's pixel-ui), self-hosted OFL. */
+@font-face {
+  font-family: "Pixelify Sans";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/pixelify-sans-var.woff2") format("woff2");
+}
 
 /* ---------- design tokens: the semantic contract ---------- */
 /* This file holds the contract names, base element rules and the :root fallback. The fallback is the

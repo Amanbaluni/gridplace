@@ -463,3 +463,207 @@ html[data-theme="retri-crt"][data-mode="dark"][data-palette="crt-solar"] {
   --font: "VT323", monospace;
   --font-display: "Press Start 2P", monospace;
 }
+
+
+
+/* Generated Wplace palette subsets (hex-exact vs wplace.css). */
+
+html[data-theme="wplace"][data-mode="light"][data-palette="wp-winter"] {
+  color-scheme: light;
+  --bg: #e8f1fe;
+  --board: #f2f7fe;
+  --surface: #ffffff;
+  --surface-2: #ebf3fe;
+  --ink: #021431;
+  --muted: #596b83;
+  --line: rgba(2, 20, 49, 0.16);
+  --line-strong: rgba(2, 20, 49, 0.32);
+  --accent: #0069ff;
+  --accent-ink: #ffffff;
+  --accent-soft: #e0edff;
+  --changed: #9a5a06;
+  --danger: #bf2b23;
+  --warn: #8a5a08;
+  --ok: #0e7c57;
+  --r-card: 22px;
+  --r-sheet: 26px;
+  --r-ctl: 999px;
+  --r-pill: 999px;
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Pixelify Sans", "Press Start 2P", sans-serif;
+}
+
+html[data-theme="wplace"][data-mode="dark"][data-palette="wp-winter"] {
+  color-scheme: dark;
+  --bg: #232838;
+  --board: #242933;
+  --surface: #2c3244;
+  --surface-2: #3b4051;
+  --ink: #ecf9ff;
+  --muted: #a7b1bb;
+  --line: rgba(236, 249, 255, 0.2);
+  --line-strong: rgba(236, 249, 255, 0.38);
+  --accent: #605dff;
+  --accent-ink: #ffffff;
+  --accent-soft: rgba(96, 93, 255, 0.18);
+  --changed: #e8a63d;
+  --danger: #ff6a5e;
+  --warn: #e8a63d;
+  --ok: #35c48d;
+  --r-card: 22px;
+  --r-sheet: 26px;
+  --r-ctl: 999px;
+  --r-pill: 999px;
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Pixelify Sans", "Press Start 2P", sans-serif;
+}
+
+html[data-theme="wplace"][data-mode="light"][data-palette="wp-bubblegum"] {
+  color-scheme: light;
+  --bg: #f2effa;
+  --board: #f2f7fe;
+  --surface: #ffffff;
+  --surface-2: #f2f1fb;
+  --ink: #021431;
+  --muted: #5c6a82;
+  --line: rgba(2, 20, 49, 0.16);
+  --line-strong: rgba(2, 20, 49, 0.32);
+  --accent: #f6339a;
+  --accent-ink: #250817;
+  --accent-soft: #fee7f3;
+  --changed: #9a5a06;
+  --danger: #bf2b23;
+  --warn: #8a5a08;
+  --ok: #0e7c57;
+  --r-card: 22px;
+  --r-sheet: 26px;
+  --r-ctl: 999px;
+  --r-pill: 999px;
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Pixelify Sans", "Press Start 2P", sans-serif;
+}
+
+html[data-theme="wplace"][data-mode="dark"][data-palette="wp-bubblegum"] {
+  color-scheme: dark;
+  --bg: #2b2834;
+  --board: #242933;
+  --surface: #333241;
+  --surface-2: #41404e;
+  --ink: #ecf9ff;
+  --muted: #aab1ba;
+  --line: rgba(236, 249, 255, 0.2);
+  --line-strong: rgba(236, 249, 255, 0.38);
+  --accent: #ff64ad;
+  --accent-ink: #260f1a;
+  --accent-soft: rgba(255, 100, 173, 0.18);
+  --changed: #e8a63d;
+  --danger: #ff6a5e;
+  --warn: #e8a63d;
+  --ok: #35c48d;
+  --r-card: 22px;
+  --r-sheet: 26px;
+  --r-ctl: 999px;
+  --r-pill: 999px;
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Pixelify Sans", "Press Start 2P", sans-serif;
+}
+
+html[data-theme="wplace"][data-mode="light"][data-palette="wp-lagoon"] {
+  color-scheme: light;
+  --bg: #e8f2f9;
+  --board: #f2f7fe;
+  --surface: #ffffff;
+  --surface-2: #ebf3fa;
+  --ink: #021431;
+  --muted: #596b81;
+  --line: rgba(2, 20, 49, 0.16);
+  --line-strong: rgba(2, 20, 49, 0.32);
+  --accent: #007d82;
+  --accent-ink: #ffffff;
+  --accent-soft: #e0eff0;
+  --changed: #9a5a06;
+  --danger: #bf2b23;
+  --warn: #8a5a08;
+  --ok: #0e7c57;
+  --r-card: 22px;
+  --r-sheet: 26px;
+  --r-ctl: 999px;
+  --r-pill: 999px;
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Pixelify Sans", "Press Start 2P", sans-serif;
+}
+
+html[data-theme="wplace"][data-mode="dark"][data-palette="wp-lagoon"] {
+  color-scheme: dark;
+  --bg: #1e2e33;
+  --board: #242933;
+  --surface: #28373f;
+  --surface-2: #37454d;
+  --ink: #ecf9ff;
+  --muted: #a6b3b9;
+  --line: rgba(236, 249, 255, 0.2);
+  --line-strong: rgba(236, 249, 255, 0.38);
+  --accent: #00d390;
+  --accent-ink: #002016;
+  --accent-soft: rgba(0, 211, 144, 0.18);
+  --changed: #e8a63d;
+  --danger: #ff6a5e;
+  --warn: #e8a63d;
+  --ok: #35c48d;
+  --r-card: 22px;
+  --r-sheet: 26px;
+  --r-ctl: 999px;
+  --r-pill: 999px;
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Pixelify Sans", "Press Start 2P", sans-serif;
+}
+
+html[data-theme="wplace"][data-mode="light"][data-palette="wp-grape"] {
+  color-scheme: light;
+  --bg: #ecf1fe;
+  --board: #f2f7fe;
+  --surface: #ffffff;
+  --surface-2: #eef2fe;
+  --ink: #021431;
+  --muted: #5a6a83;
+  --line: rgba(2, 20, 49, 0.16);
+  --line-strong: rgba(2, 20, 49, 0.32);
+  --accent: #615fff;
+  --accent-ink: #ffffff;
+  --accent-soft: #ececff;
+  --changed: #9a5a06;
+  --danger: #bf2b23;
+  --warn: #8a5a08;
+  --ok: #0e7c57;
+  --r-card: 22px;
+  --r-sheet: 26px;
+  --r-ctl: 999px;
+  --r-pill: 999px;
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Pixelify Sans", "Press Start 2P", sans-serif;
+}
+
+html[data-theme="wplace"][data-mode="dark"][data-palette="wp-grape"] {
+  color-scheme: dark;
+  --bg: #262a38;
+  --board: #242933;
+  --surface: #2e3344;
+  --surface-2: #3d4251;
+  --ink: #ecf9ff;
+  --muted: #a8b2bb;
+  --line: rgba(236, 249, 255, 0.2);
+  --line-strong: rgba(236, 249, 255, 0.38);
+  --accent: #9586ff;
+  --accent-ink: #161426;
+  --accent-soft: rgba(149, 134, 255, 0.18);
+  --changed: #e8a63d;
+  --danger: #ff6a5e;
+  --warn: #e8a63d;
+  --ok: #35c48d;
+  --r-card: 22px;
+  --r-sheet: 26px;
+  --r-ctl: 999px;
+  --r-pill: 999px;
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Pixelify Sans", "Press Start 2P", sans-serif;
+}

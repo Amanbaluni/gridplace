@@ -98,11 +98,17 @@ for (const match of css.matchAll(/html\[data-theme="(\w[\w-]*)"\]\[data-mode="(\
     for (const decl of match[3].matchAll(/(--[\w-]+):\s*([^;]+);/g)) vars[decl[1]] = decl[2].trim();
     blocks.set(`retri-crt/${match[2]}/${match[1]}`, vars);
   }
+  const wpCss = readFileSync(join(root, "src/styles/wplace.css"), "utf8");
+  for (const match of wpCss.matchAll(/html\[data-theme="wplace"\]\[data-mode="(\w+)"\]\[data-palette="([\w-]+)"\] \{([\s\S]*?)\n\}/g)) {
+    const vars = {};
+    for (const decl of match[3].matchAll(/(--[\w-]+):\s*([^;]+);/g)) vars[decl[1]] = decl[2].trim();
+    blocks.set(`wplace/${match[2]}/${match[1]}`, vars);
+  }
 }
 eq([...blocks.keys()].sort(), [
   "paper/dark", "paper/light",
   ...PALETTES.filter((p) => p.id !== "paper").flatMap((p) => [`${p.theme}/${p.id}/dark`, `${p.theme}/${p.id}/light`]),
-].sort(), `themes.css + palettes.css + retri-crt.css define all theme/mode/palette blocks (${THEMES.length} themes, ${PALETTES.length} palettes, 2 modes)`);
+].sort(), `themes.css + palettes.css + retri-crt.css + wplace.css define all theme/mode/palette blocks (${THEMES.length} themes, ${PALETTES.length} palettes, 2 modes)`);
 const varNames = (key) => Object.keys(blocks.get(key) ?? {}).sort().join(",");
 for (const key of blocks.keys()) ok(varNames(key) === varNames("paper/light"), `${key} defines the identical var set as paper/light`);
 
@@ -155,8 +161,9 @@ ok(themeInitJs.includes("src/theme/themeStore.js"), "theme-init.js header names 
 const swJs = readFileSync(join(root, "public/sw.js"), "utf8");
 ok(swJs.includes('"/theme-init.js"'), "sw.js SHELL includes /theme-init.js");
 ok(swJs.includes('"/apple-touch-icon.png"'), "sw.js SHELL includes /apple-touch-icon.png");
-ok(swJs.includes("gridplace-v15"), "sw.js cache bumped to gridplace-v15 (Retri CRT rename)");
-ok(!swJs.includes("gridplace-v14"), "sw.js no longer uses gridplace-v14");
+ok(swJs.includes("gridplace-v16"), "sw.js cache bumped to gridplace-v16 (Wplace theme)");
+ok(!swJs.includes("gridplace-v15"), "sw.js no longer uses gridplace-v15");
+ok(swJs.includes("/fonts/pixelify-sans-var.woff2"), "sw.js SHELL includes the self-hosted Pixelify Sans (Wplace theme)");
 ok(!swJs.includes("gridplace-v9"), "sw.js no longer uses gridplace-v9");
 ok(swJs.includes('"/fonts/inter-var.woff2"'), "sw.js SHELL includes the self-hosted Inter font");
 ok(swJs.includes('"/fonts/jetbrains-mono-400.woff2"'), "sw.js SHELL includes the self-hosted JetBrains Mono font");

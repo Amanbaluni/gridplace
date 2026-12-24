@@ -1,0 +1,591 @@
+/* Wplace theme palettes (generated from wplace.live's shipped daisyUI
+   tokens: custom-winter light + dark). Hand-written design rules follow
+   the generated blocks. */
+
+html[data-theme="wplace"][data-mode="light"][data-palette="wp-winter"] {
+  color-scheme: light;
+  --bg: #e8f1fe;
+  --board: #f2f7fe;
+  --surface: #ffffff;
+  --surface-2: #ebf3fe;
+  --surface-3: #e3e9f4;
+  --ink: #021431;
+  --ink-2: #394e6a;
+  --muted: #596b83;
+  --faint: #99a8bb;
+  --backdrop: rgba(2, 20, 49, 0.42);
+  --line: rgba(2, 20, 49, 0.16);
+  --line-strong: rgba(2, 20, 49, 0.32);
+  --accent: #0069ff;
+  --accent-hi: #3e3594;
+  --accent-ink: #ffffff;
+  --accent-soft: #e0edff;
+  --accent-on-soft: #413799;
+  --accent-on-soft-hi: #463aa2;
+  --changed: #9a5a06;
+  --changed-soft: #f7ecd7;
+  --danger: #bf2b23;
+  --danger-soft: #f9e3e0;
+  --warn: #8a5a08;
+  --warn-soft: #f7ecd2;
+  --ok: #0e7c57;
+  --ok-soft: #e0f1e8;
+  --focus: #3e3594;
+  --changed-on-soft: #8e5509;
+  --danger-on-soft: #b72a24;
+  --warn-on-soft: #8a5a08;
+  --ok-on-soft: #0a6547;
+  --r-card: 22px;
+  --r-sheet: 26px;
+  --r-ctl: 999px;
+  --r-pill: 999px;
+  --r-chip: 999px;
+  --shadow: 0 12px 28px rgba(2, 20, 49, 0.13), 0 2px 6px rgba(2, 20, 49, 0.09);
+  --shadow-sm: 0 4px 12px rgba(2, 20, 49, 0.11), 0 1px 3px rgba(2, 20, 49, 0.08);
+  --shadow-hover: 0 14px 34px rgba(2, 20, 49, 0.16), 0 2px 8px rgba(2, 20, 49, 0.1);
+  --shadow-drag: 0 18px 40px rgba(2, 20, 49, 0.3), 0 4px 12px rgba(2, 20, 49, 0.18);
+  --shadow-tile: 0 2px 8px rgba(2, 20, 49, 0.28);
+  --shadow-tile-hover: 0 6px 18px rgba(2, 20, 49, 0.36);
+  --toast-bg: #021431;
+  --toast-fg: #f2f7fe;
+  --toast-accent: #1d7aff;
+  --tile-hairline: rgba(2, 20, 49, 0.16);
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Pixelify Sans", "Press Start 2P", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --board-line: rgba(2, 20, 49, 0.07);
+  --outline-w: 2px;
+  --m-press: 120ms;
+  --m-hover: 180ms;
+  --m-panel: 280ms;
+  --m-dialog: 300ms;
+  --m-pause: 2600ms;
+  --m-slow: 700ms;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --spring: cubic-bezier(0.34, 1.35, 0.64, 1);
+  --dur-1: 120ms;
+  --dur-2: 200ms;
+  --dur-3: 320ms;
+  --dur-4: 500ms;
+}
+
+html[data-theme="wplace"][data-mode="dark"][data-palette="wp-winter"] {
+  color-scheme: dark;
+  --bg: #232838;
+  --board: #242933;
+  --surface: #2c3244;
+  --surface-2: #3b4051;
+  --surface-3: #4a4f5e;
+  --ink: #ecf9ff;
+  --ink-2: #c0cbd3;
+  --muted: #a7b1bb;
+  --faint: #707784;
+  --backdrop: rgba(8, 10, 18, .62);
+  --line: rgba(236, 249, 255, 0.2);
+  --line-strong: rgba(236, 249, 255, 0.38);
+  --accent: #605dff;
+  --accent-hi: #f191c9;
+  --accent-ink: #ffffff;
+  --accent-soft: rgba(96, 93, 255, 0.18);
+  --accent-on-soft: #f18fc8;
+  --accent-on-soft-hi: #f18fc8;
+  --changed: #e8a63d;
+  --changed-soft: rgba(232, 166, 61, .13);
+  --danger: #ff6a5e;
+  --danger-soft: rgba(255, 106, 94, .13);
+  --warn: #e8a63d;
+  --warn-soft: rgba(232, 166, 61, .13);
+  --ok: #35c48d;
+  --ok-soft: rgba(53, 196, 141, .13);
+  --focus: #f191c9;
+  --changed-on-soft: #e9ad4c;
+  --danger-on-soft: #fa9690;
+  --warn-on-soft: #e9ad4c;
+  --ok-on-soft: #52cc9e;
+  --r-card: 22px;
+  --r-sheet: 26px;
+  --r-ctl: 999px;
+  --r-pill: 999px;
+  --r-chip: 999px;
+  --shadow: 0 12px 28px rgba(0, 0, 0, .45), 0 2px 6px rgba(0, 0, 0, .35);
+  --shadow-sm: 0 4px 12px rgba(0, 0, 0, .4), 0 1px 3px rgba(0, 0, 0, .3);
+  --shadow-hover: 0 14px 34px rgba(0, 0, 0, .5), 0 2px 8px rgba(0, 0, 0, .4);
+  --shadow-drag: 0 18px 40px rgba(0, 0, 0, .6), 0 4px 12px rgba(0, 0, 0, .45);
+  --shadow-tile: 0 2px 8px rgba(0, 0, 0, .5);
+  --shadow-tile-hover: 0 6px 18px rgba(0, 0, 0, .58);
+  --toast-bg: #4a4f5e;
+  --toast-fg: #ecf9ff;
+  --toast-accent: #bebdff;
+  --tile-hairline: rgba(236, 249, 255, 0.24);
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Pixelify Sans", "Press Start 2P", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --board-line: rgba(236, 249, 255, 0.09);
+  --outline-w: 2px;
+  --m-press: 120ms;
+  --m-hover: 180ms;
+  --m-panel: 280ms;
+  --m-dialog: 300ms;
+  --m-pause: 2600ms;
+  --m-slow: 700ms;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --spring: cubic-bezier(0.34, 1.35, 0.64, 1);
+  --dur-1: 120ms;
+  --dur-2: 200ms;
+  --dur-3: 320ms;
+  --dur-4: 500ms;
+}
+
+html[data-theme="wplace"][data-mode="light"][data-palette="wp-bubblegum"] {
+  color-scheme: light;
+  --bg: #f2effa;
+  --board: #f2f7fe;
+  --surface: #ffffff;
+  --surface-2: #f2f1fb;
+  --surface-3: #e3e9f4;
+  --ink: #021431;
+  --ink-2: #394e6a;
+  --muted: #5c6a82;
+  --faint: #9fa7b9;
+  --backdrop: rgba(2, 20, 49, 0.42);
+  --line: rgba(2, 20, 49, 0.16);
+  --line-strong: rgba(2, 20, 49, 0.32);
+  --accent: #f6339a;
+  --accent-hi: #5656e6;
+  --accent-ink: #250817;
+  --accent-soft: #fee7f3;
+  --accent-on-soft: #4c4fd2;
+  --accent-on-soft-hi: #5354e0;
+  --changed: #9a5a06;
+  --changed-soft: #f7ecd7;
+  --danger: #bf2b23;
+  --danger-soft: #f9e3e0;
+  --warn: #8a5a08;
+  --warn-soft: #f7ecd2;
+  --ok: #0e7c57;
+  --ok-soft: #e0f1e8;
+  --focus: #5656e6;
+  --changed-on-soft: #8e5509;
+  --danger-on-soft: #b72a24;
+  --warn-on-soft: #8a5a08;
+  --ok-on-soft: #0a6547;
+  --r-card: 22px;
+  --r-sheet: 26px;
+  --r-ctl: 999px;
+  --r-pill: 999px;
+  --r-chip: 999px;
+  --shadow: 0 12px 28px rgba(2, 20, 49, 0.13), 0 2px 6px rgba(2, 20, 49, 0.09);
+  --shadow-sm: 0 4px 12px rgba(2, 20, 49, 0.11), 0 1px 3px rgba(2, 20, 49, 0.08);
+  --shadow-hover: 0 14px 34px rgba(2, 20, 49, 0.16), 0 2px 8px rgba(2, 20, 49, 0.1);
+  --shadow-drag: 0 18px 40px rgba(2, 20, 49, 0.3), 0 4px 12px rgba(2, 20, 49, 0.18);
+  --shadow-tile: 0 2px 8px rgba(2, 20, 49, 0.28);
+  --shadow-tile-hover: 0 6px 18px rgba(2, 20, 49, 0.36);
+  --toast-bg: #021431;
+  --toast-fg: #f2f7fe;
+  --toast-accent: #f6339a;
+  --tile-hairline: rgba(2, 20, 49, 0.16);
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Pixelify Sans", "Press Start 2P", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --board-line: rgba(2, 20, 49, 0.07);
+  --outline-w: 2px;
+  --m-press: 120ms;
+  --m-hover: 180ms;
+  --m-panel: 280ms;
+  --m-dialog: 300ms;
+  --m-pause: 2600ms;
+  --m-slow: 700ms;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --spring: cubic-bezier(0.34, 1.35, 0.64, 1);
+  --dur-1: 120ms;
+  --dur-2: 200ms;
+  --dur-3: 320ms;
+  --dur-4: 500ms;
+}
+
+html[data-theme="wplace"][data-mode="dark"][data-palette="wp-bubblegum"] {
+  color-scheme: dark;
+  --bg: #2b2834;
+  --board: #242933;
+  --surface: #333241;
+  --surface-2: #41404e;
+  --surface-3: #4f4f5b;
+  --ink: #ecf9ff;
+  --ink-2: #c2cbd2;
+  --muted: #aab1ba;
+  --faint: #747881;
+  --backdrop: rgba(8, 10, 18, .62);
+  --line: rgba(236, 249, 255, 0.2);
+  --line-strong: rgba(236, 249, 255, 0.38);
+  --accent: #ff64ad;
+  --accent-hi: #b8a8ff;
+  --accent-ink: #260f1a;
+  --accent-soft: rgba(255, 100, 173, 0.18);
+  --accent-on-soft: #b7a7ff;
+  --accent-on-soft-hi: #b7a7ff;
+  --changed: #e8a63d;
+  --changed-soft: rgba(232, 166, 61, .13);
+  --danger: #ff6a5e;
+  --danger-soft: rgba(255, 106, 94, .13);
+  --warn: #e8a63d;
+  --warn-soft: rgba(232, 166, 61, .13);
+  --ok: #35c48d;
+  --ok-soft: rgba(53, 196, 141, .13);
+  --focus: #b8a8ff;
+  --changed-on-soft: #eab053;
+  --danger-on-soft: #fa9a94;
+  --warn-on-soft: #eab053;
+  --ok-on-soft: #51cc9e;
+  --r-card: 22px;
+  --r-sheet: 26px;
+  --r-ctl: 999px;
+  --r-pill: 999px;
+  --r-chip: 999px;
+  --shadow: 0 12px 28px rgba(0, 0, 0, .45), 0 2px 6px rgba(0, 0, 0, .35);
+  --shadow-sm: 0 4px 12px rgba(0, 0, 0, .4), 0 1px 3px rgba(0, 0, 0, .3);
+  --shadow-hover: 0 14px 34px rgba(0, 0, 0, .5), 0 2px 8px rgba(0, 0, 0, .4);
+  --shadow-drag: 0 18px 40px rgba(0, 0, 0, .6), 0 4px 12px rgba(0, 0, 0, .45);
+  --shadow-tile: 0 2px 8px rgba(0, 0, 0, .5);
+  --shadow-tile-hover: 0 6px 18px rgba(0, 0, 0, .58);
+  --toast-bg: #4f4f5b;
+  --toast-fg: #ecf9ff;
+  --toast-accent: #ffabd3;
+  --tile-hairline: rgba(236, 249, 255, 0.24);
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Pixelify Sans", "Press Start 2P", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --board-line: rgba(236, 249, 255, 0.09);
+  --outline-w: 2px;
+  --m-press: 120ms;
+  --m-hover: 180ms;
+  --m-panel: 280ms;
+  --m-dialog: 300ms;
+  --m-pause: 2600ms;
+  --m-slow: 700ms;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --spring: cubic-bezier(0.34, 1.35, 0.64, 1);
+  --dur-1: 120ms;
+  --dur-2: 200ms;
+  --dur-3: 320ms;
+  --dur-4: 500ms;
+}
+
+html[data-theme="wplace"][data-mode="light"][data-palette="wp-lagoon"] {
+  color-scheme: light;
+  --bg: #e8f2f9;
+  --board: #f2f7fe;
+  --surface: #ffffff;
+  --surface-2: #ebf3fa;
+  --surface-3: #e3e9f4;
+  --ink: #021431;
+  --ink-2: #394e6a;
+  --muted: #596b81;
+  --faint: #99a8b9;
+  --backdrop: rgba(2, 20, 49, 0.42);
+  --line: rgba(2, 20, 49, 0.16);
+  --line-strong: rgba(2, 20, 49, 0.32);
+  --accent: #007d82;
+  --accent-hi: #2164cb;
+  --accent-ink: #ffffff;
+  --accent-soft: #e0eff0;
+  --accent-on-soft: #1e5ebf;
+  --accent-on-soft-hi: #2164cc;
+  --changed: #9a5a06;
+  --changed-soft: #f7ecd7;
+  --danger: #bf2b23;
+  --danger-soft: #f9e3e0;
+  --warn: #8a5a08;
+  --warn-soft: #f7ecd2;
+  --ok: #0e7c57;
+  --ok-soft: #e0f1e8;
+  --focus: #2164cb;
+  --changed-on-soft: #8e5509;
+  --danger-on-soft: #b72a24;
+  --warn-on-soft: #8a5a08;
+  --ok-on-soft: #0a6547;
+  --r-card: 22px;
+  --r-sheet: 26px;
+  --r-ctl: 999px;
+  --r-pill: 999px;
+  --r-chip: 999px;
+  --shadow: 0 12px 28px rgba(2, 20, 49, 0.13), 0 2px 6px rgba(2, 20, 49, 0.09);
+  --shadow-sm: 0 4px 12px rgba(2, 20, 49, 0.11), 0 1px 3px rgba(2, 20, 49, 0.08);
+  --shadow-hover: 0 14px 34px rgba(2, 20, 49, 0.16), 0 2px 8px rgba(2, 20, 49, 0.1);
+  --shadow-drag: 0 18px 40px rgba(2, 20, 49, 0.3), 0 4px 12px rgba(2, 20, 49, 0.18);
+  --shadow-tile: 0 2px 8px rgba(2, 20, 49, 0.28);
+  --shadow-tile-hover: 0 6px 18px rgba(2, 20, 49, 0.36);
+  --toast-bg: #021431;
+  --toast-fg: #f2f7fe;
+  --toast-accent: #269195;
+  --tile-hairline: rgba(2, 20, 49, 0.16);
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Pixelify Sans", "Press Start 2P", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --board-line: rgba(2, 20, 49, 0.07);
+  --outline-w: 2px;
+  --m-press: 120ms;
+  --m-hover: 180ms;
+  --m-panel: 280ms;
+  --m-dialog: 300ms;
+  --m-pause: 2600ms;
+  --m-slow: 700ms;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --spring: cubic-bezier(0.34, 1.35, 0.64, 1);
+  --dur-1: 120ms;
+  --dur-2: 200ms;
+  --dur-3: 320ms;
+  --dur-4: 500ms;
+}
+
+html[data-theme="wplace"][data-mode="dark"][data-palette="wp-lagoon"] {
+  color-scheme: dark;
+  --bg: #1e2e33;
+  --board: #242933;
+  --surface: #28373f;
+  --surface-2: #37454d;
+  --surface-3: #46535a;
+  --ink: #ecf9ff;
+  --ink-2: #bfccd2;
+  --muted: #a6b3b9;
+  --faint: #6d7b80;
+  --backdrop: rgba(8, 10, 18, .62);
+  --line: rgba(236, 249, 255, 0.2);
+  --line-strong: rgba(236, 249, 255, 0.38);
+  --accent: #00d390;
+  --accent-hi: #14d4f0;
+  --accent-ink: #002016;
+  --accent-soft: rgba(0, 211, 144, 0.18);
+  --accent-on-soft: #14d4f0;
+  --accent-on-soft-hi: #1ad5f1;
+  --changed: #e8a63d;
+  --changed-soft: rgba(232, 166, 61, .13);
+  --danger: #ff6a5e;
+  --danger-soft: rgba(255, 106, 94, .13);
+  --warn: #e8a63d;
+  --warn-soft: rgba(232, 166, 61, .13);
+  --ok: #35c48d;
+  --ok-soft: rgba(53, 196, 141, .13);
+  --focus: #14d4f0;
+  --changed-on-soft: #e9b053;
+  --danger-on-soft: #f99a94;
+  --warn-on-soft: #e9b053;
+  --ok-on-soft: #58cea2;
+  --r-card: 22px;
+  --r-sheet: 26px;
+  --r-ctl: 999px;
+  --r-pill: 999px;
+  --r-chip: 999px;
+  --shadow: 0 12px 28px rgba(0, 0, 0, .45), 0 2px 6px rgba(0, 0, 0, .35);
+  --shadow-sm: 0 4px 12px rgba(0, 0, 0, .4), 0 1px 3px rgba(0, 0, 0, .3);
+  --shadow-hover: 0 14px 34px rgba(0, 0, 0, .5), 0 2px 8px rgba(0, 0, 0, .4);
+  --shadow-drag: 0 18px 40px rgba(0, 0, 0, .6), 0 4px 12px rgba(0, 0, 0, .45);
+  --shadow-tile: 0 2px 8px rgba(0, 0, 0, .5);
+  --shadow-tile-hover: 0 6px 18px rgba(0, 0, 0, .58);
+  --toast-bg: #46535a;
+  --toast-fg: #ecf9ff;
+  --toast-accent: #3fdeac;
+  --tile-hairline: rgba(236, 249, 255, 0.24);
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Pixelify Sans", "Press Start 2P", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --board-line: rgba(236, 249, 255, 0.09);
+  --outline-w: 2px;
+  --m-press: 120ms;
+  --m-hover: 180ms;
+  --m-panel: 280ms;
+  --m-dialog: 300ms;
+  --m-pause: 2600ms;
+  --m-slow: 700ms;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --spring: cubic-bezier(0.34, 1.35, 0.64, 1);
+  --dur-1: 120ms;
+  --dur-2: 200ms;
+  --dur-3: 320ms;
+  --dur-4: 500ms;
+}
+
+html[data-theme="wplace"][data-mode="light"][data-palette="wp-grape"] {
+  color-scheme: light;
+  --bg: #ecf1fe;
+  --board: #f2f7fe;
+  --surface: #ffffff;
+  --surface-2: #eef2fe;
+  --surface-3: #e3e9f4;
+  --ink: #021431;
+  --ink-2: #394e6a;
+  --muted: #5a6a83;
+  --faint: #9ca8bb;
+  --backdrop: rgba(2, 20, 49, 0.42);
+  --line: rgba(2, 20, 49, 0.16);
+  --line-strong: rgba(2, 20, 49, 0.32);
+  --accent: #615fff;
+  --accent-hi: #a34099;
+  --accent-ink: #ffffff;
+  --accent-soft: #ececff;
+  --accent-on-soft: #973d91;
+  --accent-on-soft-hi: #a44099;
+  --changed: #9a5a06;
+  --changed-soft: #f7ecd7;
+  --danger: #bf2b23;
+  --danger-soft: #f9e3e0;
+  --warn: #8a5a08;
+  --warn-soft: #f7ecd2;
+  --ok: #0e7c57;
+  --ok-soft: #e0f1e8;
+  --focus: #a34099;
+  --changed-on-soft: #8e5509;
+  --danger-on-soft: #b72a24;
+  --warn-on-soft: #8a5a08;
+  --ok-on-soft: #0a6547;
+  --r-card: 22px;
+  --r-sheet: 26px;
+  --r-ctl: 999px;
+  --r-pill: 999px;
+  --r-chip: 999px;
+  --shadow: 0 12px 28px rgba(2, 20, 49, 0.13), 0 2px 6px rgba(2, 20, 49, 0.09);
+  --shadow-sm: 0 4px 12px rgba(2, 20, 49, 0.11), 0 1px 3px rgba(2, 20, 49, 0.08);
+  --shadow-hover: 0 14px 34px rgba(2, 20, 49, 0.16), 0 2px 8px rgba(2, 20, 49, 0.1);
+  --shadow-drag: 0 18px 40px rgba(2, 20, 49, 0.3), 0 4px 12px rgba(2, 20, 49, 0.18);
+  --shadow-tile: 0 2px 8px rgba(2, 20, 49, 0.28);
+  --shadow-tile-hover: 0 6px 18px rgba(2, 20, 49, 0.36);
+  --toast-bg: #021431;
+  --toast-fg: #f2f7fe;
+  --toast-accent: #7371ff;
+  --tile-hairline: rgba(2, 20, 49, 0.16);
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Pixelify Sans", "Press Start 2P", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --board-line: rgba(2, 20, 49, 0.07);
+  --outline-w: 2px;
+  --m-press: 120ms;
+  --m-hover: 180ms;
+  --m-panel: 280ms;
+  --m-dialog: 300ms;
+  --m-pause: 2600ms;
+  --m-slow: 700ms;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --spring: cubic-bezier(0.34, 1.35, 0.64, 1);
+  --dur-1: 120ms;
+  --dur-2: 200ms;
+  --dur-3: 320ms;
+  --dur-4: 500ms;
+}
+
+html[data-theme="wplace"][data-mode="dark"][data-palette="wp-grape"] {
+  color-scheme: dark;
+  --bg: #262a38;
+  --board: #242933;
+  --surface: #2e3344;
+  --surface-2: #3d4251;
+  --surface-3: #4c505e;
+  --ink: #ecf9ff;
+  --ink-2: #c0cbd3;
+  --muted: #a8b2bb;
+  --faint: #717984;
+  --backdrop: rgba(8, 10, 18, .62);
+  --line: rgba(236, 249, 255, 0.2);
+  --line-strong: rgba(236, 249, 255, 0.38);
+  --accent: #9586ff;
+  --accent-hi: #14d7c0;
+  --accent-ink: #161426;
+  --accent-soft: rgba(149, 134, 255, 0.18);
+  --accent-on-soft: #14d7c0;
+  --accent-on-soft-hi: #1ad7c2;
+  --changed: #e8a63d;
+  --changed-soft: rgba(232, 166, 61, .13);
+  --danger: #ff6a5e;
+  --danger-soft: rgba(255, 106, 94, .13);
+  --warn: #e8a63d;
+  --warn-soft: rgba(232, 166, 61, .13);
+  --ok: #35c48d;
+  --ok-soft: rgba(53, 196, 141, .13);
+  --focus: #14d7c0;
+  --changed-on-soft: #eab053;
+  --danger-on-soft: #f99a94;
+  --warn-on-soft: #eab053;
+  --ok-on-soft: #58cea2;
+  --r-card: 22px;
+  --r-sheet: 26px;
+  --r-ctl: 999px;
+  --r-pill: 999px;
+  --r-chip: 999px;
+  --shadow: 0 12px 28px rgba(0, 0, 0, .45), 0 2px 6px rgba(0, 0, 0, .35);
+  --shadow-sm: 0 4px 12px rgba(0, 0, 0, .4), 0 1px 3px rgba(0, 0, 0, .3);
+  --shadow-hover: 0 14px 34px rgba(0, 0, 0, .5), 0 2px 8px rgba(0, 0, 0, .4);
+  --shadow-drag: 0 18px 40px rgba(0, 0, 0, .6), 0 4px 12px rgba(0, 0, 0, .45);
+  --shadow-tile: 0 2px 8px rgba(0, 0, 0, .5);
+  --shadow-tile-hover: 0 6px 18px rgba(0, 0, 0, .58);
+  --toast-bg: #4c505e;
+  --toast-fg: #ecf9ff;
+  --toast-accent: #c6bdff;
+  --tile-hairline: rgba(236, 249, 255, 0.24);
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Pixelify Sans", "Press Start 2P", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --board-line: rgba(236, 249, 255, 0.09);
+  --outline-w: 2px;
+  --m-press: 120ms;
+  --m-hover: 180ms;
+  --m-panel: 280ms;
+  --m-dialog: 300ms;
+  --m-pause: 2600ms;
+  --m-slow: 700ms;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --spring: cubic-bezier(0.34, 1.35, 0.64, 1);
+  --dur-1: 120ms;
+  --dur-2: 200ms;
+  --dur-3: 320ms;
+  --dur-4: 500ms;
+}
+
+/* Wplace design rules (hand-written): pillowy radii, pixel display type.
+   wplace runs daisyUI with 2rem field/box radii and 2px borders — controls
+   are pills, cards are soft slabs, shadows are deep and diffuse. The token
+   blocks carry the big radii; shell.css hard-codes smaller ones in places,
+   so the sweep below restates the key surfaces for this theme only.
+   Scoped to the wplace theme; Paper/Retri CRT are untouched. */
+
+html[data-theme="wplace"] .board-wrap { border-radius: 24px; }
+html[data-theme="wplace"] .toast { border-radius: 20px; }
+html[data-theme="wplace"] .toast-action,
+html[data-theme="wplace"] .toast-close { border-radius: 999px; }
+html[data-theme="wplace"] .side-search { border-radius: 999px; }
+html[data-theme="wplace"] .nav-item { border-radius: 999px; }
+html[data-theme="wplace"] .icon-btn,
+html[data-theme="wplace"] .icon-btn.sm { border-radius: 999px; }
+html[data-theme="wplace"] .brand-logo { border-radius: 12px; }
+html[data-theme="wplace"] .shell-seg { border-radius: 999px; }
+html[data-theme="wplace"] .shell-seg button { border-radius: 999px; }
+html[data-theme="wplace"] .mode-seg { border-radius: 999px; }
+html[data-theme="wplace"] .mode-seg button { border-radius: 999px; }
+html[data-theme="wplace"] .context-action { border-radius: 999px; }
+html[data-theme="wplace"] .count-row { border-radius: 14px; }
+html[data-theme="wplace"] .wplace-link,
+html[data-theme="wplace"] .link-btn { border-radius: 999px; }
+html[data-theme="wplace"] .hide-finished { border-radius: 999px; }
+html[data-theme="wplace"] .colour-dot { border-radius: 6px; }
+html[data-theme="wplace"] .ov-stat { border-radius: 14px; }
+html[data-theme="wplace"] .stats-sheet { border-radius: 26px 26px 0 0; }
+html[data-theme="wplace"] [data-slot="button"] { border-radius: 999px; }
+
+/* Pixel display type (wplace's pixel-ui elements use Pixelify Sans):
+   brand, dialog titles, the inspector art name, and the % figure. Body
+   text stays Inter (wplace's Geist is its metric neighbour). */
+html[data-theme="wplace"] .brand-name,
+html[data-theme="wplace"] .modal-title,
+html[data-theme="wplace"] .insp-name,
+html[data-theme="wplace"] .ov-progress-value {
+  font-family: var(--font-display);
+}
+html[data-theme="wplace"] .brand-name { font-size: 21px; letter-spacing: 0.01em; }
+html[data-theme="wplace"] .modal-title { font-size: 19px; }
+html[data-theme="wplace"] .insp-name { font-size: 21px; line-height: 1.3; }
+html[data-theme="wplace"] .ov-progress-value { font-size: 36px; }

@@ -9,6 +9,7 @@ import "./styles/tokens.css";
 import "./styles/themes.css";
 import "./styles/palettes.css"; // whole-app palettes (generated; Paper stays the default)
 import "./styles/retri-crt.css"; // Retri CRT theme token blocks + CRT design rules
+import "./styles/wplace.css"; // Wplace theme token blocks + pillowy design rules
 import "./styles/board-canvas.css"; // the one hand-written sheet: board/tiles/marks (plan §7)
 import "./styles/shell.css"; // shell chrome: sidebar, toolbar, inspector column, drawer, dock
 

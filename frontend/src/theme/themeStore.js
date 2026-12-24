@@ -2,10 +2,12 @@
 // Pure helpers (parsePref/resolveMode) are Node-testable like board/model/memory.js;
 // the storage + subscription core mirrors the save-state store in services/persistence.js.
 //
-// Structure: THEME (paper | retri-crt) × MODE (light/dark/auto) × PALETTE (colour scheme
-// inside the theme — palettes are not themes; every theme carries its own palette set).
-// Paper's palettes are generated into styles/palettes.css from maxibestof.one source
-// hexes; Retri CRT's live in styles/retri-crt.css from the MK1300v2 site's own themes.
+// Structure: THEME (paper | retri-crt | wplace) × MODE (light/dark/auto) × PALETTE
+// (colour scheme inside the theme — palettes are not themes; every theme carries
+// its own palette set). Paper's palettes are generated into styles/palettes.css from
+// maxibestof.one source hexes; Retri CRT's live in styles/retri-crt.css from the
+// MK1300v2 site's own themes; Wplace's in styles/wplace.css from wplace.live's
+// shipped daisyUI tokens (custom-winter + dark).
 // Each palette's swatch is its standardised 4-role set [bg, ink, accent, secondary].
 
 // Owner cap: at most 4 palettes in the picker (Paper default + 3 from maxibestof.one).
@@ -20,9 +22,13 @@ export const PALETTES = [
   { id: "crt-matrix", label: "Matrix", theme: "retri-crt", swatch: ["#000500", "#00ff41", "#00ff41", "#008f11"] },
   { id: "crt-synthwave", label: "Synthwave", theme: "retri-crt", swatch: ["#2b0b3d", "#fbc1ff", "#ff00ff", "#00ffff"] },
   { id: "crt-solar", label: "Solar", theme: "retri-crt", swatch: ["#fffcf0", "#4e342e", "#ff6f00", "#ffab40"] },
+  { id: "wp-winter", label: "Winter", theme: "wplace", swatch: ["#f2f7fe", "#021431", "#0069ff", "#463aa2"] },
+  { id: "wp-bubblegum", label: "Bubblegum", theme: "wplace", swatch: ["#f2f7fe", "#021431", "#f6339a", "#615fff"] },
+  { id: "wp-lagoon", label: "Lagoon", theme: "wplace", swatch: ["#f2f7fe", "#021431", "#007d82", "#2b7fff"] },
+  { id: "wp-grape", label: "Grape", theme: "wplace", swatch: ["#f2f7fe", "#021431", "#615fff", "#c148ac"] },
 ];
-export const THEMES = ["paper", "retri-crt"];
-export const THEME_LABELS = { paper: "Paper", "retri-crt": "Retri CRT" };
+export const THEMES = ["paper", "retri-crt", "wplace"];
+export const THEME_LABELS = { paper: "Paper", "retri-crt": "Retri CRT", wplace: "Wplace" };
 export function defaultPaletteFor(theme) {
   return PALETTES.find((p) => p.theme === theme)?.id ?? "paper";
 }

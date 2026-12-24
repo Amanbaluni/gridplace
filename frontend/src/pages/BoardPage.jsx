@@ -717,6 +717,7 @@ export default function BoardPage() {
     { id: "mode-dark", label: "Use dark appearance", group: "Appearance & data", icon: Moon, isOn: modeSetting === "dark", run: () => setModeSetting("dark") },
     { id: "theme-paper", label: "Theme · Paper", group: "Appearance & data", icon: Palette, isOn: theme === "paper", run: () => setTheme("paper") },
     { id: "theme-retri-crt", label: "Theme · Retri CRT", group: "Appearance & data", icon: Palette, isOn: theme === "retri-crt", run: () => setTheme("retri-crt") },
+    { id: "theme-wplace", label: "Theme · Wplace", group: "Appearance & data", icon: Palette, isOn: theme === "wplace", run: () => setTheme("wplace") },
     ...PALETTES.filter((p) => p.theme === theme).map((p) => ({ id: `palette-${p.id}`, label: `Palette · ${p.label}`, group: "Appearance & data", icon: Palette, isOn: palette === p.id, run: () => setPalette(p.id) })),
     { id: "export", label: "Export board", group: "Appearance & data", icon: FolderOpen, run: () => { firstToolUse(); void exportBackup(); } },
     { id: "import", label: "Import backup", group: "Appearance & data", icon: FolderOpen, run: () => { firstToolUse(); setIsDataOpen(true); } },

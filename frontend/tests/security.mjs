@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { join, sep } from "node:path";
 import { TILE_HOST } from "../src/services/tileService.js";
 import { STATS_CONNECT_SRC } from "../src/services/artStatsConfig.js";
-import { THEMES } from "../src/theme/themeStore.js";
+import { PALETTES } from "../src/theme/themeStore.js";
 
 // Phase 7 — the parts of the security posture that can be checked without a Cloudflare deployment:
 // the headers file, the self-hosted font, no third-party font link, no React inline styles (so
@@ -84,7 +84,13 @@ const componentCss = [read("src/styles/board-canvas.css"), read("src/index.css")
   .join("\n");
 ok(!/#[0-9a-f]{3,8}\b/i.test(componentCss), "no hex colours outside tokens.css fallback + themes.css + palettes.css");
 const themesCss = `${read("src/styles/themes.css")}\n${read("src/styles/palettes.css")}`;
-ok((themesCss.match(/html\[data-theme="[^"]+"\]\[data-mode="[^"]+"\] \{/g) || []).length === THEMES.length * 2, `themes.css + palettes.css define all ${THEMES.length * 2} theme/mode blocks (${THEMES.length} themes)`);
+ok((themesCss.match(/html\[data-theme="[^"]+"\]\[data-mode="[^"]+"\] \{/g) || []).length === 2, "themes.css defines the 2 Paper base theme/mode blocks");
+for (const [file, theme] of [["src/styles/retri-crt.css", "retri-crt"], ["src/styles/wplace.css", "wplace"]]) {
+  const sheet = read(file);
+  const want = PALETTES.filter((p) => p.theme === theme).length * 2;
+  const found = (sheet.match(new RegExp(`html\\[data-theme="${theme}"\\]\\[data-mode="(light|dark)"\\]\\[data-palette="[^"]+"\\]`, "g")) || []).length;
+  ok(found === want, `${file} defines all ${want} ${theme} palette blocks`);
+}
 
 // CSP `style-src 'self'` covers <style> and style attributes. React's `style={{}}` would be the one
 // construct that needs 'unsafe-inline'; everything must go through a class or the CSSOM instead.
